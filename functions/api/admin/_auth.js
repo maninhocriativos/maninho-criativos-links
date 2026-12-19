@@ -1,5 +1,10 @@
 const COOKIE_NAME = 'mc_admin_session';
-const PASSWORD_ITERATIONS = 120_000;
+// O Cloudflare Workers recusa PBKDF2 acima de 100.000 iterações
+// ("iteration counts above 100000 are not supported"). Com 120.000, hashPassword
+// e verifyPassword lançavam NotSupportedError em produção — e só lá, porque o
+// runtime local aceita. Era o motivo de nenhum cadastro nunca ter funcionado.
+// Não aumente este número sem checar https://mcp.maninhocriativos.com.br/saude.
+const PASSWORD_ITERATIONS = 100_000;
 
 function cookieValue(request, name) {
   const cookie = request.headers.get('Cookie') || '';
@@ -35,11 +40,20 @@ export async function hashPassword(password) {
 
 export async function verifyPassword(password, encoded) {
   const [algorithm, iterations, saltText, expectedText] = String(encoded || '').split('$');
-  if (algorithm !== 'pbkdf2' || Number(iterations) < 100_000 || !saltText || !expectedText) return false;
+  if (algorithm !== 'pbkdf2' || !saltText || !expectedText) return false;
+  // Fora desta faixa o runtime recusa derivar: nem fraco demais, nem acima do teto.
+  if (Number(iterations) < 100_000 || Number(iterations) > PASSWORD_ITERATIONS) return false;
   const salt = decode(saltText);
   const expected = decode(expectedText);
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
-  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: Number(iterations), hash: 'SHA-256' }, key, expected.length * 8));
+  let bits;
+  try {
+    bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: Number(iterations), hash: 'SHA-256' }, key, expected.length * 8));
+  } catch (error) {
+    // Hash gravado com parâmetros que este runtime não aceita: nega, não quebra.
+    console.error(JSON.stringify({ level: 'error', scope: 'verifyPassword', message: error?.message }));
+    return false;
+  }
   if (bits.length !== expected.length) return false;
   let difference = 0;
   for (let index = 0; index < bits.length; index++) difference |= bits[index] ^ expected[index];

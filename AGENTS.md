@@ -70,6 +70,7 @@ O Worker `maninho-mcp` tem os próprios secrets, separados dos do Pages: ver se�
 ## 6. Segurança (já implementado — preservar)
 
 - Login: **e-mail + senha, só isso** (`login.js`); sessão aleatória em cookie `HttpOnly`, expira em 8 h. O código de 6 dígitos a cada entrada foi **removido em 2026-12-19 a pedido do dono**, que preferiu login simples. Não recoloque sem pedido dele.
+- **PBKDF2 tem teto de 100.000 iterações no Cloudflare Workers.** `_auth.js` usava 120.000 e lançava `NotSupportedError` **só em produção** (o runtime local aceita): salvar senha dava "Erro interno" e nenhum cadastro jamais funcionou — por isso `admin_users` ficou vazia de outubro a dezembro sem ninguém notar. Corrigido para 100.000 em 2026-12-19; `verifyPassword` passou a negar (sem quebrar) hashes fora da faixa. Para conferir o teto do ambiente: `https://mcp.maninhocriativos.com.br/saude?iteracoes=N`. Teste que trava isso: `test/password-hash.test.js`.
 - Recuperação de senha (`password-reset.js` + `password-reset/confirm.js`): código de 6 dígitos por e-mail, válido 30 min, 5 tentativas; a resposta ao pedido é sempre genérica, para não revelar quem tem conta. Trocar a senha derruba as sessões do painel e revoga tokens e sessões do MCP daquele e-mail.
 - Convite de usuário (`POST /api/admin/users`, só o proprietário): cria a conta com `password_hash = 'convite'`, que nunca valida como PBKDF2, e manda o mesmo código por e-mail para a pessoa escolher a própria senha. Ninguém digita senha por ninguém.
 - Como o login perdeu o segundo fator, a conta passou a depender do e-mail do dono: é por ele que se recupera a senha.
@@ -139,6 +140,8 @@ Arquivos:
 | `approvals-ui.js` | tela de aprovação e seu login |
 | `_shared.js` | validadores, hashes, formatação em BRL, auditoria |
 | `ui.js` | estilo e casca das telas do Worker |
+
+A rota `GET /saude?iteracoes=N` mede, no ambiente real, se o runtime aceita derivar PBKDF2 com N iterações. Foi o que revelou o teto de 100.000 do Workers.
 
 A verificação de senha vem de `functions/api/admin/_auth.js` (uma fonte só para o PBKDF2). Tokens: acesso 8 h, renovação 30 dias, guardados como hash. O `issuer` vem de `PUBLIC_MCP_URL`, não do cabeçalho `Host`.
 

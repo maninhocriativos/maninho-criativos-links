@@ -7,7 +7,7 @@
 //
 // Nada que o assistente pede e executado sem a aprovacao na tela.
 
-import { escapeHtml, json, noStore } from './_shared.js';
+import { escapeHtml, json, noStore, rateLimit } from './_shared.js';
 import {
   authorizationServerMetadata, authorizeGet, authorizePost,
   authenticateBearer, protectedResourceMetadata, registerClient,
@@ -63,6 +63,33 @@ async function route(request, env) {
   if (method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
 
   if (path === '/') return homePage(url);
+
+  // Verificação de saúde: este ambiente aceita derivar PBKDF2 com N iterações?
+  // O Workers recusa acima de 100.000, em qualquer plano, e o runtime local
+  // aceita — foi assim que se descobriu por que salvar a senha falhava só em
+  // produção. Não tem a ver com plano nem com limite de CPU.
+  if (path === '/saude' && method === 'GET') {
+    if (!await rateLimit(env, request, 'saude', 30, 60 * 60)) {
+      return json({ erro: 'Muitas verificações seguidas' }, 429, noStore());
+    }
+    const pedidas = Number(url.searchParams.get('iteracoes') || 100_000);
+    const iteracoes = Number.isInteger(pedidas) && pedidas > 0 && pedidas <= 300_000 ? pedidas : 100_000;
+    const inicio = Date.now();
+    try {
+      const chave = await crypto.subtle.importKey(
+        'raw', new TextEncoder().encode('verificacao-de-saude'), 'PBKDF2', false, ['deriveBits'],
+      );
+      await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', salt: new Uint8Array(16), iterations: iteracoes, hash: 'SHA-256' }, chave, 256,
+      );
+      return json({ ok: true, iteracoes, ms: Date.now() - inicio }, 200, noStore());
+    } catch (error) {
+      return json({
+        ok: false, iteracoes, ms: Date.now() - inicio,
+        erro: error?.name || 'erro', mensagem: error?.message || String(error),
+      }, 200, noStore());
+    }
+  }
 
   // ── descoberta do OAuth ──
   if (method === 'GET' && path.startsWith('/.well-known/oauth-protected-resource')) {
