@@ -20,14 +20,25 @@ font-size:15px;font-weight:600;cursor:pointer}button:hover{background:#0b6fe0}
 .hint{margin:6px 0 0;font-size:12px;color:#5c6782}
 a{color:#58a6ff}`;
 
-export function page(title, inner, status = 200) {
+// `csp` existe para a tela de autorização: o formulário dela termina num
+// redirecionamento para o site do aplicativo (chatgpt.com), e o navegador
+// aplica `form-action` também a esse redirecionamento. Com apenas 'self' o
+// Chrome cancela a volta em silêncio — a tela parece não fazer nada.
+export function page(title, inner, { status = 200, csp = '' } = {}) {
+  const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
+  if (csp) headers['Content-Security-Policy'] = csp;
   return new Response(
     `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>${escapeHtml(title)} — Maninho Criativos</title><style>${PAGE_STYLE}</style></head>
 <body><div class="card">${inner}</div></body></html>`,
-    { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } },
+    { status, headers },
   );
+}
+
+// Origem de um endereço de retorno, para liberar só ela no form-action.
+export function origemDe(uri) {
+  try { return new URL(uri).origin; } catch { return ''; }
 }
 
 export function hiddenFields(params) {

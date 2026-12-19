@@ -139,7 +139,13 @@ export default {
     try {
       const response = await route(request, env);
       const contentType = response.headers.get('Content-Type') || '';
-      if (contentType.includes('text/html')) return withHeaders(response, SECURITY_HEADERS);
+      if (contentType.includes('text/html')) {
+        // Uma tela pode trazer o próprio CSP (a de autorização precisa liberar
+        // a origem do aplicativo em form-action). Nesse caso o dela vale.
+        const cabecalhos = { ...SECURITY_HEADERS };
+        if (response.headers.get('Content-Security-Policy')) delete cabecalhos['Content-Security-Policy'];
+        return withHeaders(response, cabecalhos);
+      }
       return withHeaders(response, { 'X-Content-Type-Options': 'nosniff' });
     } catch (error) {
       console.error(JSON.stringify({ level: 'error', scope: 'fetch', message: error?.message, stack: error?.stack }));

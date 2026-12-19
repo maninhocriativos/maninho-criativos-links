@@ -8,7 +8,7 @@ import {
 } from './_shared.js';
 // Mesma verificacao de senha do painel: uma fonte so para PBKDF2.
 import { verifyPassword } from '../../functions/api/admin/_auth.js';
-import { hiddenFields, page } from './ui.js';
+import { hiddenFields, origemDe, page } from './ui.js';
 
 const ACCESS_TTL_SECONDS = 8 * 60 * 60;
 const REFRESH_TTL_DAYS = 30;
@@ -101,6 +101,12 @@ async function loadClient(env, clientId) {
   return { ...row, redirect_uris: uris };
 }
 
+function cspDaTela(redirectUri) {
+  const destino = origemDe(redirectUri);
+  return "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; "
+    + `form-action 'self'${destino ? ` ${destino}` : ''}`;
+}
+
 function loginPage(params, clientName, error = '') {
   return page('Autorizar acesso', `
     <h1>Autorizar acesso</h1>
@@ -118,7 +124,8 @@ function loginPage(params, clientName, error = '') {
     <p class="foot">O aplicativo recebe permissão de leitura e de propor ações.<br>
     Nenhuma alteração é feita sem a sua aprovação.<br><br>
     Esta é a senha do assistente, definida em
-    <a href="https://links.maninhocriativos.com.br/mcp.html">Assistente (MCP)</a>, dentro do painel.</p>`);
+    <a href="https://links.maninhocriativos.com.br/mcp.html">Assistente (MCP)</a>, dentro do painel.</p>`,
+    { csp: cspDaTela(params.redirect_uri) });
 }
 
 function parseParams(source) {
