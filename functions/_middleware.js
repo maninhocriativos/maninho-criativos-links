@@ -7,7 +7,7 @@ export async function onRequest(context) {
   headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   headers.set('X-Frame-Options', 'DENY');
   headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
-  if (/^\/(admin(?:\.html|\.js|\.css)?|login(?:\.html)?)\/?$/.test(pathname)) {
+  if (/^\/(admin(?:\.html|\.js|\.css)?|login(?:\.html)?|mcp(?:\.html|\.js)?)\/?$/.test(pathname)) {
     headers.set('Cache-Control', 'no-store, max-age=0');
   }
   if (new URL(context.request.url).protocol === 'https:') {

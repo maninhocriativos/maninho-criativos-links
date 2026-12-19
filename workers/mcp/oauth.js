@@ -8,6 +8,7 @@ import {
 } from './_shared.js';
 // Mesma verificacao de senha do painel: uma fonte so para PBKDF2.
 import { verifyPassword } from '../../functions/api/admin/_auth.js';
+import { hiddenFields, page } from './ui.js';
 
 const ACCESS_TTL_SECONDS = 8 * 60 * 60;
 const REFRESH_TTL_DAYS = 30;
@@ -100,37 +101,6 @@ async function loadClient(env, clientId) {
   return { ...row, redirect_uris: uris };
 }
 
-const PAGE_STYLE = `
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#070b14;
-font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#e8edf7;padding:24px}
-.card{width:100%;max-width:400px;background:#0e1424;border:1px solid #1d2742;border-radius:18px;padding:32px}
-h1{font-size:19px;margin:0 0 6px}p.sub{margin:0 0 24px;color:#8b98b5;font-size:14px;line-height:1.5}
-label{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#8b98b5;margin:16px 0 6px}
-input{width:100%;padding:12px 14px;border-radius:10px;border:1px solid #243052;background:#070b14;color:#e8edf7;font-size:15px}
-input:focus{outline:2px solid #1683ff;outline-offset:1px;border-color:#1683ff}
-button{width:100%;margin-top:24px;padding:13px;border:0;border-radius:10px;background:#1683ff;color:#fff;
-font-size:15px;font-weight:600;cursor:pointer}button:hover{background:#0b6fe0}
-.err{margin:16px 0 0;padding:11px 13px;border-radius:9px;background:#3b1220;border:1px solid #6b1f33;color:#ffb3c4;font-size:14px}
-.app{margin:0 0 20px;padding:11px 13px;border-radius:9px;background:#0a2744;border:1px solid #16406e;font-size:13px;color:#9fc8f5}
-.code-input{text-align:center;letter-spacing:10px;font-size:26px;font-weight:700}
-.foot{margin-top:20px;font-size:12px;color:#5c6782;text-align:center;line-height:1.5}`;
-
-function page(title, inner) {
-  return new Response(
-    `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>${escapeHtml(title)} — Maninho Criativos</title><style>${PAGE_STYLE}</style></head>
-<body><div class="card">${inner}</div></body></html>`,
-    { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } },
-  );
-}
-
-function hidden(params) {
-  return Object.entries(params)
-    .map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`)
-    .join('');
-}
-
 function loginPage(params, clientName, error = '') {
   return page('Autorizar acesso', `
     <h1>Autorizar acesso</h1>
@@ -138,14 +108,17 @@ function loginPage(params, clientName, error = '') {
     <div class="app">Aplicativo: <b>${escapeHtml(clientName)}</b></div>
     ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
     <form method="post" action="/oauth/authorize">
-      ${hidden(params)}
+      ${hiddenFields(params)}
       <label for="email">E-mail</label>
       <input id="email" name="email" type="email" autocomplete="username" required>
       <label for="password">Senha</label>
       <input id="password" name="password" type="password" autocomplete="current-password" required>
       <button type="submit">Continuar</button>
     </form>
-    <p class="foot">O aplicativo recebe permissão de leitura e de propor ações.<br>Nenhuma alteração é feita sem a sua aprovação.</p>`);
+    <p class="foot">O aplicativo recebe permissão de leitura e de propor ações.<br>
+    Nenhuma alteração é feita sem a sua aprovação.<br><br>
+    Esta é a senha do assistente, definida em
+    <a href="https://links.maninhocriativos.com.br/mcp.html">Assistente (MCP)</a>, dentro do painel.</p>`);
 }
 
 function codePage(challengeId, error = '') {

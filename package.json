@@ -13,7 +13,8 @@
     "db:migrate": "wrangler d1 migrations apply maninho-links-db --local",
     "db:migrate:prod": "wrangler d1 migrations apply maninho-links-db --remote",
     "check": "node scripts/check.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "mcp:secrets": "node scripts/mcp-secrets.mjs"
   },
   "devDependencies": {
     "sharp": "^0.35.4",

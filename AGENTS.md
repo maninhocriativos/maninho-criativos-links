@@ -95,7 +95,7 @@ O Worker `maninho-mcp` tem os próprios secrets, separados dos do Pages: ver se�
 - **Admin UX** (`public/admin-ux.js`): busca sem acento, botão "Atualizar", estado `aria-busy`, banner de erro de requisição, labels ligados aos campos, login remodelado.
 - **Produtos de papelaria** (`public/admin-stationery.js`, `functions/api/admin/stationery.js`, migration `0018`): área protegida no admin para cadastrar materiais, outros custos, custo total, preço de venda, lucro e margem; inclui edição, remoção e busca. A migration **está aplicada no D1 de produção**, mas o código continua apenas local e sem commit — a tela e a API **não estão no ar** (ver pendência 9).
 - **Servidor MCP** (`workers/mcp/`, migration `0019`): ver seção 7.2.
-- Testes: `admin`, `billing-reminders`, `cash-flow`, `clients`, `infinitepay`, `mcp`, `utils` (53 passando em 2026-12-19).
+- Testes: `admin`, `billing-reminders`, `cash-flow`, `clients`, `infinitepay`, `mcp`, `mcp-access`, `utils` (60 passando em 2026-12-19).
 
 Estado do banco remoto em 2026-12-19: migrations 0001–0018 **já aplicadas** em produção. A 0019 (MCP) entra junto com o push.
 
@@ -134,10 +134,19 @@ Arquivos:
 | `approvals.js` | fila e executores — o único lugar que escreve de verdade |
 | `approvals-ui.js` | tela de aprovação e seu login |
 | `_shared.js` | validadores, hashes, formatação em BRL, auditoria |
+| `ui.js` | estilo e casca das telas do Worker |
 
-A verificação de senha vem de `functions/api/admin/_auth.js` (uma fonte só para o PBKDF2). O OAuth aceita só o proprietário (`ADMIN_EMAIL`) e usuários `admin` ativos. Tokens: acesso 8 h, renovação 30 dias, guardados como hash. O `issuer` vem de `PUBLIC_MCP_URL`, não do cabeçalho `Host`.
+A verificação de senha vem de `functions/api/admin/_auth.js` (uma fonte só para o PBKDF2). Tokens: acesso 8 h, renovação 30 dias, guardados como hash. O `issuer` vem de `PUBLIC_MCP_URL`, não do cabeçalho `Host`.
 
-**Secrets do próprio Worker** (`npx wrangler secret put NOME --config wrangler.mcp.jsonc`): `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `GH_TOKEN` (ler o repo e commitar), `CF_API_TOKEN` (disparar deploy e ler status). `PUBLIC_MCP_URL` e `CF_ACCOUNT_ID` são vars públicas no `wrangler.mcp.jsonc`.
+**Senha do assistente: fica no banco, não em variável.** O dono define em **`/mcp.html`** no próprio painel (tela "Assistente (MCP)", API `functions/api/admin/mcp-access.js`), já autenticado pela sessão do painel — por isso essa tela não pede segundo fator. A senha vai para `admin_users` com PBKDF2, `role='admin'`, `status='active'`, e é ela que o Worker confere no OAuth e na tela de aprovações. Trocar a senha ali revoga os tokens e as sessões MCP daquele e-mail.
+
+Foi feito assim depois que o `ADMIN_PASSWORD` copiado no `.env.local` ficou desatualizado e derrubou a primeira tentativa de conexão. **O secret `ADMIN_PASSWORD` foi removido do Worker de propósito**: sem ele o Worker só aceita contas de `admin_users`, e nenhuma senha antiga fica pendurada. Não recoloque esse secret.
+
+Como a conta criada usa o mesmo e-mail do `ADMIN_EMAIL`, essa senha **também passa a valer no login do painel** (o `login.js` cai no caminho de `admin_users`), sem tirar a senha antiga do Pages. Note que `requireOwner` só reconhece a sessão legada (`user_id` nulo): logado pela conta nova, a aba de gerenciar usuários recusa.
+
+**Secrets do próprio Worker** (`npx wrangler secret put NOME --config wrangler.mcp.jsonc`, ou `npm run mcp:secrets`): `ADMIN_EMAIL`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `GH_TOKEN` (ler o repo e commitar), `CF_API_TOKEN` (disparar deploy e ler status). `PUBLIC_MCP_URL` e `CF_ACCOUNT_ID` são vars públicas no `wrangler.mcp.jsonc`.
+
+Use `npm run mcp:secrets` em vez de `source .env.local`: o shell remove aspas e expande `$`, e já gravou senha errada uma vez. O script lê o arquivo literalmente e passa `--env-file` vazio, para o wrangler não transformar o `.env.local` em vars públicas no deploy.
 
 Migration `0019_mcp_server.sql`: `mcp_oauth_clients`, `mcp_oauth_codes`, `mcp_oauth_tokens`, `mcp_login_challenges`, `mcp_actions`, `mcp_audit`, `mcp_sessions`.
 
