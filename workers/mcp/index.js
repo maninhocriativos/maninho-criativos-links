@@ -9,7 +9,7 @@
 
 import { escapeHtml, json, noStore } from './_shared.js';
 import {
-  authorizationServerMetadata, authorizeCode, authorizeGet, authorizePost,
+  authorizationServerMetadata, authorizeGet, authorizePost,
   authenticateBearer, protectedResourceMetadata, registerClient,
   revokeEndpoint, tokenEndpoint, unauthorized,
 } from './oauth.js';
@@ -80,7 +80,6 @@ async function route(request, env) {
   if (path === '/oauth/register' && method === 'POST') return withHeaders(await registerClient(request, env), CORS);
   if (path === '/oauth/authorize' && method === 'GET') return authorizeGet(request, env);
   if (path === '/oauth/authorize' && method === 'POST') return authorizePost(request, env);
-  if (path === '/oauth/code' && method === 'POST') return authorizeCode(request, env);
   if (path === '/oauth/token' && method === 'POST') return withHeaders(await tokenEndpoint(request, env), CORS);
   if (path === '/oauth/revoke' && method === 'POST') return withHeaders(await revokeEndpoint(request, env), CORS);
 

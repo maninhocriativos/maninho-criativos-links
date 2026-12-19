@@ -69,7 +69,10 @@ O Worker `maninho-mcp` tem os próprios secrets, separados dos do Pages: ver se�
 
 ## 6. Segurança (já implementado — preservar)
 
-- Login: e-mail + senha + código temporário por e-mail; sessão aleatória em cookie `HttpOnly`, expira em 8 h.
+- Login: **e-mail + senha, só isso** (`login.js`); sessão aleatória em cookie `HttpOnly`, expira em 8 h. O código de 6 dígitos a cada entrada foi **removido em 2026-12-19 a pedido do dono**, que preferiu login simples. Não recoloque sem pedido dele.
+- Recuperação de senha (`password-reset.js` + `password-reset/confirm.js`): código de 6 dígitos por e-mail, válido 30 min, 5 tentativas; a resposta ao pedido é sempre genérica, para não revelar quem tem conta. Trocar a senha derruba as sessões do painel e revoga tokens e sessões do MCP daquele e-mail.
+- Convite de usuário (`POST /api/admin/users`, só o proprietário): cria a conta com `password_hash = 'convite'`, que nunca valida como PBKDF2, e manda o mesmo código por e-mail para a pessoa escolher a própria senha. Ninguém digita senha por ninguém.
+- Como o login perdeu o segundo fator, a conta passou a depender do e-mail do dono: é por ele que se recupera a senha.
 - Toda rota em `functions/api/admin/**` deve chamar `requireAuth` (`functions/api/admin/_auth.js`). Rota nova de admin sem isso é bug.
 - Endpoints públicos (`leads`, `track`, webhook) validam payload, limitam tamanho (`readJson(request, maxBytes)` em `_utils.js`) e usam rate limiting no D1 quando aplicável.
 - Validação de entrada com helpers de `functions/api/_utils.js` (`text`, URLs só http/https, cores, inteiros).
@@ -95,6 +98,7 @@ O Worker `maninho-mcp` tem os próprios secrets, separados dos do Pages: ver se�
 - **Admin UX** (`public/admin-ux.js`): busca sem acento, botão "Atualizar", estado `aria-busy`, banner de erro de requisição, labels ligados aos campos, login remodelado.
 - **Produtos de papelaria** (`public/admin-stationery.js`, `functions/api/admin/stationery.js`, migration `0018`): área protegida no admin para cadastrar materiais, outros custos, custo total, preço de venda, lucro e margem; inclui edição, remoção e busca. A migration **está aplicada no D1 de produção**, mas o código continua apenas local e sem commit — a tela e a API **não estão no ar** (ver pendência 9).
 - **Servidor MCP** (`workers/mcp/`, migration `0019`): ver seção 7.2.
+- **Login simplificado** (migration `0020`): painel e MCP entram com e-mail e senha; o código por e-mail agora só serve para recuperar senha e para o convite. A `0020` recria `admin_login_challenges` para aceitar `purpose='password-reset'` (o CHECK antigo não deixava, e SQLite não altera CHECK); recriar é seguro porque a tabela só guarda códigos de poucos minutos.
 - Testes: `admin`, `billing-reminders`, `cash-flow`, `clients`, `infinitepay`, `mcp`, `mcp-access`, `utils` (60 passando em 2026-12-19).
 
 Estado do banco remoto em 2026-12-19: migrations 0001–0018 **já aplicadas** em produção. A 0019 (MCP) entra junto com o push.
@@ -148,7 +152,9 @@ Como a conta criada usa o mesmo e-mail do `ADMIN_EMAIL`, essa senha **também pa
 
 Use `npm run mcp:secrets` em vez de `source .env.local`: o shell remove aspas e expande `$`, e já gravou senha errada uma vez. O script lê o arquivo literalmente e passa `--env-file` vazio, para o wrangler não transformar o `.env.local` em vars públicas no deploy.
 
-Migration `0019_mcp_server.sql`: `mcp_oauth_clients`, `mcp_oauth_codes`, `mcp_oauth_tokens`, `mcp_login_challenges`, `mcp_actions`, `mcp_audit`, `mcp_sessions`.
+Migration `0019_mcp_server.sql`: `mcp_oauth_clients`, `mcp_oauth_codes`, `mcp_oauth_tokens`, `mcp_login_challenges`, `mcp_actions`, `mcp_audit`, `mcp_sessions`. A tabela `mcp_login_challenges` ficou sem uso quando o código por e-mail saiu do OAuth; está mantida para não quebrar a migration.
+
+O OAuth do Worker também entra **só com e-mail e senha**: conferida a senha, o código de autorização sai na hora. É a mesma conta de `admin_users` do painel.
 
 Limites já embutidos: `consultar_banco` aceita só `SELECT`/`WITH` (sem `;`, sem comandos de escrita) e corta em 200 linhas; `propor_alteracao_codigo` recusa `.github/workflows`, `.env`, `wrangler.*` e qualquer `..`; propostas expiram em 72 h; tudo fica em `mcp_audit`.
 

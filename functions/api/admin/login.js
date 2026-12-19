@@ -1,5 +1,11 @@
+// Login do painel: e-mail e senha, e pronto.
+//
+// Antes havia um código de 6 dígitos por e-mail em toda entrada. O dono pediu
+// para tirar: a recuperação de senha (password-reset) passou a ser a porta que
+// depende do e-mail, e o login do dia a dia não depende mais dele.
+
 import { errorResponse, json, rateLimit, readJson, text } from '../_utils.js';
-import { hashToken, verifyPassword } from './_auth.js';
+import { hashToken, sessionCookie, verifyPassword } from './_auth.js';
 
 async function sameHash(a, b) {
   const enc = new TextEncoder();
@@ -13,69 +19,46 @@ async function sameHash(a, b) {
   return result === 0 && Boolean(a) && Boolean(b);
 }
 
-function createCode() {
-  const values = new Uint32Array(1);
-  crypto.getRandomValues(values);
-  return String(values[0] % 1_000_000).padStart(6, '0');
-}
-
-function emailHtml(code) {
-  return `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:32px;color:#111">
-    <h1 style="font-size:22px">Confirmação de acesso</h1>
-    <p>Use o código abaixo para acessar o painel Maninho Criativos:</p>
-    <p style="font-size:34px;font-weight:700;letter-spacing:8px;margin:28px 0">${code}</p>
-    <p>O código expira em 10 minutos. Se você não tentou entrar, ignore este e-mail.</p>
-  </div>`;
-}
-
 export async function onRequestPost({ request, env }) {
   try {
-    await rateLimit(env, request, 'admin-login', 8, 15 * 60);
+    await rateLimit(env, request, 'admin-login', 10, 15 * 60);
     const body = await readJson(request, 2_048);
     const email = text(body.email, { required: true, max: 254 }).toLowerCase();
     const password = text(body.password, { required: true, max: 256 });
-    const validEmail = (env.ADMIN_EMAIL || '').trim().toLowerCase();
-    let account = null;
-    if (env.ADMIN_PASSWORD && validEmail && await sameHash(email, validEmail) && await sameHash(password, env.ADMIN_PASSWORD)) {
-      account = { email: validEmail, user_id: null, verifier: env.ADMIN_PASSWORD };
-    } else {
-      const user = await env.DB.prepare(`SELECT id,email,password_hash FROM admin_users WHERE lower(email)=? AND status='active' AND email_verified_at IS NOT NULL`).bind(email).first();
-      if (user && await verifyPassword(password, user.password_hash)) account = { email: user.email, user_id: user.id, verifier: user.password_hash };
-    }
-    if (!account || !env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) {
-      return json({ error: 'E-mail ou senha incorretos' }, 401);
-    }
 
-    const challengeId = crypto.randomUUID();
-    const code = createCode();
-    const codeHash = await hashToken(`${challengeId}:${code}:${account.verifier}`);
+    // A conta em admin_users vem primeiro: é a senha que o dono define e troca.
+    const user = await env.DB.prepare(
+      `SELECT id, status FROM admin_users
+       WHERE lower(email) = ? AND status = 'active' AND email_verified_at IS NOT NULL`
+    ).bind(email).first();
+    let userId = null;
+    let autenticado = false;
+    if (user) {
+      const completo = await env.DB.prepare(`SELECT password_hash FROM admin_users WHERE id = ?`)
+        .bind(user.id).first();
+      if (await verifyPassword(password, completo.password_hash)) {
+        autenticado = true;
+        userId = user.id;
+      }
+    }
+    // Acesso legado do proprietário, por variável de ambiente.
+    if (!autenticado) {
+      const donoEmail = (env.ADMIN_EMAIL || '').trim().toLowerCase();
+      if (env.ADMIN_PASSWORD && donoEmail
+          && await sameHash(email, donoEmail)
+          && await sameHash(password, env.ADMIN_PASSWORD)) {
+        autenticado = true;
+        userId = null;
+      }
+    }
+    if (!autenticado) return json({ error: 'E-mail ou senha incorretos' }, 401);
+
+    const token = `${crypto.randomUUID()}${crypto.randomUUID()}`;
     await env.DB.batch([
-      env.DB.prepare(`DELETE FROM admin_login_challenges WHERE expires_at <= datetime('now') OR email = ?`).bind(account.email),
-      env.DB.prepare(
-        `INSERT INTO admin_login_challenges (id, email, code_hash, expires_at, user_id, purpose) VALUES (?, ?, ?, datetime('now', '+10 minutes'), ?, 'login')`
-      ).bind(challengeId, account.email, codeHash, account.user_id),
+      env.DB.prepare(`DELETE FROM admin_sessions WHERE expires_at <= datetime('now')`),
+      env.DB.prepare(`INSERT INTO admin_sessions (token_hash, expires_at, user_id) VALUES (?, datetime('now', '+8 hours'), ?)`)
+        .bind(await hashToken(token), userId),
     ]);
-
-    const sent = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
-        'Content-Type': 'application/json',
-        'Idempotency-Key': challengeId,
-      },
-      body: JSON.stringify({
-        from: env.RESEND_FROM_EMAIL,
-        to: [account.email],
-        subject: 'Código de acesso — Maninho Criativos',
-        html: emailHtml(code),
-        text: `Seu código de acesso é ${code}. Ele expira em 10 minutos.`,
-      }),
-    });
-    if (!sent.ok) {
-      await env.DB.prepare(`DELETE FROM admin_login_challenges WHERE id = ?`).bind(challengeId).run();
-      console.error(JSON.stringify({ level: 'error', route: 'admin-login', provider: 'resend', status: sent.status }));
-      return json({ error: 'Não foi possível enviar o código de acesso' }, 502);
-    }
-    return json({ requires_verification: true, challenge_id: challengeId });
+    return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie(token, request) });
   } catch (error) { return errorResponse(error); }
 }

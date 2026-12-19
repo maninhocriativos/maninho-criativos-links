@@ -1,6 +1,6 @@
 // OAuth 2.1 para o servidor MCP: descoberta, registro dinamico do cliente
 // (o ChatGPT se registra sozinho), PKCE S256 obrigatorio e login do dono
-// com senha + codigo por e-mail, igual ao painel.
+// e login so com e-mail e senha, igual ao painel.
 
 import {
   audit, escapeHtml, json, noStore, randomToken, rateLimit,
@@ -121,20 +121,6 @@ function loginPage(params, clientName, error = '') {
     <a href="https://links.maninhocriativos.com.br/mcp.html">Assistente (MCP)</a>, dentro do painel.</p>`);
 }
 
-function codePage(challengeId, error = '') {
-  return page('Código de acesso', `
-    <h1>Código de acesso</h1>
-    <p class="sub">Enviamos um código de 6 dígitos para o seu e-mail. Ele expira em 10 minutos.</p>
-    ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
-    <form method="post" action="/oauth/code">
-      <input type="hidden" name="challenge_id" value="${escapeHtml(challengeId)}">
-      <label for="code">Código</label>
-      <input id="code" name="code" class="code-input" inputmode="numeric" pattern="[0-9]{6}"
-             maxlength="6" autocomplete="one-time-code" required autofocus>
-      <button type="submit">Autorizar</button>
-    </form>`);
-}
-
 function parseParams(source) {
   return {
     client_id: String(source.get('client_id') || ''),
@@ -179,12 +165,6 @@ function redirectError(params, code, description) {
   return Response.redirect(target.toString(), 302);
 }
 
-function createNumericCode() {
-  const values = new Uint32Array(1);
-  crypto.getRandomValues(values);
-  return String(values[0] % 1_000_000).padStart(6, '0');
-}
-
 async function findAccount(env, email, password) {
   const normalized = email.trim().toLowerCase();
   const ownerEmail = (env.ADMIN_EMAIL || '').trim().toLowerCase();
@@ -200,29 +180,6 @@ async function findAccount(env, email, password) {
   if (!user) return null;
   if (!await verifyPassword(password, user.password_hash)) return null;
   return { email: user.email, verifier: user.password_hash, owner: false };
-}
-
-async function sendCodeEmail(env, to, code) {
-  if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) return false;
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      from: env.RESEND_FROM_EMAIL,
-      to: [to],
-      subject: 'Código para conectar o assistente — Maninho Criativos',
-      html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:32px;color:#111">
-        <h1 style="font-size:22px">Conectar assistente</h1>
-        <p>Um aplicativo está pedindo acesso ao sistema da Maninho Criativos. Use o código abaixo para liberar:</p>
-        <p style="font-size:34px;font-weight:700;letter-spacing:8px;margin:28px 0">${code}</p>
-        <p>O código expira em 10 minutos. Se não foi você, ignore este e-mail e troque sua senha.</p></div>`,
-      text: `Código para conectar o assistente: ${code}. Expira em 10 minutos.`,
-    }),
-  });
-  if (!response.ok) {
-    console.error(JSON.stringify({ level: 'error', scope: 'oauth-email', status: response.status }));
-  }
-  return response.ok;
 }
 
 export async function authorizePost(request, env) {
@@ -241,59 +198,19 @@ export async function authorizePost(request, env) {
     return loginPage(params, check.client.client_name, 'E-mail ou senha incorretos.');
   }
 
-  const challengeId = crypto.randomUUID();
-  const numericCode = createNumericCode();
-  const payload = JSON.stringify({ ...params, subject: account.email });
-  await env.DB.prepare(
-    `INSERT INTO mcp_login_challenges (id, code_hash, payload, expires_at)
-     VALUES (?, ?, ?, datetime('now', '+10 minutes'))`
-  ).bind(challengeId, await sha256Hex(`${challengeId}:${numericCode}:${account.verifier}`), payload).run();
-  await env.DB.prepare(`DELETE FROM mcp_login_challenges WHERE expires_at <= datetime('now')`).run();
-
-  if (!await sendCodeEmail(env, account.email, numericCode)) {
-    await env.DB.prepare(`DELETE FROM mcp_login_challenges WHERE id = ?`).bind(challengeId).run();
-    return loginPage(params, check.client.client_name, 'Não foi possível enviar o código de acesso. Tente de novo em instantes.');
-  }
-  await audit(env, 'oauth_codigo_enviado', { subject: account.email, detail: check.client.client_name });
-  return codePage(challengeId);
-}
-
-export async function authorizeCode(request, env) {
-  const form = await request.formData();
-  const challengeId = String(form.get('challenge_id') || '');
-  const submitted = String(form.get('code') || '').trim();
-  const row = await env.DB.prepare(
-    `SELECT id, code_hash, payload, attempts FROM mcp_login_challenges
-     WHERE id = ? AND expires_at > datetime('now')`
-  ).bind(challengeId).first();
-  if (!row) return codePage(challengeId, 'Código expirado. Volte e entre novamente.');
-  if (row.attempts >= 5) {
-    await env.DB.prepare(`DELETE FROM mcp_login_challenges WHERE id = ?`).bind(challengeId).run();
-    return codePage(challengeId, 'Tentativas demais. Volte e entre novamente.');
-  }
-
-  const params = JSON.parse(row.payload);
-  const account = await env.DB.prepare(
-    `SELECT password_hash FROM admin_users WHERE lower(email) = ?`
-  ).bind(String(params.subject).toLowerCase()).first();
-  const verifier = account?.password_hash || env.ADMIN_PASSWORD || '';
-  const expected = await sha256Hex(`${challengeId}:${submitted}:${verifier}`);
-  if (expected !== row.code_hash) {
-    await env.DB.prepare(`UPDATE mcp_login_challenges SET attempts = attempts + 1 WHERE id = ?`).bind(challengeId).run();
-    return codePage(challengeId, 'Código incorreto.');
-  }
-
-  await env.DB.prepare(`DELETE FROM mcp_login_challenges WHERE id = ?`).bind(challengeId).run();
+  // Senha conferida: autoriza na hora. O codigo por e-mail saiu a pedido do dono,
+  // que trocou dois fatores por um login simples. A recuperacao e a troca de senha
+  // passam pelo e-mail, no painel.
   const authCode = randomToken(32);
   await env.DB.prepare(
     `INSERT INTO mcp_oauth_codes (code_hash, client_id, redirect_uri, code_challenge, scope, subject, expires_at)
      VALUES (?, ?, ?, ?, ?, ?, datetime('now', '+5 minutes'))`
   ).bind(
     await sha256Hex(authCode), params.client_id, params.redirect_uri,
-    params.code_challenge, params.scope, params.subject,
+    params.code_challenge, params.scope, account.email,
   ).run();
   await env.DB.prepare(`DELETE FROM mcp_oauth_codes WHERE expires_at <= datetime('now')`).run();
-  await audit(env, 'oauth_autorizado', { subject: params.subject, detail: params.client_id });
+  await audit(env, 'oauth_autorizado', { subject: account.email, detail: check.client.client_name });
 
   const target = new URL(params.redirect_uri);
   target.searchParams.set('code', authCode);
