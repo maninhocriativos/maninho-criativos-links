@@ -13,12 +13,12 @@ import {
   authenticateBearer, protectedResourceMetadata, registerClient,
   revokeEndpoint, tokenEndpoint, unauthorized,
 } from './oauth.js';
-import { handleMcpRequest } from './mcp.js';
+import { abrirStream, handleMcpRequest } from './mcp.js';
 import { currentSession, dashboard, decide, login, loginPage, logout } from './approvals-ui.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type, Mcp-Session-Id, MCP-Protocol-Version',
   'Access-Control-Expose-Headers': 'WWW-Authenticate, Mcp-Session-Id',
   'Access-Control-Max-Age': '86400',
@@ -112,11 +112,20 @@ async function route(request, env) {
 
   // ── protocolo MCP ──
   if (path === '/mcp') {
-    if (method !== 'POST') {
-      return json({ error: 'Use POST com JSON-RPC neste endereço' }, 405, { ...CORS, Allow: 'POST, OPTIONS' });
+    if (method !== 'POST' && method !== 'GET' && method !== 'DELETE') {
+      return json({ error: 'Use POST com JSON-RPC neste endereço' }, 405, { ...CORS, Allow: 'GET, POST, DELETE, OPTIONS' });
     }
     const session = await authenticateBearer(request, env);
     if (!session) return withHeaders(unauthorized(request, env), CORS);
+    // Encerrar a sessão: não guardamos estado por sessão, só confirmamos.
+    if (method === 'DELETE') return withHeaders(new Response(null, { status: 204 }), CORS);
+    if (method === 'GET') {
+      const aceita = (request.headers.get('Accept') || '').toLowerCase();
+      if (!aceita.includes('text/event-stream')) {
+        return json({ error: 'Use POST com JSON-RPC neste endereço' }, 405, { ...CORS, Allow: 'GET, POST, DELETE, OPTIONS' });
+      }
+      return withHeaders(abrirStream(request.headers.get('Mcp-Session-Id') || crypto.randomUUID()), CORS);
+    }
     return withHeaders(await handleMcpRequest(request, env, session), CORS);
   }
 

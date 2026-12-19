@@ -67,11 +67,17 @@
 
       <p class="sidebar-section-label" style="margin-top:auto">Conta</p>
       <nav class="sidebar-nav">
+        <a class="snav-item" href="mcp.html" id="snav-assistente">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/></svg>
+          <span>Assistente</span>
+          <span id="snav-assistente-badge" hidden style="margin-left:auto;min-width:20px;padding:1px 7px;border-radius:999px;background:#1683ff;color:#fff;font-size:11px;font-weight:700;text-align:center"></span>
+        </a>
         <button class="snav-item" data-tab="profile" onclick="setTab('profile',this)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
           <span>Perfil</span>
         </button>
       </nav>
+      <script src="admin-assistente.js" defer></script>
 
       <div class="sidebar-user">
         <div class="sidebar-user-avatar">M</div>

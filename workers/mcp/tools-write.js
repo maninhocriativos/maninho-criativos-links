@@ -1,21 +1,50 @@
-// Ferramentas de escrita. Nenhuma altera o sistema: todas registram uma
-// proposta na fila e devolvem o link para o dono aprovar. Quem executa de
-// fato e o executor correspondente em approvals.js, depois do clique dele.
+// Ferramentas de escrita. O padrao e nao alterar nada: registram a proposta na
+// fila e devolvem o link para o dono aprovar, e quem executa de fato e o
+// executor em approvals.js, depois do clique dele.
+//
+// A excecao e a acao que o dono autorizou previamente no painel: essa sai na
+// hora, pelo mesmo executor, e fica marcada como auto_executed na trilha.
 
 import {
   centsToBRL, McpError, oneOf, requireCents, requireDate, requireText,
 } from './_shared.js';
-import { propose } from './approvals.js';
+import { approveAndRun, politicaDaAcao, propose } from './approvals.js';
 
 function painel(env) {
   return `${env.PUBLIC_MCP_URL || 'https://mcp.maninhocriativos.com.br'}/aprovacoes`;
 }
 
 async function registrar(env, session, { tool, title, summary, payload, preview }) {
-  const id = await propose(env, {
-    tool, title, summary, payload, preview,
-    requestedBy: session?.subject || 'assistente',
-  });
+  const quem = session?.subject || 'assistente';
+  const id = await propose(env, { tool, title, summary, payload, preview, requestedBy: quem });
+
+  // Se o dono já autorizou previamente este tipo de ação, ela sai na hora.
+  // Continua registrada e auditada: muda só quem deu o aval, e quando.
+  if (await politicaDaAcao(env, tool) === 'automatico') {
+    try {
+      const { result } = await approveAndRun(env, id, `${quem} (autorização prévia)`, { previamenteAutorizada: true });
+      return `## Feito
+
+**${title}**
+
+${result}
+
+${preview ? `\`\`\`\n${preview}\n\`\`\`\n` : ''}
+- id da ação: \`${id}\`
+- Executado na hora porque o proprietário autorizou esta ação previamente no painel.
+- Ele pode rever tudo em ${painel(env)} e desligar a autorização quando quiser.`;
+    } catch (error) {
+      return `## Não deu certo
+
+**${title}**
+
+Esta ação estava autorizada para execução direta, mas falhou: ${error.message}
+
+- id da ação: \`${id}\`
+- Nada foi alterado. Veja ${painel(env)} para o detalhe.`;
+    }
+  }
+
   return `## Proposta registrada — aguardando sua aprovação
 
 **${title}**

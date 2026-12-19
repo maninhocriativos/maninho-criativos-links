@@ -5,6 +5,46 @@ import { audit, centsToBRL, McpError } from './_shared.js';
 
 const ACTION_TTL_HOURS = 72;
 
+// Ações do assistente, com o rótulo que o dono vê na tela de permissões.
+export const ACOES = [
+  { tool: 'cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: 'CRM' },
+  { tool: 'projeto.salvar', rotulo: 'Criar ou atualizar projeto', area: 'CRM' },
+  { tool: 'cobranca.criar', rotulo: 'Criar cobrança', area: 'Financeiro' },
+  { tool: 'cobranca.baixar', rotulo: 'Dar baixa em cobrança', area: 'Financeiro' },
+  { tool: 'despesa.criar', rotulo: 'Lançar despesa', area: 'Financeiro' },
+  { tool: 'papelaria.salvar', rotulo: 'Cadastrar ou alterar produto de papelaria', area: 'Papelaria' },
+  { tool: 'codigo.commit', rotulo: 'Publicar alteração de código', area: 'Sistema', sensivel: true },
+  { tool: 'deploy.publicar', rotulo: 'Disparar publicação do site', area: 'Sistema', sensivel: true },
+];
+
+// 'aprovacao' (padrão) espera o clique do dono; 'automatico' executa na hora.
+export async function politicaDaAcao(env, tool) {
+  const linha = await env.DB.prepare(`SELECT mode FROM mcp_tool_policy WHERE tool = ?`).bind(tool).first();
+  return linha?.mode === 'automatico' ? 'automatico' : 'aprovacao';
+}
+
+export async function listarPoliticas(env) {
+  const { results } = await env.DB.prepare(`SELECT tool, mode, updated_at, updated_by FROM mcp_tool_policy`).all();
+  const porFerramenta = new Map((results || []).map(r => [r.tool, r]));
+  return ACOES.map(acao => ({
+    ...acao,
+    mode: porFerramenta.get(acao.tool)?.mode === 'automatico' ? 'automatico' : 'aprovacao',
+    updated_at: porFerramenta.get(acao.tool)?.updated_at || null,
+  }));
+}
+
+export async function definirPolitica(env, tool, mode, quem) {
+  if (!ACOES.some(a => a.tool === tool)) throw new McpError(`Ação desconhecida: ${tool}`, 'acao_desconhecida');
+  if (!['aprovacao', 'automatico'].includes(mode)) throw new McpError('Modo inválido', 'campo_invalido');
+  await env.DB.prepare(
+    `INSERT INTO mcp_tool_policy (tool, mode, updated_by) VALUES (?, ?, ?)
+     ON CONFLICT(tool) DO UPDATE SET mode = excluded.mode, updated_by = excluded.updated_by,
+     updated_at = datetime('now')`
+  ).bind(tool, mode, quem || '').run();
+  await audit(env, 'permissao_alterada', { tool, detail: mode, subject: quem || '' });
+  return { tool, mode };
+}
+
 export async function propose(env, { tool, title, summary = '', payload = {}, preview = '', requestedBy = '' }) {
   const id = crypto.randomUUID();
   await env.DB.prepare(
@@ -24,15 +64,15 @@ export async function propose(env, { tool, title, summary = '', payload = {}, pr
 export async function listActions(env, { status = 'pending', limit = 20 } = {}) {
   const where = status === 'todas' ? '1=1' : 'status = ?';
   const statement = status === 'todas'
-    ? env.DB.prepare(`SELECT id, tool, title, summary, status, result, created_at, decided_at FROM mcp_actions WHERE ${where} ORDER BY created_at DESC LIMIT ?`).bind(limit)
-    : env.DB.prepare(`SELECT id, tool, title, summary, status, result, created_at, decided_at FROM mcp_actions WHERE ${where} ORDER BY created_at DESC LIMIT ?`).bind(status, limit);
+    ? env.DB.prepare(`SELECT id, tool, title, summary, status, result, created_at, decided_at, auto_executed FROM mcp_actions WHERE ${where} ORDER BY created_at DESC LIMIT ?`).bind(limit)
+    : env.DB.prepare(`SELECT id, tool, title, summary, status, result, created_at, decided_at, auto_executed FROM mcp_actions WHERE ${where} ORDER BY created_at DESC LIMIT ?`).bind(status, limit);
   const { results } = await statement.all();
   return results || [];
 }
 
 export async function getAction(env, id) {
   return env.DB.prepare(
-    `SELECT id, tool, title, summary, payload, preview, status, result, requested_by, created_at, decided_at, decided_by, expires_at
+    `SELECT id, tool, title, summary, payload, preview, status, result, requested_by, created_at, decided_at, decided_by, expires_at, auto_executed
      FROM mcp_actions WHERE id = ?`
   ).bind(id).first();
 }
@@ -48,11 +88,11 @@ export async function reject(env, id, subject) {
   return { status: 'rejected' };
 }
 
-export async function approveAndRun(env, id, subject) {
+export async function approveAndRun(env, id, subject, { previamenteAutorizada = false } = {}) {
   const action = await getAction(env, id);
   if (!action) throw new McpError('Ação não encontrada', 'nao_encontrada');
   if (action.status !== 'pending') throw new McpError(`Esta ação já está como "${action.status}"`, 'ja_decidida');
-  if (new Date(`${action.expires_at.replace(' ', 'T')}Z`) < new Date()) {
+  if (!previamenteAutorizada && new Date(`${action.expires_at.replace(' ', 'T')}Z`) < new Date()) {
     await env.DB.prepare(`UPDATE mcp_actions SET status = 'expired' WHERE id = ?`).bind(id).run();
     throw new McpError('Esta proposta expirou. Peça para o assistente propor de novo.', 'expirada');
   }
@@ -65,15 +105,18 @@ export async function approveAndRun(env, id, subject) {
     const result = await executor(env, payload);
     const text = typeof result === 'string' ? result : JSON.stringify(result);
     await env.DB.prepare(
-      `UPDATE mcp_actions SET status = 'executed', decided_at = datetime('now'), decided_by = ?, result = ? WHERE id = ?`
-    ).bind(subject, text.slice(0, 4000), id).run();
-    await audit(env, 'acao_executada', { tool: action.tool, detail: action.title, subject });
+      `UPDATE mcp_actions SET status = 'executed', decided_at = datetime('now'), decided_by = ?,
+       result = ?, auto_executed = ? WHERE id = ?`
+    ).bind(subject, text.slice(0, 4000), previamenteAutorizada ? 1 : 0, id).run();
+    await audit(env, previamenteAutorizada ? 'acao_executada_direto' : 'acao_executada',
+      { tool: action.tool, detail: action.title, subject });
     return { status: 'executed', result };
   } catch (error) {
     const message = error?.message || 'Falha ao executar';
     await env.DB.prepare(
-      `UPDATE mcp_actions SET status = 'failed', decided_at = datetime('now'), decided_by = ?, result = ? WHERE id = ?`
-    ).bind(subject, message.slice(0, 4000), id).run();
+      `UPDATE mcp_actions SET status = 'failed', decided_at = datetime('now'), decided_by = ?,
+       result = ?, auto_executed = ? WHERE id = ?`
+    ).bind(subject, message.slice(0, 4000), previamenteAutorizada ? 1 : 0, id).run();
     await audit(env, 'acao_falhou', { tool: action.tool, detail: message, subject });
     throw new McpError(`A ação foi aprovada mas falhou: ${message}`, 'falha_execucao');
   }

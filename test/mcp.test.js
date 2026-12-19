@@ -290,3 +290,69 @@ test('erro de uso volta como resultado, para o modelo corrigir sozinho', async (
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /centavos/);
 });
+
+// ── autorização prévia ──
+
+import { ACOES, listarPoliticas } from '../workers/mcp/approvals.js';
+
+test('toda acao de escrita aparece na tela de permissoes', () => {
+  const executores = Object.keys(EXECUTORS).sort();
+  assert.deepEqual(ACOES.map(a => a.tool).sort(), executores,
+    'faltou declarar alguma ação em ACOES, ou sobrou uma sem executor');
+  for (const acao of ACOES) {
+    assert.ok(acao.rotulo && acao.area, `${acao.tool} sem rótulo ou área`);
+  }
+});
+
+test('codigo e deploy ficam marcados como sensiveis', () => {
+  const sensiveis = ACOES.filter(a => a.sensivel).map(a => a.tool).sort();
+  assert.deepEqual(sensiveis, ['codigo.commit', 'deploy.publicar']);
+});
+
+test('sem configuracao, toda acao espera aprovacao', async () => {
+  const env = { DB: fakeDb() };
+  const politicas = await listarPoliticas(env);
+  assert.equal(politicas.length, ACOES.length);
+  assert.ok(politicas.every(p => p.mode === 'aprovacao'), 'o padrão tem de ser pedir aprovação');
+});
+
+test('sem autorizacao previa, propor_cobranca nao executa', async () => {
+  const env = {
+    PUBLIC_MCP_URL: 'https://mcp.exemplo.com.br',
+    DB: fakeDb({ 'FROM clients WHERE id': { id: 7, name: 'Cliente Teste' } }),
+  };
+  const texto = await tool('propor_cobranca').handler(env, {
+    cliente_id: 7, categoria: 'Design', descricao: 'Identidade visual',
+    valor_centavos: 150000, vencimento: '2027-01-10',
+  }, { subject: 'dono@exemplo.com' });
+  assert.match(texto, /aguardando sua aprovação/i);
+  assert.doesNotMatch(sqlRan(env.DB), /INSERT INTO cash_transactions/);
+});
+
+test('com autorizacao previa, a acao sai na hora e fica marcada', async () => {
+  const env = {
+    PUBLIC_MCP_URL: 'https://mcp.exemplo.com.br',
+    DB: fakeDb({
+      'FROM mcp_tool_policy': { mode: 'automatico' },
+      'FROM mcp_actions WHERE id': {
+        id: 'acao-1', tool: 'cobranca.criar', title: 'Criar cobrança', summary: '',
+        payload: JSON.stringify({ category: 'Design', description: 'Identidade visual',
+          amount_cents: 150000, due_date: '2027-01-10' }),
+        preview: '', status: 'pending', expires_at: '2099-01-01 00:00:00',
+      },
+      'INSERT INTO cash_transactions': { id: 42 },
+      'FROM clients WHERE id': { id: 7, name: 'Cliente Teste' },
+    }),
+  };
+  const texto = await tool('propor_cobranca').handler(env, {
+    cliente_id: 7, categoria: 'Design', descricao: 'Identidade visual',
+    valor_centavos: 150000, vencimento: '2027-01-10',
+  }, { subject: 'dono@exemplo.com' });
+
+  const sql = sqlRan(env.DB);
+  assert.match(texto, /^## Feito/m, 'o assistente precisa dizer que já foi feito');
+  assert.doesNotMatch(texto, /aguardando sua aprovação/i);
+  assert.match(sql, /INSERT INTO cash_transactions/, 'desta vez o lançamento tem de ser criado');
+  assert.match(sql, /auto_executed/, 'a execução direta precisa ficar marcada');
+  assert.match(texto, /autorizou esta ação previamente/);
+});

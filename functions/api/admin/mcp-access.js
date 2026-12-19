@@ -11,7 +11,7 @@ import { getAuthSession, hashPassword } from './_auth.js';
 const SENHA_MINIMA = 10;
 const MCP_URL = 'https://mcp.maninhocriativos.com.br';
 
-async function contaDaSessao(request, env) {
+export async function contaDaSessao(request, env) {
   const session = await getAuthSession(request, env);
   if (!session) throw new HttpError(401, 'Unauthorized');
   // Sessão legada do proprietário vem com user_id nulo.

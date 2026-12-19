@@ -109,6 +109,52 @@ export async function handleRpc(message, env, session) {
   return rpcError(id, -32601, `Método não suportado: ${method}`);
 }
 
+// O transporte HTTP do MCP aceita a resposta como JSON ou como um evento SSE.
+// Vários clientes — o conector do ChatGPT entre eles — anunciam
+// `Accept: text/event-stream` e só entendem essa forma, então respondemos no
+// formato que o cliente pediu.
+function querStream(request) {
+  return (request.headers.get('Accept') || '').toLowerCase().includes('text/event-stream');
+}
+
+function sse(payload, headers = {}) {
+  return new Response(`event: message\ndata: ${JSON.stringify(payload)}\n\n`, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store',
+      Connection: 'keep-alive',
+      ...headers,
+    },
+  });
+}
+
+// GET /mcp abre o canal por onde o servidor poderia falar sem ser perguntado.
+// Não temos nada a enviar por conta própria, mas deixar o canal aberto evita
+// que o cliente trate a conexão como quebrada.
+export function abrirStream(sessionId) {
+  const stream = new ReadableStream({
+    start(controller) {
+      const encoder = new TextEncoder();
+      controller.enqueue(encoder.encode(': conectado\n\n'));
+      const batida = setInterval(() => {
+        try { controller.enqueue(encoder.encode(': keep-alive\n\n')); }
+        catch { clearInterval(batida); }
+      }, 15_000);
+      setTimeout(() => { clearInterval(batida); try { controller.close(); } catch { /* já fechado */ } }, 10 * 60_000);
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store',
+      Connection: 'keep-alive',
+      'Mcp-Session-Id': sessionId,
+    },
+  });
+}
+
 export async function handleMcpRequest(request, env, session) {
   let message;
   try {
@@ -125,6 +171,12 @@ export async function handleMcpRequest(request, env, session) {
     return new Response(null, { status: 202, headers: { 'Cache-Control': 'no-store' } });
   }
 
+  // O identificador de sessão acompanha a conversa; aqui o estado todo mora no
+  // banco, então ele serve só para o cliente amarrar as requisições.
+  const sessionId = request.headers.get('Mcp-Session-Id')
+    || (message?.method === 'initialize' ? crypto.randomUUID() : '');
+  const extras = sessionId ? { 'Mcp-Session-Id': sessionId } : {};
+
   const response = await handleRpc(message, env, session);
-  return json(response, 200, noStore());
+  return querStream(request) ? sse(response, extras) : json(response, 200, noStore(extras));
 }
