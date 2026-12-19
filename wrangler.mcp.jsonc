@@ -1,0 +1,33 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "maninho-mcp",
+  "main": "workers/mcp/index.js",
+  "compatibility_date": "2026-09-05",
+  // Sem URL de preview: o acesso publico e so pelo dominio proprio.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "mcp.maninhocriativos.com.br",
+      "custom_domain": true
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "maninho-links-db",
+      "database_id": "807715b6-58cd-4b3f-894d-1920ff97ff68",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "PUBLIC_MCP_URL": "https://mcp.maninhocriativos.com.br",
+    "CF_ACCOUNT_ID": "375b2294ff94a6b815441e2a764e7413"
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "head_sampling_rate": 1
+    }
+  }
+}

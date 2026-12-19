@@ -9,7 +9,7 @@ function walk(dir) {
   });
 }
 
-const files = [...walk('functions'), ...walk('public')].filter(f => extname(f) === '.js');
+const files = [...walk('functions'), ...walk('public'), ...walk('workers')].filter(f => extname(f) === '.js');
 let failed = false;
 for (const file of files) {
   const result = spawnSync(process.execPath, ['--check', file], { stdio: 'inherit' });

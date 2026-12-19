@@ -3,7 +3,7 @@
 Leia este arquivo inteiro antes de mexer no código. Ele resume o que existe, como rodar, como publicar e o que ainda está pendente.
 Detalhes históricos do sistema (versão inicial, tabelas antigas) estão em [SISTEMA.md](SISTEMA.md). Se algo aqui conflitar com o código, **o código vale mais**: corrija este arquivo.
 
-_Última atualização: 2026-10-03. Estado: recibos avulsos publicados; cadastro de usuários/migração 0017 implementados localmente, aguardando publicação; site de links + admin no Pages `maninho-criativos-links`, Worker `maninho-cobrancas` no ar, proposta em `proposta.maninhocriativos.com.br` (Pages `maninho-proposta`)._
+_Última atualização: 2026-12-19. Estado: recibos avulsos e cadastro de usuários/migração 0017 publicados; **produtos de papelaria com a migração 0018 aplicada no banco mas o código ainda NÃO publicado** (ver pendência 9); servidor MCP (`maninho-mcp`) implementado e testado. Site de links + admin no Pages `maninho-criativos-links`, Worker `maninho-cobrancas` no ar, proposta em `proposta.maninhocriativos.com.br` (Pages `maninho-proposta`)._
 
 ## 1. O que é
 
@@ -22,6 +22,7 @@ Site + painel administrativo da **Maninho Criativos** (design gráfico / criativ
 - Backend: **Cloudflare Pages Functions** em `functions/api/**` (rotas por caminho de arquivo; arquivos com `_` no início são helpers, não rotas).
 - Banco: **Cloudflare D1** (SQLite), binding `DB`, base `maninho-links-db`. Storage: **R2**, binding `STORAGE`.
 - Worker separado de cobranças em `workers/billing-reminders.js` (config `wrangler.billing.jsonc`, nome `maninho-cobrancas`).
+- Worker separado do servidor MCP em `workers/mcp/` (config `wrangler.mcp.jsonc`, nome `maninho-mcp`) — ver seção 7.2.
 - Dependências: `pdf-lib` (recibos), `wrangler` e `sharp` (dev). Sem dependências novas sem necessidade.
 - Textos de interface, mensagens de erro e comentários de domínio em **pt-BR**.
 - Valores monetários sempre em **centavos inteiros** (`amount_cents`). Datas de negócio no fuso **America/Manaus** (UTC−4).
@@ -38,6 +39,7 @@ npm run db:migrate:prod     # migrations no D1 remoto
 npm run deploy              # deploy manual do Pages (normalmente o CI faz isso)
 npm run deploy:billing      # deploy do Worker de cobranças (NÃO é feito pelo CI)
 npm run deploy:proposta     # deploy da proposta comercial (projeto Pages separado; NÃO é feito pelo CI)
+npm run deploy:mcp          # deploy do Worker do servidor MCP (NÃO é feito pelo CI)
 ```
 
 Rode `npm test` e `npm run check` antes de qualquer commit.
@@ -61,6 +63,9 @@ Secrets (definidos no Cloudflare, **nunca** no repositório; `.env*` está no `.
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM` | SMS de cobrança (Worker) |
 | `ZAPI_INSTANCE_ID`, `ZAPI_INSTANCE_TOKEN`, `ZAPI_CLIENT_TOKEN` | WhatsApp de cobrança via Z-API (Worker) |
 | binding `EMAIL` + `BILLING_FROM_EMAIL` | e-mail de cobrança pelo Cloudflare Email (Worker) |
+| `GH_TOKEN`, `CF_API_TOKEN` | **só no Worker `maninho-mcp`**: ler/commitar no repositório e disparar deploy |
+
+O Worker `maninho-mcp` tem os próprios secrets, separados dos do Pages: ver seção 7.2.
 
 ## 6. Segurança (já implementado — preservar)
 
@@ -69,6 +74,7 @@ Secrets (definidos no Cloudflare, **nunca** no repositório; `.env*` está no `.
 - Endpoints públicos (`leads`, `track`, webhook) validam payload, limitam tamanho (`readJson(request, maxBytes)` em `_utils.js`) e usam rate limiting no D1 quando aplicável.
 - Validação de entrada com helpers de `functions/api/_utils.js` (`text`, URLs só http/https, cores, inteiros).
 - Upload do portfólio vai para o R2.
+- **Servidor MCP**: toda rota do Worker `maninho-mcp` que lê ou propõe exige Bearer válido (`authenticateBearer`); a tela de aprovação exige sessão própria. Ferramenta nova que escreva direto no banco é bug — tem de passar pela fila de `mcp_actions` (seção 7.2).
 
 ## 7. O que foi construído (histórico resumido)
 
@@ -87,9 +93,11 @@ Secrets (definidos no Cloudflare, **nunca** no repositório; `.env*` está no `.
 - **0016 `standalone_receipts`** — recibos avulsos podem ser gerados sem cliente cadastrado ou Resend, com nome/documento/endereço informados na hora; o PDF é salvo no R2 e a entrada é registrada no caixa como recebida. O fluxo de cliente + envio por e-mail permanece disponível.
 - **0017 `admin_users`** — cadastro de usuários com confirmação por e-mail, aprovação do proprietário, contas desativáveis e perfis `admin`, `editor` e `finance`. O acesso legado por `ADMIN_EMAIL`/`ADMIN_PASSWORD` continua sendo o proprietário e gerencia a aprovação em Perfil.
 - **Admin UX** (`public/admin-ux.js`): busca sem acento, botão "Atualizar", estado `aria-busy`, banner de erro de requisição, labels ligados aos campos, login remodelado.
-- Testes: `admin`, `billing-reminders`, `cash-flow`, `clients`, `infinitepay`, `utils` (30 passando em 2026-09-20).
+- **Produtos de papelaria** (`public/admin-stationery.js`, `functions/api/admin/stationery.js`, migration `0018`): área protegida no admin para cadastrar materiais, outros custos, custo total, preço de venda, lucro e margem; inclui edição, remoção e busca. A migration **está aplicada no D1 de produção**, mas o código continua apenas local e sem commit — a tela e a API **não estão no ar** (ver pendência 9).
+- **Servidor MCP** (`workers/mcp/`, migration `0019`): ver seção 7.2.
+- Testes: `admin`, `billing-reminders`, `cash-flow`, `clients`, `infinitepay`, `mcp`, `utils` (53 passando em 2026-12-19).
 
-Estado do banco remoto em 2026-10-03: migrations 0001–0016 **já aplicadas** em produção; 0017 está local e aguarda publicação.
+Estado do banco remoto em 2026-12-19: migrations 0001–0018 **já aplicadas** em produção. A 0019 (MCP) entra junto com o push.
 
 ## 7.1 Proposta comercial (Carlos Mota)
 
@@ -106,6 +114,37 @@ Estado do banco remoto em 2026-10-03: migrations 0001–0016 **já aplicadas** e
 - **Não inventar** preço, prazo ou métricas: a página diz que escopo, cronograma e investimento são definidos com o cliente. Ainda não há seção de investimento.
 - Teste local: servir a pasta `proposta/` em http e abrir no Chrome; em screenshots headless use iframes (hash direto) e desative as transições, pois o fade não completa sob virtual-time.
 
+## 7.2 Servidor MCP (`maninho-mcp`)
+
+Worker **separado** do site, em `workers/mcp/`, que abre o sistema para um assistente de IA (ChatGPT, Claude, etc.) por MCP. Deploy independente: `npm run deploy:mcp` (config `wrangler.mcp.jsonc`). O CI **não** publica este Worker. Domínio: `mcp.maninhocriativos.com.br`; o endereço a colar no cliente é `https://mcp.maninhocriativos.com.br/mcp`.
+
+Foi feito em Worker próprio de propósito: assim publicar o MCP nunca mexe no site nem no painel.
+
+**Regra central: a IA não decide nada sozinha.** Toda ferramenta que alteraria o sistema se chama `propor_*` e apenas grava uma linha em `mcp_actions` com status `pending`. O dono abre `https://mcp.maninhocriativos.com.br/aprovacoes`, lê a prévia e clica. Só esse clique chama o executor em `approvals.js`. Nunca adicione uma ferramenta que escreva direto — o teste `test/mcp.test.js` quebra de propósito se isso acontecer.
+
+Arquivos:
+
+| Arquivo | Papel |
+|---|---|
+| `index.js` | roteador, CORS e cabeçalhos de segurança |
+| `oauth.js` | OAuth 2.1: descoberta, registro dinâmico, PKCE S256, login com senha + código por e-mail |
+| `mcp.js` | protocolo MCP (JSON-RPC): `initialize`, `tools/list`, `tools/call` |
+| `tools-read.js` | 17 ferramentas de leitura (executam na hora) |
+| `tools-write.js` | 8 ferramentas `propor_*` (só registram proposta) |
+| `approvals.js` | fila e executores — o único lugar que escreve de verdade |
+| `approvals-ui.js` | tela de aprovação e seu login |
+| `_shared.js` | validadores, hashes, formatação em BRL, auditoria |
+
+A verificação de senha vem de `functions/api/admin/_auth.js` (uma fonte só para o PBKDF2). O OAuth aceita só o proprietário (`ADMIN_EMAIL`) e usuários `admin` ativos. Tokens: acesso 8 h, renovação 30 dias, guardados como hash. O `issuer` vem de `PUBLIC_MCP_URL`, não do cabeçalho `Host`.
+
+**Secrets do próprio Worker** (`npx wrangler secret put NOME --config wrangler.mcp.jsonc`): `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `GH_TOKEN` (ler o repo e commitar), `CF_API_TOKEN` (disparar deploy e ler status). `PUBLIC_MCP_URL` e `CF_ACCOUNT_ID` são vars públicas no `wrangler.mcp.jsonc`.
+
+Migration `0019_mcp_server.sql`: `mcp_oauth_clients`, `mcp_oauth_codes`, `mcp_oauth_tokens`, `mcp_login_challenges`, `mcp_actions`, `mcp_audit`, `mcp_sessions`.
+
+Limites já embutidos: `consultar_banco` aceita só `SELECT`/`WITH` (sem `;`, sem comandos de escrita) e corta em 200 linhas; `propor_alteracao_codigo` recusa `.github/workflows`, `.env`, `wrangler.*` e qualquer `..`; propostas expiram em 72 h; tudo fica em `mcp_audit`.
+
+Como testar: `node --test test/mcp.test.js` (sem rede) e, para o ponta a ponta, subir `node node_modules/wrangler/bin/wrangler.js dev --config wrangler.mcp.jsonc --local --port 8799 --var PUBLIC_MCP_URL:http://127.0.0.1:8799`. Para não disparar e-mail de verdade no teste, injete o token direto na tabela `mcp_oauth_tokens` do D1 local em vez de passar pelo fluxo do código por e-mail.
+
 ## 8. Pendências / dívidas conhecidas
 
 1. **Alertas de 3 dias antes** (`finance_alert_deliveries`): schema pronto, lógica de envio **não implementada** no Worker.
@@ -117,6 +156,10 @@ Estado do banco remoto em 2026-10-03: migrations 0001–0016 **já aplicadas** e
 
 7. **Proposta Carlos Mota — pendências:** (a) falta a seção de **investimento, valores e prazos** (não inventar: pedir os pacotes ao dono); (b) o logotipo do menu foi trocado de "MINDORA" para "CARLOS MOTA" — confirmar se "Mindora" é uma marca real dele; (c) o botão final abre o WhatsApp da Maninho (+55 92 98609-6874) com mensagem pronta; (d) percentuais do simulador/painéis são **ilustrativos** e a página avisa; (e) nunca reintroduzir "5x mais escala"/"3 meses" (sem base); (f) checar sempre em navegador real depois de mexer no envelope (ver "Como testar" abaixo).
 8. **Token do Cloudflare** em `.env.local` (Pages, D1, Workers Scripts, DNS Edit, e-mail). O `GH_TOKEN` também fica lá; o push do Git só funciona injetando esse token (o Credential Manager do Windows tem uma credencial sem escrita). Nunca imprimir valores.
+
+9. **Produtos de papelaria — implementada, NÃO publicada.** Em 2026-12-19 se conferiu em produção: `/api/admin/stationery` devolve o `index.html` (rota inexistente) em vez de `401`, e `admin-stationery.js` não existe no servidor. A migration `0018` **está** aplicada no D1 remoto (as tabelas existem), mas `functions/api/admin/stationery.js`, `public/admin-stationery.js` e `migrations/0018_stationery_products.sql` seguem **untracked** no git, e o último deploy do Pages é o commit `7f11ed1`, que não os contém. Uma versão anterior deste arquivo dizia que tudo estava publicado: estava errado. Para pôr no ar basta commitar os três arquivos e dar push; decidir isso com o dono, porque `public/admin.js`, `admin.css`, `admin.html` e `admin-ux.js` também estão modificados sem commit e entrariam junto.
+10. **Servidor MCP**: depois do primeiro deploy, confirmar que o domínio `mcp.maninhocriativos.com.br` foi criado e que os secrets do Worker estão postos (seção 7.2) — sem `GH_TOKEN` as ferramentas de código falham, sem `CF_API_TOKEN` o `status_sistema` não lista deploys e `propor_deploy` não executa. A fila de aprovação usa só e-mail + senha (sem código por e-mail), ao contrário do painel: quem já tem a senha também entra no admin, então isso não abre superfície nova, mas vale rever se houver mais gente com acesso.
+11. **`origin/main` andou por fora desta máquina**: os commits `4097e1a`, `fc21500` e `082d00a` (16/10) criaram `149-codigos-virais/` e `150-codigos-virais/` na raiz do repositório. Não estão no clone local e não conflitam com o trabalho em andamento; faça `git pull` antes de novos commits.
 
 ## 8.1 Como testar a proposta (aprendizados de 2026-09-20)
 

@@ -1,0 +1,123 @@
+// Servidor MCP da Maninho Criativos.
+//
+// Tres portas numa so:
+//   /mcp         — protocolo MCP (JSON-RPC), protegido por OAuth 2.1
+//   /oauth/*     — autorizacao do aplicativo (ChatGPT, Claude, etc.)
+//   /aprovacoes  — tela onde o dono aprova o que o assistente propos
+//
+// Nada que o assistente pede e executado sem a aprovacao na tela.
+
+import { escapeHtml, json, noStore } from './_shared.js';
+import {
+  authorizationServerMetadata, authorizeCode, authorizeGet, authorizePost,
+  authenticateBearer, protectedResourceMetadata, registerClient,
+  revokeEndpoint, tokenEndpoint, unauthorized,
+} from './oauth.js';
+import { handleMcpRequest } from './mcp.js';
+import { currentSession, dashboard, decide, login, loginPage, logout } from './approvals-ui.js';
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Mcp-Session-Id, MCP-Protocol-Version',
+  'Access-Control-Expose-Headers': 'WWW-Authenticate, Mcp-Session-Id',
+  'Access-Control-Max-Age': '86400',
+};
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'DENY',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+};
+
+function homePage(url) {
+  return new Response(
+    `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Servidor MCP — Maninho Criativos</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#070b14;color:#e8edf7;
+font-family:system-ui,sans-serif;padding:24px}.c{max-width:520px}h1{font-size:22px;margin:0 0 10px}
+p{color:#8b98b5;line-height:1.6}code{background:#0e1424;border:1px solid #1d2742;border-radius:6px;
+padding:2px 7px;font-size:13px;color:#9fc8f5}a{color:#58a6ff}</style></head>
+<body><div class="c"><h1>Servidor MCP — Maninho Criativos</h1>
+<p>Endereço para conectar no seu assistente:<br><code>${escapeHtml(url.origin)}/mcp</code></p>
+<p>A autenticação é OAuth: o aplicativo se registra sozinho e pede o seu login.</p>
+<p>Para aprovar o que o assistente propõe: <a href="/aprovacoes">/aprovacoes</a></p></div></body></html>`,
+    { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', ...SECURITY_HEADERS } },
+  );
+}
+
+function withHeaders(response, extra) {
+  const headers = new Headers(response.headers);
+  for (const [key, value] of Object.entries(extra)) headers.set(key, value);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  const method = request.method;
+
+  if (method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+
+  if (path === '/') return homePage(url);
+
+  // ── descoberta do OAuth ──
+  if (method === 'GET' && path.startsWith('/.well-known/oauth-protected-resource')) {
+    return withHeaders(protectedResourceMetadata(request, env), CORS);
+  }
+  if (method === 'GET' && path.startsWith('/.well-known/oauth-authorization-server')) {
+    return withHeaders(authorizationServerMetadata(request, env), CORS);
+  }
+  // Alguns clientes procuram o metadata do OpenID Connect no mesmo lugar.
+  if (method === 'GET' && path === '/.well-known/openid-configuration') {
+    return withHeaders(authorizationServerMetadata(request, env), CORS);
+  }
+
+  // ── fluxo do OAuth ──
+  if (path === '/oauth/register' && method === 'POST') return withHeaders(await registerClient(request, env), CORS);
+  if (path === '/oauth/authorize' && method === 'GET') return authorizeGet(request, env);
+  if (path === '/oauth/authorize' && method === 'POST') return authorizePost(request, env);
+  if (path === '/oauth/code' && method === 'POST') return authorizeCode(request, env);
+  if (path === '/oauth/token' && method === 'POST') return withHeaders(await tokenEndpoint(request, env), CORS);
+  if (path === '/oauth/revoke' && method === 'POST') return withHeaders(await revokeEndpoint(request, env), CORS);
+
+  // ── protocolo MCP ──
+  if (path === '/mcp') {
+    if (method !== 'POST') {
+      return json({ error: 'Use POST com JSON-RPC neste endereço' }, 405, { ...CORS, Allow: 'POST, OPTIONS' });
+    }
+    const session = await authenticateBearer(request, env);
+    if (!session) return withHeaders(unauthorized(request, env), CORS);
+    return withHeaders(await handleMcpRequest(request, env, session), CORS);
+  }
+
+  // ── tela de aprovacoes ──
+  if (path.startsWith('/aprovacoes')) {
+    if (path === '/aprovacoes/entrar' && method === 'POST') return login(request, env);
+    if (path === '/aprovacoes/sair' && method === 'POST') return logout(request, env);
+    const session = await currentSession(request, env);
+    if (!session) return loginPage();
+    if (path === '/aprovacoes' && method === 'GET') return dashboard(request, env, session);
+    if (path === '/aprovacoes/decidir' && method === 'POST') return decide(request, env, session);
+    return new Response(null, { status: 303, headers: { Location: '/aprovacoes' } });
+  }
+
+  return json({ error: 'Não encontrado' }, 404, noStore());
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      const response = await route(request, env);
+      const contentType = response.headers.get('Content-Type') || '';
+      if (contentType.includes('text/html')) return withHeaders(response, SECURITY_HEADERS);
+      return withHeaders(response, { 'X-Content-Type-Options': 'nosniff' });
+    } catch (error) {
+      console.error(JSON.stringify({ level: 'error', scope: 'fetch', message: error?.message, stack: error?.stack }));
+      return json({ error: 'Erro interno' }, 500, noStore());
+    }
+  },
+};
