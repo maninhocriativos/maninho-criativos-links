@@ -99,6 +99,7 @@ O Worker `maninho-mcp` tem os próprios secrets, separados dos do Pages: ver se�
 - **Admin UX** (`public/admin-ux.js`): busca sem acento, botão "Atualizar", estado `aria-busy`, banner de erro de requisição, labels ligados aos campos, login remodelado.
 - **Produtos de papelaria** (`public/admin-stationery.js`, `functions/api/admin/stationery.js`, migration `0018`): área protegida no admin para cadastrar materiais, outros custos, custo total, preço de venda, lucro e margem; inclui edição, remoção e busca. A migration **está aplicada no D1 de produção**, mas o código continua apenas local e sem commit — a tela e a API **não estão no ar** (ver pendência 9).
 - **Servidor MCP** (`workers/mcp/`, migration `0019`): ver seção 7.2.
+- **Painel do assistente e autorização prévia** (migration `0021`): fila e permissões dentro do painel; ver seção 7.2.
 - **Login simplificado** (migration `0020`): painel e MCP entram com e-mail e senha; o código por e-mail agora só serve para recuperar senha e para o convite. A `0020` recria `admin_login_challenges` para aceitar `purpose='password-reset'` (o CHECK antigo não deixava, e SQLite não altera CHECK); recriar é seguro porque a tabela só guarda códigos de poucos minutos.
 - Testes: `admin`, `billing-reminders`, `cash-flow`, `clients`, `infinitepay`, `mcp`, `mcp-access`, `utils` (60 passando em 2026-12-19).
 
@@ -125,7 +126,11 @@ Worker **separado** do site, em `workers/mcp/`, que abre o sistema para um assis
 
 Foi feito em Worker próprio de propósito: assim publicar o MCP nunca mexe no site nem no painel.
 
-**Regra central: a IA não decide nada sozinha.** Toda ferramenta que alteraria o sistema se chama `propor_*` e apenas grava uma linha em `mcp_actions` com status `pending`. O dono abre `https://mcp.maninhocriativos.com.br/aprovacoes`, lê a prévia e clica. Só esse clique chama o executor em `approvals.js`. Nunca adicione uma ferramenta que escreva direto — o teste `test/mcp.test.js` quebra de propósito se isso acontecer.
+**Regra central: por padrão a IA não decide nada sozinha.** Toda ferramenta que alteraria o sistema se chama `propor_*` e grava uma linha em `mcp_actions` com status `pending`. O dono decide no painel, em **`links.maninhocriativos.com.br/mcp`** (item "Assistente" no menu), lê a prévia e clica. Só esse clique chama o executor em `approvals.js`. Nunca adicione uma ferramenta que escreva direto do handler — o teste `test/mcp.test.js` quebra de propósito se isso acontecer.
+
+**A exceção é a autorização prévia** (migration `0021`, aba Permissões): para cada ação o dono escolhe "pedir aprovação" (padrão) ou "pode fazer direto". No segundo caso `registrar()` chama `approveAndRun(..., { previamenteAutorizada: true })` na hora — o caminho é o mesmo executor, a ação continua em `mcp_actions` e fica marcada com `auto_executed = 1`, para a trilha não confundir com uma aprovação manual. Ação nova precisa entrar em `ACOES` (`approvals.js`) com rótulo e área, senão não aparece na tela; o teste exige que `ACOES` e `EXECUTORS` tenham exatamente as mesmas chaves.
+
+O painel fica no Pages (`public/mcp.html`, `public/mcp.js`, APIs `mcp-actions.js` e `mcp-policy.js`) e **importa os executores de `workers/mcp/approvals.js`**: uma fonte só para a regra, sem cópia. O item do menu em `admin.html` é um link simples com selo de pendências (`public/admin-assistente.js`). A tela `/aprovacoes` no Worker continua existindo como alternativa.
 
 Arquivos:
 
@@ -140,6 +145,7 @@ Arquivos:
 | `approvals-ui.js` | tela de aprovação e seu login |
 | `_shared.js` | validadores, hashes, formatação em BRL, auditoria |
 | `ui.js` | estilo e casca das telas do Worker |
+| `tools-read.js` / `tools-write.js` | ferramentas de leitura e de proposta |
 
 A rota `GET /saude?iteracoes=N` mede, no ambiente real, se o runtime aceita derivar PBKDF2 com N iterações. Foi o que revelou o teto de 100.000 do Workers.
 
