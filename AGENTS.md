@@ -179,6 +179,17 @@ Projeto Pages **próprio** (`maninho-criativos`), em `site/`: `site/public` (HTM
 - CSS e JS são referenciados com `?v=N`; imagens em `/assets` ficam 7 dias em cache, então imagem trocada precisa de nome novo.
 - O `.pages.dev` sai com `noindex`; o www é o endereço indexável.
 
+## 7.9 Página de links (`links.maninhocriativos.com.br`)
+
+Refeita em 2026-12-25 a partir da página "Links" do mesmo Figma do site principal. Arquivos: `public/index.html`, `style.css`, `script.js`, `public/assets/links` e `public/assets/fontes`. Vai ao ar pelo push na `main`.
+
+- **`1rem = 10px do design`**, como no site principal; as medidas de cada faixa ficam nas variáveis do topo do `style.css`.
+- **Links e redes são fixos no HTML.** As abas "Links" e "Perfil" do painel não alteram mais esta página.
+- **Ensaios:** a galeria de 48 fotos saiu da página e virou `public/ensaios.html`; `/#ensaio` redireciona para lá.
+- **Formulário "Conte sua ideia":** qualquer botão com `data-abrir` (origem) e `data-servico` abre a janela criada pelo `script.js`. Não abre WhatsApp nem mostra o telefone da equipe.
+- **`POST /api/leads`** com `request_id` exige os quatro campos, normaliza telefone (só dígitos, com código do país) e Instagram (`@usuario`) e guarda a origem. Repetir o mesmo `request_id` atualiza a linha, nunca duplica (migration `0027`). Sem `request_id` vale o formato antigo, usado pelo portfólio.
+- Testes: `test/leads.test.js`.
+
 ## 8. Pendências / dívidas conhecidas
 
 1. **Alertas de 3 dias antes** (`finance_alert_deliveries`): schema pronto, lógica de envio **não implementada** no Worker.
