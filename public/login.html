@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Login — Maninho Criativos</title>
+  <link rel="icon" href="/assets/links/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
@@ -26,7 +27,7 @@
     html, body {
       height: 100%;
       font-family: 'Inter', system-ui, sans-serif;
-      background: var(--dark);
+      background: #070b14;
       color: var(--text);
       overflow: hidden;
     }
@@ -76,7 +77,7 @@
       display: flex; flex-direction: column; align-items: center;
       gap: 12px; margin-bottom: 32px;
     }
-    .card-logo { height: 36px; width: auto; object-fit: contain; }
+    .card-logo { height: 58px; width: auto; object-fit: contain; }
     .card-logo-fallback {
       width: 44px; height: 44px; border-radius: 12px;
       background: linear-gradient(135deg, var(--cyan), var(--blue));
@@ -122,6 +123,7 @@
       background: none; border: none; cursor: pointer;
       color: rgba(255,255,255,.25); transition: color .2s; padding: 2px;
     }
+    .field-wrap .toggle-pwd svg { position: static; transform: none; display: block; color: inherit; pointer-events: auto; }
     .toggle-pwd:hover { color: rgba(255,255,255,.6); }
 
     .btn-login {
@@ -182,7 +184,7 @@
   <div class="page">
     <div class="card">
       <div class="card-header">
-        <img src="Images/Logotipo.webp" alt="Maninho Criativos" class="card-logo" width="800" height="533"
+        <img src="/assets/logo.svg" alt="Maninho Criativos" class="card-logo" width="193" height="66"
              onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />
         <div class="card-logo-fallback" style="display:none">MC</div>
         <div>
@@ -329,15 +331,19 @@
     function showLogin() {
       resetChallengeId = null;
       document.getElementById('reset-form').hidden = true;
+      document.getElementById('registration-form').hidden = true;
       document.getElementById('reset-back').hidden = true;
       document.getElementById('login-form').hidden = false;
       document.getElementById('forgot-link').hidden = false;
       document.getElementById('login-switch').hidden = false;
       document.getElementById('error-box').classList.remove('show');
-      document.querySelector('.card-title').textContent = 'Painel administrativo';
+      document.querySelector('.card-title').textContent = 'Painel Administrativo';
       document.querySelector('.card-sub').textContent = 'Entre com suas credenciais para continuar';
       document.getElementById('inp-email').focus();
     }
+
+    // O CRM manda para cá quem esqueceu a senha.
+    if (new URLSearchParams(location.search).has('recuperar')) showReset();
 
     async function doReset(e) {
       e.preventDefault();
@@ -404,18 +410,11 @@
       document.getElementById('registration-success').classList.remove('show');
       document.getElementById('login-form').hidden = true;
       document.getElementById('login-switch').hidden = true;
+      document.getElementById('forgot-link').hidden = true;
       document.getElementById('registration-form').hidden = false;
       document.querySelector('.card-title').textContent = 'Solicitar acesso';
       document.querySelector('.card-sub').textContent = 'Crie seu cadastro para entrar no painel';
       document.getElementById('register-name').focus();
-    }
-
-    function showLogin() {
-      document.getElementById('registration-form').hidden = true;
-      document.getElementById('login-form').hidden = false;
-      document.getElementById('login-switch').hidden = false;
-      document.querySelector('.card-title').textContent = 'Painel Administrativo';
-      document.querySelector('.card-sub').textContent = 'Entre com suas credenciais para continuar';
     }
 
     function registrationError(message) {

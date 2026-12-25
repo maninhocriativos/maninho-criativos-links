@@ -5,6 +5,8 @@ import {
   audit, escapeHtml, randomToken, rateLimit, sameSecret, sha256Hex,
 } from './_shared.js';
 import { verifyPassword } from '../../functions/api/admin/_auth.js';
+import { senhaDoPainel } from '../../functions/api/admin/_senha-painel.js';
+import { LOGO } from './ui.js';
 import { approveAndRun, getAction, listActions, reject } from './approvals.js';
 
 const COOKIE = 'mcp_aprovacoes';
@@ -75,6 +77,7 @@ export async function currentSession(request, env) {
 
 export function loginPage(error = '') {
   return html(`<div class="wrap login">
+  ${LOGO}
   <h1>Aprovações</h1>
   <p class="muted">Entre com a conta de administrador para ver o que o assistente propôs.</p>
   ${error ? `<div class="flash bad" style="margin-top:20px">${escapeHtml(error)}</div>` : ''}
@@ -100,7 +103,8 @@ async function findAccount(env, email, password) {
     `SELECT email, password_hash FROM admin_users
      WHERE lower(email) = ? AND status = 'active' AND role = 'admin' AND email_verified_at IS NOT NULL`
   ).bind(normalized).first();
-  if (user && await verifyPassword(password, user.password_hash)) return user.email;
+  if (user && (await verifyPassword(password, user.password_hash)
+      || await senhaDoPainel(env, normalized, password))) return user.email;
   return null;
 }
 
@@ -177,7 +181,7 @@ export async function dashboard(request, env, session) {
   ]);
   const decididas = historico.filter(a => a.status !== 'pending');
   return html(`<div class="wrap">
-  <header class="top">
+  ${LOGO}<header class="top">
     <div>
       <h1>Aprovações do assistente</h1>
       <p class="muted">Nada aqui é executado sem o seu clique. Sessão de ${escapeHtml(session.subject)}.</p>
