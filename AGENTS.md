@@ -9,7 +9,7 @@ _Última atualização: 2026-12-19. Estado: recibos avulsos e cadastro de usuár
 
 Site + painel administrativo da **Maninho Criativos** (design gráfico / criativos), em português do Brasil.
 
-- **Página pública de links / hub comercial**: `public/index.html`, `style.css`, `script.js`.
+- **Página pública de links / hub comercial**: `public/index.html`, `style.css`, `formulario.js`.
 - **Portfólio**: `public/portfolio.html`, `portfolio.css`, `portfolio.js` (galerias vindas do D1, imagens no R2).
 - **Painel admin** (único oficial): `public/admin.html`, `admin.css`, `admin.js`, `admin-ux.js`. Login em `public/login.html`.
 - **CRM / financeiro**: clientes, projetos, fluxo de caixa, cobranças, recibos em PDF, despesas pessoais (aba "household").
@@ -181,14 +181,14 @@ Projeto Pages **próprio** (`maninho-criativos`), em `site/`: `site/public` (HTM
 
 ## 7.9 Página de links (`links.maninhocriativos.com.br`)
 
-Refeita em 2026-12-25 a partir da página "Links" do mesmo Figma do site principal. Arquivos: `public/index.html`, `style.css`, `script.js`, `public/assets/links` e `public/assets/fontes`. Vai ao ar pelo push na `main`.
+Refeita em 2026-12-25 a partir da página "Links" do mesmo Figma do site principal. Arquivos: `public/index.html`, `style.css`, `animacoes.js`, `formulario.*`, `public/assets/links` e `public/assets/fontes`. Vai ao ar pelo push na `main`.
 
 - **`1rem = 10px do design`**, como no site principal; as medidas de cada faixa ficam nas variáveis do topo do `style.css`.
 - **Links e redes são fixos no HTML.** As abas "Links" e "Perfil" do painel não alteram mais esta página.
 - **Ensaios:** a galeria de 48 fotos saiu da página e virou `public/ensaios.html`; `/#ensaio` redireciona para lá.
-- **Formulário "Conte sua ideia":** qualquer botão com `data-abrir` (origem) e `data-servico` abre a janela criada pelo `script.js`. Não abre WhatsApp nem mostra o telefone da equipe.
-- **`POST /api/leads`**: a página de links manda `request_id` e **todos** os campos são obrigatórios e conferidos no servidor (nome e sobrenome, telefone, e-mail, Instagram, faixa de orçamento e mensagem); a recusa volta com `field`. Telefone só brasileiro, com DDD existente, sem números repetidos ou em sequência; e-mail tem o domínio conferido no DNS (se a consulta falhar, passa). Repetir o `request_id` atualiza a linha. Sem `request_id` só entra o formulário do portfólio (`page: 'portfolio'`).
-- As faixas de orçamento existem em dois lugares, com o mesmo texto: `BUDGETS` em `functions/api/leads.js` e `faixas` em `public/script.js` (há teste). Máscara e regra do telefone na tela: `public/telefone.js`, usado também no portfólio.
+- **Formulário "Conte sua ideia":** qualquer botão com `data-abrir` (origem) e `data-servico` abre a janela criada por `formulario.js` + `formulario.css` (+ `telefone.js`). O **mesmo** formulário vale para a página de links, o portfólio e o site principal: o www carrega esses arquivos de `links.` e envia para lá (CORS em `leads.js`, CSP em `site/public/_headers`). Mudou um deles? Aumente o `?v=` nos quatro HTML. Não abre WhatsApp nem mostra o telefone da equipe.
+- **`POST /api/leads`**: a página de links manda `request_id` e **todos** os campos são obrigatórios e conferidos no servidor (nome e sobrenome, telefone, e-mail, Instagram, faixa de orçamento e mensagem); a recusa volta com `field`. Telefone só brasileiro, com DDD existente, sem números repetidos ou em sequência; e-mail tem o domínio conferido no DNS (se a consulta falhar, passa). Repetir o `request_id` atualiza a linha. Sem `request_id` nada entra.
+- As faixas de orçamento existem em dois lugares, com o mesmo texto: `BUDGETS` em `functions/api/leads.js` e `faixas` em `public/formulario.js` (há teste). Máscara e regra do telefone na tela: `public/telefone.js`.
 - **Animações:** fim do `style.css` + `public/animacoes.js`. Só `transform`, `translate`, `scale` e `opacity`; pausam fora da tela e somem com `prefers-reduced-motion`.
 - Testes: `test/leads.test.js`.
 - **CRM (Gestor Maninhos, `crm.`):** repositório próprio em `D:/crm_gestão_maninhos/maninhos-gestor`. A tela **Pedidos** lê e atualiza a mesma tabela `leads` pela binding D1 `LINKS_DB`, sem cópia; mudar colunas de `leads` afeta o CRM. "Cadastrar como cliente" reaproveita o cliente com o mesmo telefone. Publicada em 2026-12-25.

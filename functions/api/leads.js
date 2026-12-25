@@ -54,7 +54,7 @@ export function normalizeInstagram(value) {
   return /^(?=.*[a-z0-9])[a-z0-9._]{1,30}$/.test(user) ? `@${user}` : '';
 }
 
-// Formulário da página de links: todos os campos são obrigatórios. Devolve o
+// Formulário da página de links, do portfólio e do site principal: todos os campos são obrigatórios. Devolve o
 // campo recusado, para a tela mostrar o erro no lugar certo.
 async function saveRequest(env, request, body) {
   await rateLimit(env, request, 'lead-form', 20, 60 * 60);
@@ -80,30 +80,29 @@ async function saveRequest(env, request, body) {
   // Repetir o mesmo pedido atualiza a linha em vez de criar outra.
   await env.DB.prepare(
     `INSERT INTO leads (name, phone, email, instagram, budget, service, message, page, origin, request_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'links', ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(request_id) DO UPDATE SET name = excluded.name, phone = excluded.phone, email = excluded.email,
        instagram = excluded.instagram, budget = excluded.budget, message = excluded.message`
-  ).bind(name, phone, email, instagram, body.budget, service || null, message, origin || null, requestId).run();
+  ).bind(name, phone, email, instagram, body.budget, service || null, message, body.page === 'portfolio' ? 'portfolio' : 'links', origin || null, requestId).run();
   return json({ ok: true }, 201);
 }
 
-export async function onRequestPost({ request, env }) {
-  try {
-    const body = await readJson(request);
-    if (body?.request_id) return await saveRequest(env, request, body);
+// O site principal usa o mesmo formulário a partir de outro endereço.
+const SITES = ['https://www.maninhocriativos.com.br'];
+function liberar(request, response) {
+  const origin = request.headers.get('Origin');
+  response.headers.set('Vary', 'Origin');
+  if (SITES.includes(origin)) response.headers.set('Access-Control-Allow-Origin', origin);
+  return response;
+}
 
-    // Formulário do portfólio (formato antigo). A página de links não entra por aqui.
-    if (body?.page !== 'portfolio') throw new HttpError(400, 'Pedido inválido');
-    await rateLimit(env, request, 'lead', 5, 60 * 60);
-    const name = text(body.name, { required: true, max: 100 });
-    const phone = normalizePhone(body.phone);
-    if (!phone) return json({ error: 'WhatsApp inválido' }, 400);
-    const instagram = text(body.instagram, { max: 100 });
-    const service = text(body.service, { max: 120 });
-    const message = text(body.message, { max: 2_000 });
-    await env.DB.prepare(
-      `INSERT INTO leads (name, phone, instagram, service, message, page) VALUES (?, ?, ?, ?, ?, 'portfolio')`
-    ).bind(name, phone, instagram || null, service || null, message || null).run();
-    return json({ ok: true }, 201);
-  } catch (error) { return errorResponse(error); }
+export function onRequestOptions({ request }) {
+  return liberar(request, new Response(null, { status: 204, headers: {
+    'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400',
+  } }));
+}
+
+export async function onRequestPost({ request, env }) {
+  try { return liberar(request, await saveRequest(env, request, await readJson(request))); }
+  catch (error) { return liberar(request, errorResponse(error)); }
 }

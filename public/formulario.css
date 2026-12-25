@@ -1,0 +1,71 @@
+/* Janela "Conte sua ideia", usada na página de links, no portfólio e no site
+   principal (www carrega estes arquivos daqui). Tudo fica dentro de .pedido
+   para não esbarrar nos estilos de cada página. A página define --f, o tamanho
+   de 1px do design; sem isso, vale 1px. */
+.pedido{
+  --u:var(--f,1px);
+  --j-w:calc(var(--u)*350);--j-r:calc(var(--u)*22);--j-p:calc(var(--u)*19) calc(var(--u)*21) calc(var(--u)*23);--j-g:calc(var(--u)*15);
+  --j-h:700 calc(var(--u)*27)/calc(var(--u)*32) Montserrat;--j-s:500 calc(var(--u)*13)/calc(var(--u)*19) Montserrat;--j-cg:calc(var(--u)*12);
+  --j-l:600 calc(var(--u)*13)/calc(var(--u)*17) Montserrat;--j-c:500 calc(var(--u)*13)/calc(var(--u)*19) Montserrat;--j-ch:calc(var(--u)*44);--j-mh:calc(var(--u)*84);
+  --j-bh:calc(var(--u)*48);--j-bf:calc(var(--u)*14);--j-ok:700 calc(var(--u)*26)/calc(var(--u)*32) Montserrat;--j-okp:500 calc(var(--u)*14)/calc(var(--u)*21) Montserrat;--j-okw:calc(var(--u)*308);
+}
+@media (min-width:744px){.pedido{
+  --j-w:calc(var(--u)*510);--j-r:calc(var(--u)*26);--j-p:calc(var(--u)*26) calc(var(--u)*32) calc(var(--u)*30);--j-g:calc(var(--u)*19);
+  --j-h:700 calc(var(--u)*32)/calc(var(--u)*38) Montserrat;--j-s:500 calc(var(--u)*15)/calc(var(--u)*22) Montserrat;--j-cg:calc(var(--u)*14);
+  --j-l:600 calc(var(--u)*14)/calc(var(--u)*18) Montserrat;--j-c:500 calc(var(--u)*14)/calc(var(--u)*21) Montserrat;--j-ch:calc(var(--u)*46);--j-mh:calc(var(--u)*90);
+  --j-bh:calc(var(--u)*52);--j-bf:calc(var(--u)*15);--j-ok:700 calc(var(--u)*32)/calc(var(--u)*39) Montserrat;--j-okp:500 calc(var(--u)*16)/calc(var(--u)*24) Montserrat;--j-okw:calc(var(--u)*410);
+}}
+.pedido *{margin:0;padding:0;box-sizing:border-box;font-family:Montserrat,system-ui,sans-serif}
+.pedido{box-sizing:border-box}
+.pedido button{border:0;cursor:pointer}
+.pedido{
+  width:var(--j-w);max-width:calc(100vw - calc(var(--u)*20));max-height:calc(100dvh - calc(var(--u)*20));margin:auto;overflow:auto;overscroll-behavior:contain;color:#f7faff;
+  padding:var(--j-p);border:1px solid #334765;border-radius:var(--j-r);background:radial-gradient(ellipse 90% 65% at 10% 0,rgba(23,102,188,.19),rgba(11,16,25,0)),#0b1019;
+  box-shadow:0 calc(var(--u)*12) calc(var(--u)*42) #000000ad;opacity:0;transition:opacity .2s ease-out,overlay .2s allow-discrete,display .2s allow-discrete;
+}
+.pedido::backdrop{background:rgba(2,6,16,.74);opacity:0;transition:opacity .2s ease-out,overlay .2s allow-discrete,display .2s allow-discrete}
+.pedido[open],.pedido[open]::backdrop{opacity:1}
+@starting-style{.pedido[open],.pedido[open]::backdrop{opacity:0}}
+html:has(.pedido[open]){overflow:hidden;scrollbar-gutter:stable}
+.pedido .topo{display:flex;align-items:center;justify-content:space-between;height:calc(var(--u)*40);margin-bottom:var(--j-g);font:700 calc(var(--u)*11)/calc(var(--u)*16) Montserrat;letter-spacing:.12em;color:#56d7ff}
+.pedido .sair{width:calc(var(--u)*40);height:calc(var(--u)*40);border-radius:50%;background:#ffffff0d;color:#f7faff;font:500 calc(var(--u)*25)/calc(var(--u)*28) Montserrat;text-align:center;letter-spacing:0}
+.pedido h2{font:var(--j-h);letter-spacing:-.045em}
+.pedido h2+p{font:var(--j-s);letter-spacing:-.015em;color:#c1cddf;margin-top:calc(var(--u)*6)}
+.pedido .campos{display:grid;gap:var(--j-cg);margin:var(--j-g) 0;border:0}
+.pedido .campo{display:grid;gap:calc(var(--u)*6)}
+.pedido .campo label{font:var(--j-l);letter-spacing:-.01em;color:#ecf3ff}
+.pedido .linha{display:flex;justify-content:space-between;align-items:baseline;gap:calc(var(--u)*10)}
+.pedido .falha{font:600 calc(var(--u)*11.5)/1 Montserrat;color:#ff9b9f;text-align:right}
+.pedido .campo input,.pedido .campo select,.pedido .campo textarea{display:block;width:100%;height:var(--j-ch);padding:0 calc(var(--u)*14);border:1px solid #2d3e54;border-radius:calc(var(--u)*11);background:#060b13e0;color:#f7faff;font:var(--j-c);letter-spacing:-.01em;appearance:none}
+.pedido .campo textarea{height:var(--j-mh);padding-block:calc(var(--u)*11);resize:none}
+.pedido .campo select{padding-right:calc(var(--u)*36);text-overflow:ellipsis;background:#060b13e0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1.5 5 5 5-5' fill='none' stroke='%2394a5ba' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right calc(var(--u)*14) center/calc(var(--u)*12)}
+.pedido .campo select:has([value=""]:checked){color:#94a5ba}
+.pedido .campo option{background:#0b1019;color:#f7faff}
+@media (min-width:744px){.pedido .campos{grid-template-columns:1fr 1fr}.pedido .campo-name,.pedido .campo-message{grid-column:1/-1}}
+.pedido .campo ::placeholder{color:#94a5ba;opacity:1}
+.pedido .campo [aria-invalid=true]{border-color:#f68087}
+.pedido .campo input:focus-visible,.pedido .campo select:focus-visible,.pedido .campo textarea:focus-visible{outline:2px solid #43d8ff;outline-offset:0}
+/* O iPhone aproxima a tela em campos com letra menor que 16px. */
+@supports (-webkit-touch-callout:none){.pedido .campo input,.pedido .campo select,.pedido .campo textarea{font-size:max(16px,calc(var(--u)*13))}}
+.pedido .aviso{font:600 calc(var(--u)*13)/calc(var(--u)*18) Montserrat;letter-spacing:-.01em;color:#ff9b9f;margin-bottom:calc(var(--u)*10)}
+.pedido .aviso:empty{display:none}
+.pedido .botao{width:100%;height:var(--j-bh);border-radius:calc(var(--u)*13);font-size:var(--j-bf)}
+.pedido .botao:disabled{opacity:.62;cursor:wait}
+.pedido .recebido{display:flex;flex-direction:column;align-items:center;text-align:center;gap:var(--j-g)}
+.pedido [hidden]{display:none}
+.pedido .recebido .ok{width:calc(var(--u)*68);height:calc(var(--u)*68);display:grid;place-items:center;border-radius:50%;background:#33ceff1f;border:1px solid #30c5ff7a}
+.pedido .recebido .ok img{width:calc(var(--u)*36);height:calc(var(--u)*36)}
+.pedido .recebido h2{font:var(--j-ok);letter-spacing:-.04em;outline:0}
+.pedido .recebido h2+p{font:var(--j-okp);letter-spacing:-.014em;margin:calc(var(--u)*10) auto 0;max-width:var(--j-okw)}
+.pedido .recebido .botao{height:calc(var(--u)*50);font-size:calc(var(--u)*15)}
+.pedido .botao{display:flex;line-height:1.4;align-items:center;justify-content:center;background:linear-gradient(90deg,#4fdaff,#3098ff);box-shadow:none;color:#020e1c;font-weight:700;letter-spacing:-.016em;text-transform:none;transition:filter .2s,transform .12s}
+.pedido .botao:active{transform:scale(.98)}
+@media (hover:hover){.pedido .botao:hover{filter:brightness(1.08)}}
+.pedido :is(button,h2):focus-visible{outline:calc(var(--u)*2.5) solid #5be4ff;outline-offset:calc(var(--u)*3)}
+.pedido h2:focus-visible{outline:0}
+@media (prefers-reduced-motion:no-preference){
+  .pedido{translate:0 calc(var(--u)*24);transition:opacity .25s ease-out,translate .35s cubic-bezier(.2,.8,.2,1),overlay .25s allow-discrete,display .25s allow-discrete}
+  .pedido[open]{translate:0 0}
+  @starting-style{.pedido[open]{translate:0 calc(var(--u)*24)}}
+}
+@media (prefers-reduced-motion:reduce){.pedido,.pedido *,.pedido::backdrop{animation:none!important;transition:none!important}}

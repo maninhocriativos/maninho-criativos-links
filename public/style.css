@@ -8,7 +8,7 @@
 /* ---------- Medidas por faixa ---------- */
 :root{
   font-size:clamp(8px,calc(100vw / 39),13.5px);
-  --claro:#f7faff;--texto:#c1cddf;--botao:linear-gradient(90deg,#4fdaff,#3098ff);
+  --f:.1rem;--claro:#f7faff;--texto:#c1cddf;--botao:linear-gradient(90deg,#4fdaff,#3098ff);
   --w:35rem;
   --capa-h:47.1rem;--ret:39rem;
   --bt-h:4.8rem;--bt-w:18.2rem;--bt-f:1.4rem;--rede:4.4rem;--rede-g:.4rem;
@@ -18,11 +18,6 @@
   --fx-h:4.8rem;--fx-w:13.3rem;--fx-f:1.2rem;
   --eq-w:35rem;--eq-h:35.7rem;--eq-t:700 3rem/3.6rem Montserrat;--eq-p:500 1.5rem/2.3rem Montserrat;--eq-bw:22.5rem;--eq-bh:4.8rem;
   --rd-h:7.6rem;--rd-f:1.2rem;
-  /* formulário */
-  --j-w:35rem;--j-r:2.2rem;--j-p:1.9rem 2.1rem 2.3rem;--j-g:1.5rem;
-  --j-h:700 2.7rem/3.2rem Montserrat;--j-s:500 1.3rem/1.9rem Montserrat;--j-cg:1.2rem;
-  --j-l:600 1.3rem/1.7rem Montserrat;--j-c:500 1.3rem/1.9rem Montserrat;--j-ch:4.4rem;--j-mh:8.4rem;
-  --j-bh:4.8rem;--j-bf:1.4rem;--j-ok:700 2.6rem/3.2rem Montserrat;--j-okp:500 1.4rem/2.1rem Montserrat;--j-okw:30.8rem;
 }
 @media (min-width:744px){:root{
   font-size:calc(100vw / 76.8);
@@ -35,10 +30,6 @@
   --fx-h:6.3rem;--fx-w:18.8rem;--fx-f:1.5rem;
   --eq-w:33.5rem;--eq-h:39.5rem;--eq-t:700 3.2rem/3.9rem Montserrat;--eq-p:500 1.6rem/2.4rem Montserrat;--eq-bw:21.7rem;--eq-bh:5.2rem;
   --rd-h:9rem;--rd-f:1.4rem;
-  --j-w:51rem;--j-r:2.6rem;--j-p:2.6rem 3.2rem 3rem;--j-g:1.9rem;
-  --j-h:700 3.2rem/3.8rem Montserrat;--j-s:500 1.5rem/2.2rem Montserrat;--j-cg:1.4rem;
-  --j-l:600 1.4rem/1.8rem Montserrat;--j-c:500 1.4rem/2.1rem Montserrat;--j-ch:4.6rem;--j-mh:9rem;
-  --j-bh:5.2rem;--j-bf:1.5rem;--j-ok:700 3.2rem/3.9rem Montserrat;--j-okp:500 1.6rem/2.4rem Montserrat;--j-okw:41rem;
 }}
 @media (min-width:1100px){:root{
   font-size:calc(100vw / 128);
@@ -180,48 +171,6 @@ h1 span{background:linear-gradient(90deg,#54e0ff,#15c1ff 50%,#438afe);-webkit-ba
 .cartao:active .arte{transform:scale(.973);transition-duration:.12s}
 .cartao:active .texto{opacity:.77}
 
-/* ---------- Formulário ---------- */
-.janela{
-  width:var(--j-w);max-width:calc(100vw - 2rem);max-height:calc(100dvh - 2rem);margin:auto;overflow:auto;overscroll-behavior:contain;color:var(--claro);
-  padding:var(--j-p);border:1px solid #334765;border-radius:var(--j-r);background:radial-gradient(ellipse 90% 65% at 10% 0,rgba(23,102,188,.19),rgba(11,16,25,0)),#0b1019;
-  box-shadow:0 1.2rem 4.2rem #000000ad;opacity:0;transition:opacity .2s ease-out,overlay .2s allow-discrete,display .2s allow-discrete;
-}
-.janela::backdrop{background:rgba(2,6,16,.74);opacity:0;transition:opacity .2s ease-out,overlay .2s allow-discrete,display .2s allow-discrete}
-.janela[open],.janela[open]::backdrop{opacity:1}
-@starting-style{.janela[open],.janela[open]::backdrop{opacity:0}}
-html:has(.janela[open]){overflow:hidden;scrollbar-gutter:stable}
-.janela .topo{display:flex;align-items:center;justify-content:space-between;height:4rem;margin-bottom:var(--j-g);font:700 1.1rem/1.6rem Montserrat;letter-spacing:.12em;color:#56d7ff}
-.fechar{width:4rem;height:4rem;border-radius:50%;background:#ffffff0d;color:var(--claro);font:500 2.5rem/2.8rem Montserrat;text-align:center;letter-spacing:0}
-.janela h2{font:var(--j-h);letter-spacing:-.045em}
-.janela h2+p{font:var(--j-s);letter-spacing:-.015em;color:var(--texto);margin-top:.6rem}
-.campos{display:grid;gap:var(--j-cg);margin:var(--j-g) 0;border:0}
-.campo{display:grid;gap:.6rem}
-.campo label{font:var(--j-l);letter-spacing:-.01em;color:#ecf3ff}
-.linha{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
-.erro{font:600 1.15rem/1 Montserrat;color:#ff9b9f;text-align:right}
-.campo input,.campo select,.campo textarea{display:block;width:100%;height:var(--j-ch);padding:0 1.4rem;border:1px solid #2d3e54;border-radius:1.1rem;background:#060b13e0;color:var(--claro);font:var(--j-c);letter-spacing:-.01em;appearance:none}
-.campo textarea{height:var(--j-mh);padding-block:1.1rem;resize:none}
-.campo select{padding-right:3.6rem;text-overflow:ellipsis;background:#060b13e0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1.5 5 5 5-5' fill='none' stroke='%2394a5ba' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 1.4rem center/1.2rem}
-.campo select:has([value=""]:checked){color:#94a5ba}
-.campo option{background:#0b1019;color:var(--claro)}
-@media (min-width:744px){.campos{grid-template-columns:1fr 1fr}.campo-name,.campo-message{grid-column:1/-1}}
-.campo ::placeholder{color:#94a5ba;opacity:1}
-.campo [aria-invalid=true]{border-color:#f68087}
-.campo input:focus-visible,.campo select:focus-visible,.campo textarea:focus-visible{outline:2px solid #43d8ff;outline-offset:0}
-/* O iPhone aproxima a tela em campos com letra menor que 16px. */
-@supports (-webkit-touch-callout:none){.campo input,.campo select,.campo textarea{font-size:max(16px,1.3rem)}}
-.aviso{font:600 1.3rem/1.8rem Montserrat;letter-spacing:-.01em;color:#ff9b9f;margin-bottom:1rem}
-.aviso:empty{display:none}
-.janela .botao{width:100%;height:var(--j-bh);border-radius:1.3rem;font-size:var(--j-bf)}
-.janela .botao:disabled{opacity:.62;cursor:wait}
-.recebido{display:flex;flex-direction:column;align-items:center;text-align:center;gap:var(--j-g)}
-.janela [hidden]{display:none}
-.recebido .ok{width:6.8rem;height:6.8rem;display:grid;place-items:center;border-radius:50%;background:#33ceff1f;border:1px solid #30c5ff7a}
-.recebido .ok img{width:3.6rem;height:3.6rem}
-.recebido h2{font:var(--j-ok);letter-spacing:-.04em;outline:0}
-.recebido h2+p{font:var(--j-okp);letter-spacing:-.014em;margin:1rem auto 0;max-width:var(--j-okw)}
-.recebido .botao{height:5rem;font-size:1.5rem}
-
 /* ---------- Ensaios ---------- */
 .ensaios{width:var(--w);margin:0 auto;padding:2.4rem 0 5rem;display:flex;flex-direction:column;align-items:center;text-align:center;gap:1.6rem}
 .voltar{align-self:flex-start;font:600 1.4rem/2rem Montserrat;color:var(--texto);padding:.8rem 0}
@@ -272,9 +221,6 @@ html:has(.janela[open]){overflow:hidden;scrollbar-gutter:stable}
   /* Fora da tela, nada fica rodando. */
   .fora,.fora *,.fora *::after{animation-play-state:paused!important}
 
-  .janela{translate:0 2.4rem;transition:opacity .25s ease-out,translate .35s cubic-bezier(.2,.8,.2,1),overlay .25s allow-discrete,display .25s allow-discrete}
-  .janela[open]{translate:0 0}
-  @starting-style{.janela[open]{translate:0 2.4rem}}
 }
 @keyframes passear{to{transform:translate(26rem,18rem) scale(1.25)}}
 @keyframes chegar{from{opacity:0;translate:0 3rem;scale:1.07}}

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { BUDGETS, normalizeEmail, normalizeInstagram, normalizePhone, onRequestPost } from '../functions/api/leads.js';
+import { BUDGETS, normalizeEmail, normalizeInstagram, normalizePhone, onRequestOptions, onRequestPost } from '../functions/api/leads.js';
 
 function ambiente() {
   const db = new DatabaseSync(':memory:');
@@ -48,7 +48,7 @@ test('a máscara da tela segue a regra do servidor', () => {
     ['(9', '(92', '(92) 9', '(92) 98123-4567', '(92) 3234-5678', '(92) 98123-4567', '(92) 98123-4567', '']);
   for (const v of ['(92) 98123-4567', '(92) 3234-5678', '(92) 99999-9999', '(20) 98123-4567', '(92) 9812', '(92) 91234-5678'])
     assert.equal(valido(v), !!normalizePhone(v), v);
-  const tela = readFileSync('public/script.js', 'utf8');
+  const tela = readFileSync('public/formulario.js', 'utf8');
   for (const faixa of BUDGETS) assert.ok(tela.includes(`'${faixa}'`), faixa);
 });
 
@@ -100,14 +100,26 @@ test('todos os campos são obrigatórios e conferidos no servidor', async () => 
     assert.equal(res.status, 400, campo);
     assert.equal((await res.json()).field, campo);
   }
-  // Sem o identificador, o pedido não entra pelo formato antigo.
-  assert.equal((await enviar(env, { name: 'Ana', phone: '92 98123-4567' })).status, 400);
-  assert.equal((await enviar(env, { name: 'Ana', phone: '92 99999-9999', page: 'portfolio' })).status, 400);
+  // Sem o identificador (formato antigo, sem conferência) nada entra.
+  for (const page of ['links', 'portfolio']) assert.equal((await enviar(env, { name: 'Ana', phone: '92 98123-4567', page })).status, 400);
   assert.equal(db.prepare('SELECT count(*) n FROM leads').get().n, 0);
 });
 
-test('formulário do portfólio continua aceito', async () => {
+test('portfólio usa o mesmo formulário e fica identificado', async () => {
   const { db, env } = ambiente();
-  for (let i = 0; i < 2; i++) assert.equal((await enviar(env, { name: 'Ana', phone: '92 98123-4567', page: 'portfolio' })).status, 201);
-  assert.equal(db.prepare("SELECT count(*) n FROM leads WHERE page='portfolio'").get().n, 2);
+  assert.equal((await enviar(env, { ...pedido, page: 'portfolio' })).status, 201);
+  assert.equal(db.prepare('SELECT page FROM leads').get().page, 'portfolio');
+});
+
+test('só o site principal pode enviar de outro endereço', async () => {
+  const { env } = ambiente();
+  const de = (origin, method = 'POST') => {
+    const request = new Request('https://x/api/leads', { method, headers: { Origin: origin }, body: method === 'POST' ? '{}' : undefined });
+    return method === 'POST' ? onRequestPost({ env, request }) : onRequestOptions({ request });
+  };
+  const www = 'https://www.maninhocriativos.com.br';
+  for (const m of ['POST', 'OPTIONS']) {
+    assert.equal((await de(www, m)).headers.get('Access-Control-Allow-Origin'), www);
+    assert.equal((await de('https://outro.com', m)).headers.get('Access-Control-Allow-Origin'), null);
+  }
 });

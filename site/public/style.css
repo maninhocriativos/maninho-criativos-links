@@ -10,7 +10,7 @@
 :root{
   --fundo:#050608;--claro:#f7faff;--cinza:#b0baca;
   --grad:linear-gradient(90deg,#3fe3ff 0%,#19baff 58%,#398aff 100%);
-  font-size:clamp(8px,calc(100vw / 39),13.5px);
+  font-size:clamp(8px,calc(100vw / 39),13.5px);--f:.1rem;
   --palco:39rem;
   --bt-w:28.6rem;--bt-h:5.2rem;--bt-f:1.2rem;
   /* capa */

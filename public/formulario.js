@@ -1,6 +1,8 @@
-/* Janela "Conte sua ideia": todo botão com data-abrir a abre.
-   O pedido vai para /api/leads e aparece no CRM da equipe. */
+/* Janela "Conte sua ideia": todo botão com data-abrir a abre, na página de links,
+   no portfólio e no site principal. O pedido vai para /api/leads deste domínio e
+   aparece no CRM da equipe. Em um link, o endereço só vale se este arquivo falhar. */
 (function () {
+  const base = new URL(document.currentScript.src).origin;
   const botoes = document.querySelectorAll('[data-abrir]');
   if (!botoes.length) return;
 
@@ -9,15 +11,15 @@
 
   const campo = (id, rotulo, controle) => `
     <div class="campo campo-${id}">
-      <div class="linha"><label for="p-${id}">${rotulo}</label><span class="erro" id="e-${id}"></span></div>
+      <div class="linha"><label for="p-${id}">${rotulo}</label><span class="falha" id="e-${id}"></span></div>
       ${controle.replace('>', ` id="p-${id}" name="${id}" aria-describedby="e-${id}" aria-required="true">`)}
     </div>`;
 
   const janela = document.createElement('dialog');
-  janela.className = 'janela';
+  janela.className = 'pedido';
   janela.setAttribute('aria-labelledby', 'j-titulo');
   janela.innerHTML = `
-    <div class="topo"><span>MANINHO CRIATIVOS</span><button type="button" class="fechar" data-fechar aria-label="Fechar">×</button></div>
+    <div class="topo"><span>MANINHO CRIATIVOS</span><button type="button" class="sair" data-fechar aria-label="Fechar">×</button></div>
     <form novalidate>
       <h2 id="j-titulo">Conte sua ideia</h2>
       <p>Deixe seus dados para conversarmos sobre o seu projeto e prepararmos um orçamento.</p>
@@ -33,7 +35,7 @@
       <button type="submit" class="botao">Enviar pedido</button>
     </form>
     <div class="recebido" hidden>
-      <span class="ok"><img src="/assets/links/sucesso.svg" alt=""></span>
+      <span class="ok"><img src="${base}/assets/links/sucesso.svg" alt=""></span>
       <div><h2 tabindex="-1">Pedido recebido!</h2>
       <p>Nossa equipe vai entrar em contato pelo telefone informado para conversar sobre seu projeto.</p></div>
       <button type="button" class="botao" data-fechar>Fechar</button>
@@ -73,7 +75,8 @@
   const novoId = () => crypto.randomUUID ? crypto.randomUUID()
     : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
 
-  botoes.forEach(b => b.addEventListener('click', () => {
+  botoes.forEach(b => b.addEventListener('click', e => {
+    e.preventDefault();
     if (!enviando) origem = { origin: b.dataset.abrir, service: b.dataset.servico || '' };
     if (!recebido.hidden) { recebido.hidden = true; form.hidden = false; }
     janela.showModal();
@@ -113,9 +116,9 @@
     const limite = new AbortController();
     const relogio = setTimeout(() => limite.abort(), 15000);
     try {
-      const res = await fetch('/api/leads', {
+      const res = await fetch(`${base}/api/leads`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: limite.signal,
-        body: JSON.stringify({ request_id: pedido, page: 'links', ...origem, ...valores }),
+        body: JSON.stringify({ request_id: pedido, page: document.body.dataset.page, ...origem, ...valores }),
       });
       const dados = await res.json();
       if (res.status === 400 && regras[dados.field]) recusado = dados;
