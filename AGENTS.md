@@ -193,6 +193,15 @@ Refeita em 2026-12-25 a partir da página "Links" do mesmo Figma do site princip
 - Testes: `test/leads.test.js`.
 - **CRM (Gestor Maninhos, `crm.`):** repositório próprio em `D:/crm_gestão_maninhos/maninhos-gestor`. A tela **Pedidos** lê e atualiza a mesma tabela `leads` pela binding D1 `LINKS_DB`, sem cópia; mudar colunas de `leads` afeta o CRM. "Cadastrar como cliente" reaproveita o cliente com o mesmo telefone. Publicada em 2026-12-25.
 
+## 7.10 Senha única, logotipo e tema do CRM
+
+- **Senha única:** a conta de `admin_users` vale no painel, no CRM, no Hub e no MCP. A senha antiga do proprietário (`ADMIN_PASSWORD`) existe só no painel; Hub, MCP e CRM **perguntam ao login do painel** (`functions/api/admin/_senha-painel.js`; no CRM, `functions/api/_lib/conta.ts`) em vez de guardar cópia.
+- **A senha que o CRM guarda (`users`) entra só no CRM, de propósito.** Até 2026-12-25 a tela "redefinir senha" do CRM trocava a senha de qualquer conta só com o e-mail; levar essa senha para os outros sistemas espalharia uma possível invasão. Ela deixa de valer quando a pessoa redefine a senha no painel (`admin_users.senha_redefinida_em`, migração `0029`).
+- **Recuperação:** uma só, no painel (`login.html?recuperar`), com código por e-mail. O CRM manda para lá; `reset-password.ts` responde 410. Não recrie.
+- Quem está ativo no painel e entra no CRM pela primeira vez ganha conta lá. O login do CRM usa a tabela `rate_limits` do painel (10 tentativas em 15 min).
+- **Logotipo:** `public/assets/logo.svg` (letras brancas, em curvas, sem depender de fonte). Há cópias em `hub/public/logo.svg`, no CRM (`apps/web/public/logo.svg` e `logo-azul.svg` para fundo claro) e embutida em `workers/mcp/ui.js` (a CSP de lá não carrega imagem). Trocou um? Troque todos.
+- **Tema do CRM:** cores em variáveis no `globals.css` (`:root` claro, `.dark` escuro); a escolha fica em `localStorage.tema`. `text-ink` é texto e `bg-ink` é o azul da marca; `bg-white` é a superfície do tema. O recibo (`#recibo-doc`) usa cores próprias e continua branco para imprimir.
+
 ## 8. Pendências / dívidas conhecidas
 
 1. **Alertas de 3 dias antes** (`finance_alert_deliveries`): schema pronto, lógica de envio **não implementada** no Worker.
