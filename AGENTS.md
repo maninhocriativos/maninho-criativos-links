@@ -169,6 +169,16 @@ Limites já embutidos: `consultar_banco` aceita só `SELECT`/`WITH` (sem `;`, se
 
 Como testar: `node --test test/mcp.test.js` (sem rede) e, para o ponta a ponta, subir `node node_modules/wrangler/bin/wrangler.js dev --config wrangler.mcp.jsonc --local --port 8799 --var PUBLIC_MCP_URL:http://127.0.0.1:8799`. Para não disparar e-mail de verdade no teste, injete o token direto na tabela `mcp_oauth_tokens` do D1 local em vez de passar pelo fluxo do código por e-mail.
 
+## 7.8 Site principal (`www.maninhocriativos.com.br`)
+
+Projeto Pages **próprio** (`maninho-criativos`), em `site/`: `site/public` (HTML/CSS/JS puros) e `site/functions/_middleware.js` (leva o domínio sem www para o www, 301, mantendo caminho e parâmetros). Deploy: `npm run deploy:site`; o CI **não** publica. Criado em 2026-12-25 a partir do Figma "Maninho-criativos" (arquivo `uIjv0jSTW6M8zpieALoqof`).
+
+- **`1rem = 10px do design`.** O tamanho da raiz acompanha a largura da tela em cada faixa (celular 390, tablet 768, notebook 1280, desktop 1440), então as medidas no CSS são as do Figma. Mudou o design? Altere as variáveis da faixa no topo do `style.css`. Texto fora dessa escala (janela do vídeo, 404) usa px.
+- **Não apague `site/wrangler.toml`**: sem ele o wrangler sobe até a raiz e usa a configuração do site de links.
+- **Vídeo:** ainda não existe. A capa abre uma janela avisando que está em produção. Para ligar, ponha o caminho em `data-video` no `index.html` (a CSP só aceita arquivo do próprio site; YouTube/Vimeo exigem ajustar `_headers` e `script.js`).
+- CSS e JS são referenciados com `?v=N`; imagens em `/assets` ficam 7 dias em cache, então imagem trocada precisa de nome novo.
+- O `.pages.dev` sai com `noindex`; o www é o endereço indexável.
+
 ## 8. Pendências / dívidas conhecidas
 
 1. **Alertas de 3 dias antes** (`finance_alert_deliveries`): schema pronto, lógica de envio **não implementada** no Worker.
