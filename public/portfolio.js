@@ -255,6 +255,9 @@ function closeModal() {
   overlay?.addEventListener('click', e => { if (e.target === overlay) closeModal(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
+  const campoTelefone = document.getElementById('f-phone');
+  if (campoTelefone) Telefone.mascara(campoTelefone);
+
   form?.addEventListener('submit', e => {
     e.preventDefault();
     errEl.textContent = '';
@@ -267,6 +270,7 @@ function closeModal() {
 
     if (!name)  { errEl.textContent = 'Por favor, informe seu nome.';      return; }
     if (!phone) { errEl.textContent = 'Por favor, informe seu WhatsApp.';  return; }
+    if (!Telefone.valido(phone)) { errEl.textContent = 'Confira o número do WhatsApp com DDD.'; return; }
 
     const text = [
       '🎯 *Nova mensagem pelo portfólio!*',

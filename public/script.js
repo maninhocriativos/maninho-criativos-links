@@ -4,8 +4,11 @@
   const botoes = document.querySelectorAll('[data-abrir]');
   if (!botoes.length) return;
 
+  // Mesmos textos de BUDGETS em functions/api/leads.js.
+  const faixas = ['Até R$ 500', 'R$ 500 a R$ 1.000', 'R$ 1.000 a R$ 3.000', 'R$ 3.000 a R$ 5.000', 'R$ 5.000 a R$ 10.000', 'Acima de R$ 10.000'];
+
   const campo = (id, rotulo, controle) => `
-    <div class="campo">
+    <div class="campo campo-${id}">
       <div class="linha"><label for="p-${id}">${rotulo}</label><span class="erro" id="e-${id}"></span></div>
       ${controle.replace('>', ` id="p-${id}" name="${id}" aria-describedby="e-${id}" aria-required="true">`)}
     </div>`;
@@ -19,9 +22,11 @@
       <h2 id="j-titulo">Conte sua ideia</h2>
       <p>Deixe seus dados para conversarmos sobre o seu projeto e prepararmos um orçamento.</p>
       <fieldset class="campos">
-        ${campo('name', 'Nome', '<input type="text" maxlength="100" autocomplete="name" placeholder="Seu nome completo">')}
-        ${campo('phone', 'Telefone com DDD', '<input type="tel" inputmode="tel" maxlength="30" autocomplete="tel" placeholder="(00) 00000-0000">')}
-        ${campo('instagram', 'Perfil do Instagram', '<input type="text" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@seuperfil">')}
+        ${campo('name', 'Nome', '<input type="text" maxlength="100" autocomplete="name" placeholder="Nome e sobrenome">')}
+        ${campo('phone', 'Telefone', '<input type="tel" inputmode="numeric" maxlength="30" autocomplete="tel" placeholder="(00) 00000-0000">')}
+        ${campo('email', 'E-mail', '<input type="email" inputmode="email" maxlength="120" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="voce@email.com">')}
+        ${campo('instagram', 'Instagram', '<input type="text" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@seuperfil">')}
+        ${campo('budget', 'Orçamento', `<select><option value="">Quanto quer investir?</option>${faixas.map(f => `<option>${f}</option>`).join('')}</select>`)}
         ${campo('message', 'Mensagem', '<textarea maxlength="2000" placeholder="O que você precisa para o seu projeto?"></textarea>')}
       </fieldset>
       <p class="aviso" role="alert"></p>
@@ -39,29 +44,30 @@
   const recebido = janela.querySelector('.recebido');
   const aviso = janela.querySelector('.aviso');
   const enviar = form.querySelector('[type=submit]');
-  const campos = ['name', 'phone', 'instagram', 'message'].map(n => form.elements[n]);
+  const campos = ['name', 'phone', 'email', 'instagram', 'budget', 'message'].map(n => form.elements[n]);
+  Telefone.mascara(form.elements.phone);
   let origem = {}, pedido = null, enviando = false;
 
   // Mesmas regras do servidor (functions/api/leads.js), para avisar antes de enviar.
   const regras = {
-    name: v => v ? '' : 'Informe seu nome',
-    phone: v => {
-      if (!v) return 'Informe seu telefone';
-      const n = v.replace(/\D/g, '').replace(/^0+/, '');
-      const ok = /^[+\d\s().-]+$/.test(v) && (/^\+(?!55)/.test(v) ? n.length >= 8 && n.length <= 15 : /^(55)?[1-9]{2}\d{8,9}$/.test(n));
-      return ok ? '' : 'Confira o número com DDD';
-    },
+    name: v => !v ? 'Informe seu nome' : /^\p{L}[\p{L}'’.-]*(\s+[\p{L}'’.-]+)+$/u.test(v) ? '' : 'Informe nome e sobrenome',
+    phone: v => !v ? 'Informe o telefone' : Telefone.valido(v) ? '' : 'Número inválido',
+    email: v => !v ? 'Informe o e-mail' : /^[a-z0-9_+-]+(\.[a-z0-9_+-]+)*@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}$/i.test(v) ? '' : 'E-mail inválido',
     instagram: v => {
       if (!v) return 'Informe seu perfil';
       const u = v.replace(/^(?:https?:\/\/)?(?:www\.|m\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '');
-      return /^[a-z0-9._]{1,30}$/i.test(u) ? '' : 'Confira o perfil';
+      return /^(?=.*[a-z0-9])[a-z0-9._]{1,30}$/i.test(u) ? '' : 'Perfil inválido';
     },
-    message: v => v ? '' : 'Conte o que você precisa',
+    budget: v => v ? '' : 'Escolha uma',
+    message: v => !v ? 'Conte o que você precisa' : (v.match(/\p{L}/gu) || []).length >= 10 ? '' : 'Conte um pouco mais',
   };
-  function conferir(el) {
-    const erro = regras[el.name](el.value.trim());
+  function marcar(el, erro) {
     el.setAttribute('aria-invalid', String(!!erro));
     document.getElementById('e-' + el.name).textContent = erro;
+  }
+  function conferir(el) {
+    const erro = regras[el.name](el.value.trim());
+    marcar(el, erro);
     return !erro;
   }
   const novoId = () => crypto.randomUUID ? crypto.randomUUID()
@@ -82,12 +88,15 @@
     if (conferir(el) && !campos.some(c => c.getAttribute('aria-invalid') === 'true')) aviso.textContent = '';
   }));
 
+  // Avisa assim que a pessoa sai de um campo preenchido errado.
+  campos.forEach(el => el.addEventListener('change', () => { if (el.value.trim()) conferir(el); }));
+
   form.addEventListener('submit', async e => {
     e.preventDefault();
     if (enviando) return;
     const errados = campos.filter(el => !conferir(el));
     if (errados.length) {
-      aviso.textContent = errados.some(el => !el.value.trim()) ? 'Preencha os quatro campos para enviar.' : 'Confira os campos destacados.';
+      aviso.textContent = errados.some(el => !el.value.trim()) ? 'Preencha todos os campos para enviar.' : 'Confira os campos destacados.';
       errados[0].focus();
       return;
     }
@@ -97,15 +106,19 @@
     aviso.textContent = '';
     enviar.disabled = true;
     enviar.textContent = 'Enviando…';
+    const valores = Object.fromEntries(campos.map(el => [el.name, el.value.trim()]));
+    let recusado = null;
     campos.forEach(el => { el.readOnly = true; });
+    form.elements.budget.disabled = true;
     const limite = new AbortController();
     const relogio = setTimeout(() => limite.abort(), 15000);
     try {
       const res = await fetch('/api/leads', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: limite.signal,
-        body: JSON.stringify({ request_id: pedido, page: 'links', ...origem, ...Object.fromEntries(campos.map(el => [el.name, el.value.trim()])) }),
+        body: JSON.stringify({ request_id: pedido, page: 'links', ...origem, ...valores }),
       });
       const dados = await res.json();
+      if (res.status === 400 && regras[dados.field]) recusado = dados;
       if (!res.ok || dados.ok !== true) throw new Error('recusado');
       pedido = null;
       form.reset();
@@ -115,13 +128,18 @@
       recebido.querySelector('h2').focus();
       enviar.textContent = 'Enviar pedido';
     } catch {
-      aviso.textContent = 'Não foi possível enviar. Seus dados continuam aqui. Tente novamente.';
-      enviar.textContent = 'Tentar novamente';
+      aviso.textContent = recusado ? 'Confira os campos destacados.' : 'Não foi possível enviar. Seus dados continuam aqui. Tente novamente.';
+      enviar.textContent = recusado ? 'Enviar pedido' : 'Tentar novamente';
     } finally {
       clearTimeout(relogio);
       enviando = false;
       enviar.disabled = false;
       campos.forEach(el => { el.readOnly = false; });
+      form.elements.budget.disabled = false;
+      if (recusado) {
+        marcar(form.elements[recusado.field], recusado.error);
+        form.elements[recusado.field].focus();
+      }
     }
   });
 })();
