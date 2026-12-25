@@ -1,0 +1,6 @@
+# Site principal (www.maninhocriativos.com.br), projeto Pages próprio.
+# Este arquivo precisa existir: sem ele o wrangler sobe até a raiz e usa a
+# configuração (D1, R2) do site de links.
+name = "maninho-criativos"
+pages_build_output_dir = "public"
+compatibility_date = "2026-09-01"
