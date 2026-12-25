@@ -87,6 +87,7 @@ h1 span{background:linear-gradient(90deg,#54e0ff,#15c1ff 50%,#438afe);-webkit-ba
 }
 .cartao::before,.cartao::after{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse var(--foco-w) 87% at var(--foco-x) 46%,rgb(var(--cor) / .12),rgb(var(--tom) / 0)),linear-gradient(var(--lado,90deg),rgb(var(--tom) / .63),rgb(6 9 18 / .7))}
 .cartao::after{opacity:0;transition:opacity .28s ease-out;background:radial-gradient(ellipse var(--foco-w) 87% at var(--foco-x) 46%,rgb(var(--cor) / .25),rgb(var(--tom) / 0)),linear-gradient(var(--lado,90deg),rgb(var(--tom) / .96),rgb(6 9 18 / .97)),#090d15}
+.c-site{--cor:67 165 255;--tom:10 36 78;--a-w:20.4rem;--a-x:16.4rem;--a-y:1.5rem}
 .c-portfolio{--cor:76 121 255;--tom:20 35 80;--a-w:19.35rem;--a-x:17.525rem;--a-y:1.75rem}
 .c-orcamento{--cor:27 205 246;--tom:8 44 65;--a-w:21.75rem;--a-x:16.325rem;--a-y:.95rem}
 .c-crm{--cor:58 217 255;--tom:11 39 74;--a-w:23.1rem;--a-x:15.25rem;--a-y:.5rem}
@@ -139,6 +140,7 @@ h1 span{background:linear-gradient(90deg,#54e0ff,#15c1ff 50%,#438afe);-webkit-ba
   .cartao.esq::before{background:radial-gradient(ellipse var(--foco-w) 87% at var(--foco-x) 46%,rgb(var(--cor) / .12),rgb(var(--tom) / 0)),linear-gradient(90deg,rgb(6 9 18 / .63),rgb(var(--tom) / .7))}
   .c-crm{--ca-t:var(--crm-t)}
   .c-portfolio,.c-crm{--a-w:38.988rem;--a-x:-2.119rem;--a-y:-1.696rem}
+  .c-site{--a-w:37rem;--a-x:32.4rem;--a-y:-1rem}
   .c-orcamento{--a-w:40.014rem;--a-x:31.493rem;--a-y:-2.038rem}
   .c-ensaios{--a-w:38.988rem;--a-x:32.006rem;--a-y:-1.696rem}
   .equipe{flex-direction:row;gap:1.6rem;padding:3.5rem 0 5.5rem}
@@ -152,6 +154,7 @@ h1 span{background:linear-gradient(90deg,#54e0ff,#15c1ff 50%,#438afe);-webkit-ba
   .capa p{font:500 2.2rem/3rem Montserrat}
   .contato{gap:1.7rem}
   .c-portfolio,.c-crm{--a-w:44.118rem;--a-x:-.823rem;--a-y:-1.906rem}
+  .c-site{--a-w:42rem;--a-x:41rem;--a-y:-1.2rem}
   .c-orcamento{--a-w:45.279rem;--a-x:40.261rem;--a-y:-2.293rem}
   .c-ensaios{--a-w:44.118rem;--a-x:40.841rem;--a-y:-1.906rem}
   .equipe{gap:3rem;padding:4.4rem 0 5.5rem}
