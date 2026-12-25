@@ -27,7 +27,9 @@
     const label = el.dataset.track || el.innerText?.trim().slice(0, 60) || el.getAttribute('aria-label') || 'click';
     const href  = el.href || null;
 
-    if (el.tagName === 'A' && href && !href.startsWith(location.origin)) {
+    if (el.dataset.abrir) {
+      send('modal_open', { label: el.dataset.abrir });
+    } else if (el.tagName === 'A' && href && (el.dataset.track || !href.startsWith(location.origin))) {
       send('click', { label, href });
     } else if (el.classList.contains('hero-whatsapp-btn') || el.classList.contains('top-nav-cta') || el.classList.contains('home-cta-btn')) {
       send('modal_open', { label });

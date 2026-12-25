@@ -1,209 +1,96 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Maninho Criativos — Design 3D, IA Generativa e Criatividade Digital" />
-  <meta property="og:title" content="Maninho Criativos" />
-  <meta property="og:image" content="/Images/Logotipo.webp" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Maninho Criativos</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=20260904-8" />
+  <meta name="description" content="Design, sites e automações para o seu negócio.">
+  <meta name="theme-color" content="#071e45">
+  <link rel="canonical" href="https://links.maninhocriativos.com.br/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:title" content="Maninho Criativos">
+  <meta property="og:description" content="Design, sites e automações para o seu negócio.">
+  <meta property="og:url" content="https://links.maninhocriativos.com.br/">
+  <meta property="og:image" content="https://links.maninhocriativos.com.br/assets/links/compartilhar.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/assets/links/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fontes/montserrat.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css?v=20261225">
+  <!-- A galeria de ensaios ficava em /#ensaio; links antigos continuam valendo. -->
+  <script>if (location.hash === '#ensaio') location.replace('/ensaios.html');</script>
 </head>
 <body data-page="links">
-  <header class="hub-nav">
-    <a href="#top" class="hub-brand"><b>MANINHO</b><span>CRIATIVOS</span></a>
-    <nav><a href="#servicos">Serviços</a><a href="portfolio.html">Portfólio</a><a href="#links">Links</a></nav>
-    <button onclick="openModal({title:'um projeto',url:'https://wa.me/5592986096874',color_from:'#1683ff',color_to:'#0055ff'})">Orçamento</button>
-  </header>
-
-  <!-- ══ HERO ══ -->
-  <section class="hero" id="top">
-    <div class="hero-bg"></div><!-- foto via CSS para pc/mobile -->
-    <div class="hero-overlay"></div>
-    <div class="hero-grid-lines"></div>
-
-    <div class="hero-content">
-      <img src="Images/Logotipo.webp" alt="Maninho Criativos" class="hero-logo" width="800" height="533"
-           onerror="this.style.display='none'" />
-
-      <h1 class="hero-headline">Criatividade<br>Digital que Gera<br><span class="hero-headline-em">Resultados</span></h1>
-      <p class="hero-intro">Design, desenvolvimento e inteligência artificial para transformar sua presença digital em uma ferramenta de crescimento.</p>
-
-      <div class="hero-badge">
-        <span class="badge-dot"></span> Criador de Conteúdo Digital
+  <main>
+    <section class="capa">
+      <div class="retrato"><img src="/assets/links/retrato.webp" alt="A equipe da Maninho Criativos" width="1128" height="1128" fetchpriority="high"></div>
+      <div class="apresentacao">
+        <h1>Maninho <span>Criativos</span></h1>
+        <p>Design, sites e automações <br class="amplo">para o seu negócio.</p>
+        <div class="contato">
+          <button type="button" class="botao" data-abrir="Pedir orçamento" data-servico="Orçamento">Pedir orçamento</button>
+          <div class="redes">
+            <a href="https://www.instagram.com/maninhocriativos/" target="_blank" rel="noopener" aria-label="Instagram"><img src="/assets/links/instagram.svg" alt="" style="width:2.09rem;height:2.09rem"></a>
+            <a href="https://www.youtube.com/@maninhocriativos" target="_blank" rel="noopener" aria-label="YouTube"><img src="/assets/links/youtube.svg" alt="" style="width:2.42rem;height:1.87rem"></a>
+            <a href="https://www.tiktok.com/@maninhocriativos" target="_blank" rel="noopener" aria-label="TikTok"><img src="/assets/links/tiktok.svg" alt="" style="width:1.9rem;height:2.09rem"></a>
+          </div>
+        </div>
       </div>
+    </section>
 
-      <div class="hero-tools">
-        <span class="tool-chip">Blender</span>
-        <span class="tool-chip">Midjourney</span>
-        <span class="tool-chip">Photoshop</span>
-        <span class="tool-chip">IA Generativa</span>
-      </div>
-
-      <!-- espaçador mobile: cria gap para a foto aparecer -->
-      <div class="hero-mobile-spacer"></div>
-
-      <button onclick="openModal({title:'este serviço',url:'https://wa.me/5592986096874',color_from:'#25D366',color_to:'#128C7E'})" class="hero-whatsapp-btn">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
-        Falar no WhatsApp
-      </button>
-      <a href="portfolio.html" class="hero-portfolio-btn">Conhecer meus trabalhos <span>↗</span></a>
-
-      <a href="#links" class="scroll-btn" aria-label="Ver links">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-          <path d="M7 10L12 15L17 10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
-        </svg>
+    <section class="cartoes" aria-label="Projetos e serviços">
+      <a href="/portfolio.html" target="_blank" rel="noopener" data-track="Portfólio" class="cartao c-portfolio esq">
+        <span class="arte"><img src="/assets/links/portfolio.webp" alt="" width="990" height="660"></span>
+        <span class="texto">
+          <strong>Portfólio</strong>
+          <span class="desc">Sites, campanhas e identidade visual.</span>
+          <span class="acao">Ver projetos <span class="seta"><img src="/assets/links/abrir.svg" alt=""><img src="/assets/links/abrir-h.svg" alt=""></span></span>
+        </span>
       </a>
-    </div>
-  </section>
-
-  <section class="service-hub" id="servicos">
-    <div class="service-hub-inner">
-      <header class="hub-section-title" data-reveal><span>Central de serviços</span><h2>Como posso ajudar sua marca?</h2><p>Escolha uma especialidade para solicitar um orçamento ou conhecer melhor o trabalho.</p></header>
-      <div class="hub-proof" data-reveal><div><strong>+60</strong><span>projetos publicados</span></div><div><strong>Design + Dev</strong><span>solução completa</span></div><div><strong>Atendimento direto</strong><span>do briefing à entrega</span></div></div>
-      <div class="service-hub-grid">
-        <article class="hub-service featured" data-reveal><span class="hub-service-number">01</span><div class="hub-service-icon"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM7 9h10M7 13h6"/></svg></div><div><small>Produto digital</small><h3>Sites, landing pages e sistemas</h3><p>Projetos responsivos, integrações, painéis administrativos e automações para seu negócio.</p></div><button onclick="openModal({title:'Desenvolvimento de sites e sistemas',url:'https://wa.me/5592986096874',color_from:'#1683ff',color_to:'#0055ff'})">Solicitar projeto →</button></article>
-        <article class="hub-service" data-reveal><span class="hub-service-number">02</span><div class="hub-service-icon"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8v8H8z"/></svg></div><div><small>Identidade</small><h3>Design e social media</h3><p>Identidade visual, campanhas e conteúdo que aumentam a percepção de valor da sua marca.</p></div><button onclick="openModal({title:'Design e Social Media',url:'https://wa.me/5592986096874',color_from:'#1683ff',color_to:'#0055ff'})">Quero saber mais →</button></article>
-        <article class="hub-service" data-reveal><span class="hub-service-number">03</span><div class="hub-service-icon"><svg viewBox="0 0 24 24"><path d="M4 17 10 11l4 4 6-8M17 7h3v3"/></svg></div><div><small>Operação</small><h3>CRM e automações</h3><p>Funis comerciais, gestão de clientes e processos automatizados para ganhar produtividade.</p></div><button onclick="openModal({title:'CRM e Automações',url:'https://wa.me/5592986096874',color_from:'#1683ff',color_to:'#0055ff'})">Automatizar negócio →</button></article>
-        <article class="hub-service" data-reveal><span class="hub-service-number">04</span><div class="hub-service-icon"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="4"/></svg></div><div><small>Imagem profissional</small><h3>Ensaios fotográficos com IA</h3><p>Retratos profissionais com direção visual, sem estúdio e com entrega totalmente digital.</p></div><a href="#ensaio">Ver ensaios →</a></article>
-      </div>
-    </div>
-  </section>
-
-  <!-- ══ ENSAIO FOTOGRÁFICO COM IA ══ -->
-  <section class="ensaio-section" id="ensaio">
-    <div class="ensaio-inner">
-      <div class="ensaio-header" data-reveal>
-        <p class="srv-label">Serviço Premium</p>
-        <h2 class="srv-title">Ensaio fotográfico<br><span class="gtext">com Inteligência Artificial</span></h2>
-        <p class="ensaio-sub">Fotos profissionais de estúdio geradas com IA — sem câmera, sem deslocamento, resultado incrível.</p>
-      </div>
-
-      <!-- Carrossel -->
-      <div class="carousel-wrap" data-reveal>
-        <div class="carousel" id="carousel">
-          <div class="carousel-track" id="carousel-track"></div>
-        </div>
-        <button class="carousel-btn prev" id="carousel-prev" aria-label="Anterior">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
-        </button>
-        <button class="carousel-btn next" id="carousel-next" aria-label="Próximo">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
-        </button>
-        <div class="carousel-dots" id="carousel-dots"></div>
-      </div>
-
-      <!-- CTA -->
-      <div class="ensaio-cta" data-reveal>
-        <div class="ensaio-cta-info">
-          <span class="ensaio-price-tag">✦ Fotos digitais · Entrega rápida · Sem estúdio físico</span>
-        </div>
-        <a href="#" class="btn-ensaio" id="btn-ensaio">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
-          Quero meu ensaio
-        </a>
-      </div>
-    </div>
-  </section>
-
-  <!-- ══ LINK BANNERS ══ -->
-  <section class="links-section" id="links">
-    <div class="links-wrap" id="links-container">
-      <div class="banner-skeleton"></div>
-      <div class="banner-skeleton"></div>
-      <div class="banner-skeleton"></div>
-      <div class="banner-skeleton"></div>
-    </div>
-  </section>
-
-  <!-- ══ BIO ══ -->
-  <section class="bio-section">
-    <div class="bio-inner">
-      <div class="bio-avatar-wrap">
-        <img src="Images/Maninho.webp" alt="Maninho Criativos" class="bio-avatar" loading="lazy" width="800" height="1429" />
-        <div class="bio-ring"></div>
-      </div>
-      <div class="bio-name-row">
-        <span class="bio-name" id="bio-name">MANINHO CRIATIVOS</span>
-        <span class="bio-check">✓</span>
-      </div>
-      <p class="bio-desc" id="bio-text">
-        Criatividade sem limites — Design 3D, Inteligência Artificial e conteúdo criativo para você evoluir.
-      </p>
-      <div class="bio-socials" id="bio-socials"></div>
-    </div>
-  </section>
-
-  <footer class="site-footer">
-    <span>© 2025 Maninho Criativos</span>
-    <a href="mailto:contato@maninhocriativos.com.br" class="footer-email">contato@maninhocriativos.com.br</a>
-    <a href="portfolio.html" class="footer-portfolio-link">Ver Portfólio →</a>
-    <a href="login.html" class="footer-admin" title="Acesso administrativo" rel="nofollow" style="display:flex; align-items:center; gap:6px; padding:6px 12px; border-radius:6px; background:rgba(0,112,243,.1); border:1px solid rgba(0,112,243,.2); font-size:12px; font-weight:600; transition:all .2s">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <circle cx="12" cy="12" r="1"/><path d="M12 1v6m0 6v6M4.22 4.22l4.24 4.24m5.08 5.08l4.24 4.24M1 12h6m6 0h6M4.22 19.78l4.24-4.24m5.08-5.08l4.24-4.24"/>
-      </svg>
-      Admin
-    </a>
-  </footer>
-
-  <!-- ══ MODAL DE CONTATO ══ -->
-  <div id="contact-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-hidden="true">
-    <div class="modal-card" id="modal-card">
-      <button class="modal-close" id="modal-close" aria-label="Fechar">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+      <button type="button" data-abrir="Cartão Orçamento" data-servico="Orçamento" class="cartao c-orcamento">
+        <span class="arte"><img src="/assets/links/orcamento.webp" alt="" width="990" height="660"></span>
+        <span class="texto">
+          <strong>Orçamento</strong>
+          <span class="desc">Conte sua ideia e peça uma proposta<span class="amplo"> para o seu projeto</span>.</span>
+          <span class="acao">Pedir proposta <span class="seta"><img src="/assets/links/abrir.svg" alt=""><img src="/assets/links/abrir-h.svg" alt=""></span></span>
+        </span>
       </button>
+      <button type="button" data-abrir="Cartão CRM e automações" data-servico="CRM e automações" class="cartao c-crm esq">
+        <span class="arte"><img src="/assets/links/crm.webp" alt="" width="990" height="660"></span>
+        <span class="texto">
+          <strong>CRM e <br class="cel">automações</strong>
+          <span class="desc"><span class="amplo">Organize contatos e acompanhe cada conversa no WhatsApp.</span><span class="cel">Integre sua equipe ao WhatsApp.</span></span>
+          <span class="acao">Conhecer o CRM <span class="seta"><img src="/assets/links/abrir.svg" alt=""><img src="/assets/links/abrir-h.svg" alt=""></span></span>
+        </span>
+      </button>
+      <a href="/ensaios.html" target="_blank" rel="noopener" data-track="Ensaios com IA" class="cartao c-ensaios">
+        <span class="arte"><img src="/assets/links/ensaios.webp" alt="" width="990" height="660"></span>
+        <span class="texto">
+          <strong>Ensaios com IA</strong>
+          <span class="desc">Retratos profissionais sem sair de casa.</span>
+          <span class="acao">Ver ensaios <span class="seta"><img src="/assets/links/abrir.svg" alt=""><img src="/assets/links/abrir-h.svg" alt=""></span></span>
+        </span>
+      </a>
+    </section>
 
-      <div class="modal-header">
-        <div class="modal-icon-wrap" id="modal-icon">📸</div>
-        <h2 class="modal-title" id="modal-title">Falar sobre Instagram</h2>
-        <p class="modal-sub">Preencha abaixo e te respondo pelo WhatsApp!</p>
+    <div class="faixa" aria-hidden="true"><div><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span><span>Sobre nós</span></div></div>
+
+    <section class="equipe" aria-labelledby="t-equipe">
+      <div class="foto">
+        <img class="cenario" src="/assets/links/estudio.webp" alt="" width="800" height="800" loading="lazy">
+        <img class="pessoas" src="/assets/links/equipe.webp" alt="A equipe da Maninho Criativos ao lado de uma poltrona azul" width="800" height="1067" loading="lazy">
       </div>
+      <div class="sobre">
+        <h2 id="t-equipe">Por trás da Maninho</h2>
+        <p>A gente cria sites, cuida dos anúncios e conecta seu atendimento ao CRM. Assim, você acompanha cada pedido desde o primeiro clique até a proposta.</p>
+        <button type="button" class="botao" data-abrir="Falar com a equipe" data-servico="Atendimento">Falar com a equipe</button>
+      </div>
+    </section>
+  </main>
 
-      <form id="contact-form" class="modal-form" novalidate>
-        <div class="modal-field">
-          <label for="f-name">Seu nome *</label>
-          <input id="f-name" type="text" placeholder="Como posso te chamar?" autocomplete="name" required />
-        </div>
-        <div class="modal-field">
-          <label for="f-phone">Seu WhatsApp *</label>
-          <input id="f-phone" type="tel" placeholder="(00) 00000-0000" autocomplete="tel" required />
-        </div>
-        <div class="modal-field">
-          <label for="f-insta">Seu Instagram</label>
-          <input id="f-insta" type="text" placeholder="@seuinstagram" autocomplete="off" />
-        </div>
-        <div class="modal-field">
-          <label for="f-service">Serviço de interesse</label>
-          <select id="f-service">
-            <option value="Ensaio Fotográfico com IA">📸 Ensaio Fotográfico com IA</option>
-            <option value="Design 3D">🎨 Design 3D</option>
-            <option value="IA Generativa">🤖 IA Generativa</option>
-            <option value="Sites e Sistemas">Sites e Sistemas</option>
-            <option value="CRM e Automações">CRM e Automações</option>
-            <option value="Conteúdo & Tutoriais">▶️ Conteúdo & Tutoriais</option>
-            <option value="Parceria / Colaboração">🤝 Parceria / Colaboração</option>
-            <option value="Outro">✨ Outro</option>
-          </select>
-        </div>
-        <div class="modal-field">
-          <label for="f-msg">Mensagem (opcional)</label>
-          <textarea id="f-msg" placeholder="Conta mais sobre o que você precisa..." rows="3"></textarea>
-        </div>
+  <footer class="rodape">© 2026 Maninho Criativos</footer>
 
-        <p class="modal-error" id="modal-error"></p>
-
-        <button type="submit" class="modal-submit">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
-          Enviar pelo WhatsApp
-        </button>
-      </form>
-    </div>
-  </div>
-
-  <script src="script.js?v=20260904-5"></script>
-  <script src="track.js"></script>
+  <script src="/script.js?v=20261225"></script>
+  <script src="/track.js?v=20261225"></script>
 </body>
 </html>
