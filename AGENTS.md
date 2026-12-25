@@ -187,8 +187,11 @@ Refeita em 2026-12-25 a partir da página "Links" do mesmo Figma do site princip
 - **Links e redes são fixos no HTML.** As abas "Links" e "Perfil" do painel não alteram mais esta página.
 - **Ensaios:** a galeria de 48 fotos saiu da página e virou `public/ensaios.html`; `/#ensaio` redireciona para lá.
 - **Formulário "Conte sua ideia":** qualquer botão com `data-abrir` (origem) e `data-servico` abre a janela criada pelo `script.js`. Não abre WhatsApp nem mostra o telefone da equipe.
-- **`POST /api/leads`** com `request_id` exige os quatro campos, normaliza telefone (só dígitos, com código do país) e Instagram (`@usuario`) e guarda a origem. Repetir o mesmo `request_id` atualiza a linha, nunca duplica (migration `0027`). Sem `request_id` vale o formato antigo, usado pelo portfólio.
+- **`POST /api/leads`**: a página de links manda `request_id` e **todos** os campos são obrigatórios e conferidos no servidor (nome e sobrenome, telefone, e-mail, Instagram, faixa de orçamento e mensagem); a recusa volta com `field`. Telefone só brasileiro, com DDD existente, sem números repetidos ou em sequência; e-mail tem o domínio conferido no DNS (se a consulta falhar, passa). Repetir o `request_id` atualiza a linha. Sem `request_id` só entra o formulário do portfólio (`page: 'portfolio'`).
+- As faixas de orçamento existem em dois lugares, com o mesmo texto: `BUDGETS` em `functions/api/leads.js` e `faixas` em `public/script.js` (há teste). Máscara e regra do telefone na tela: `public/telefone.js`, usado também no portfólio.
+- **Animações:** fim do `style.css` + `public/animacoes.js`. Só `transform`, `translate`, `scale` e `opacity`; pausam fora da tela e somem com `prefers-reduced-motion`.
 - Testes: `test/leads.test.js`.
+- **CRM (Gestor Maninhos, `crm.`):** repositório próprio em `D:/crm_gestão_maninhos/maninhos-gestor`. A tela **Pedidos** lê e atualiza a mesma tabela `leads` pela binding D1 `LINKS_DB`, sem cópia; mudar colunas de `leads` afeta o CRM. "Cadastrar como cliente" reaproveita o cliente com o mesmo telefone. Publicada em 2026-12-25.
 
 ## 8. Pendências / dívidas conhecidas
 
