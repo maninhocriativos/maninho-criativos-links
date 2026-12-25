@@ -1,0 +1,10 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="80.58" height="16.432" viewBox="0 0 80.58 16.432" fill="none" xmlns="http://www.w3.org/2000/svg">
+<ellipse id="Sombra de contato" cx="40.29" cy="8.216" rx="40.29" ry="8.216" fill="url(#paint0_radial_0_17)"/>
+<defs>
+<radialGradient id="paint0_radial_0_17" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(40.29 8.216) scale(40.29 8.216)">
+<stop stop-opacity="0.96"/>
+<stop offset="0.58" stop-opacity="0.6048"/>
+<stop offset="1" stop-opacity="0"/>
+</radialGradient>
+</defs>
+</svg>
