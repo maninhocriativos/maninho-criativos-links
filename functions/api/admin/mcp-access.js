@@ -66,13 +66,14 @@ export async function onRequestPost({ request, env }) {
       await env.DB.prepare(
         `UPDATE admin_users SET password_hash = ?, role = 'admin', status = 'active',
          email_verified_at = COALESCE(email_verified_at, datetime('now')),
-         approved_at = COALESCE(approved_at, datetime('now')), updated_at = datetime('now')
+         approved_at = COALESCE(approved_at, datetime('now')), updated_at = datetime('now'),
+         senha_redefinida_em = datetime('now')
          WHERE id = ?`
       ).bind(hash, existente.id).run();
     } else {
       await env.DB.prepare(
-        `INSERT INTO admin_users (name, email, password_hash, role, status, email_verified_at, approved_at)
-         VALUES (?, ?, ?, 'admin', 'active', datetime('now'), datetime('now'))`
+        `INSERT INTO admin_users (name, email, password_hash, role, status, email_verified_at, approved_at, senha_redefinida_em)
+         VALUES (?, ?, ?, 'admin', 'active', datetime('now'), datetime('now'), datetime('now'))`
       ).bind('Proprietário', email, hash).run();
     }
 

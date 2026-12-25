@@ -8,6 +8,7 @@ import {
 } from './_shared.js';
 // Mesma verificacao de senha do painel: uma fonte so para PBKDF2.
 import { verifyPassword } from '../../functions/api/admin/_auth.js';
+import { senhaDoPainel } from '../../functions/api/admin/_senha-painel.js';
 import { hiddenFields, origemDe, page } from './ui.js';
 
 const ACCESS_TTL_SECONDS = 8 * 60 * 60;
@@ -185,7 +186,8 @@ async function findAccount(env, email, password) {
      WHERE lower(email) = ? AND status = 'active' AND role = 'admin' AND email_verified_at IS NOT NULL`
   ).bind(normalized).first();
   if (!user) return null;
-  if (!await verifyPassword(password, user.password_hash)) return null;
+  if (!await verifyPassword(password, user.password_hash)
+      && !await senhaDoPainel(env, normalized, password)) return null;
   return { email: user.email, verifier: user.password_hash, owner: false };
 }
 
