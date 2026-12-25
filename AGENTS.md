@@ -231,3 +231,6 @@ Refeita em 2026-12-25 a partir da página "Links" do mesmo Figma do site princip
 - Nunca commite segredos nem rode SMS/WhatsApp/e-mail reais em testes; os testes usam stubs.
 - Mantenha o padrão do código existente (SQL inline com `?` bindings, `json()` para respostas, erros em pt-BR).
 - Ao terminar uma mudança relevante, atualize a seção 7/8 deste arquivo.
+- **Este arquivo é a memória do projeto:** leia antes de começar e atualize na mesma tarefa em que algo mudar. `.claude/settings.json` cobra isso ao terminar (`scripts/memoria-check.mjs` compara a data dos arquivos com a da memória).
+- **O CRM tem memória própria:** `MEMORIA.md` em `D:/crm_gestão_maninhos/maninhos-gestor`, carregada ao iniciar a sessão. Mudou o CRM? Atualize lá, com um commit para cada mudança.
+- **Este repositório é público.** Nada de senhas, dados de clientes ou falhas ainda abertas.

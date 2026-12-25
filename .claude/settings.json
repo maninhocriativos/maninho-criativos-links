@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "cd \"$CLAUDE_PROJECT_DIR\" && node scripts/memoria-check.mjs --ler \"D:/crm_gestão_maninhos/maninhos-gestor/MEMORIA.md\"" }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "cd \"$CLAUDE_PROJECT_DIR\" && node scripts/memoria-check.mjs --conferir . AGENTS.md \"D:/crm_gestão_maninhos/maninhos-gestor\" MEMORIA.md" }] }
+    ]
+  }
+}
