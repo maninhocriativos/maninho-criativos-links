@@ -127,7 +127,7 @@ Worker **separado** do site, em `workers/mcp/`, que abre o sistema para um assis
 
 Foi feito em Worker próprio de propósito: assim publicar o MCP nunca mexe no site nem no painel.
 
-**Regra central: por padrão a IA não decide nada sozinha.** Toda ferramenta que alteraria o sistema se chama `propor_*` e grava uma linha em `mcp_actions` com status `pending`. O dono decide no painel, em **`links.maninhocriativos.com.br/mcp`** (item "Assistente" no menu), lê a prévia e clica. Só esse clique chama o executor em `approvals.js`. Nunca adicione uma ferramenta que escreva direto do handler — o teste `test/mcp.test.js` quebra de propósito se isso acontecer.
+**Regra central: o assistente faz, mas sempre pergunta antes.** Toda ferramenta que alteraria algo se chama `propor_*` ou `crm_propor_*` e só grava uma linha em `mcp_actions`. Ele mostra a prévia, pergunta "Posso executar?" e, com o sim do dono **na conversa**, chama `aprovar_acao`, que guarda a fala dele em `mcp_audit` (pedido do dono em 2026-12-25). A mesma fila aparece em **`crm.maninhocriativos.com.br/claude`**. Código e publicação (`sensivel`) só são aprovados na tela. Os executores moram em `approvals.js`, `crm.js` e `crm-escrita.js`; nunca escreva direto do handler de uma `propor_*`: os testes quebram de propósito. `approveAndRun` reserva a ação antes de executar, para a conversa e a tela não executarem a mesma duas vezes.
 
 **A exceção é a autorização prévia** (migration `0021`, aba Permissões): para cada ação o dono escolhe "pedir aprovação" (padrão) ou "pode fazer direto". No segundo caso `registrar()` chama `approveAndRun(..., { previamenteAutorizada: true })` na hora — o caminho é o mesmo executor, a ação continua em `mcp_actions` e fica marcada com `auto_executed = 1`, para a trilha não confundir com uma aprovação manual. Ação nova precisa entrar em `ACOES` (`approvals.js`) com rótulo e área, senão não aparece na tela; o teste exige que `ACOES` e `EXECUTORS` tenham exatamente as mesmas chaves.
 
@@ -136,32 +136,33 @@ Foi feito em Worker próprio de propósito: assim publicar o MCP nunca mexe no s
 - No CRM o valor é em **reais** (`transactions.amount`), o id é texto e a situação é pendente, atrasado, pago ou cancelado. "Pendentes" na ferramenta é tudo em aberto, inclusive o vencido.
 - `crm_listar_orcamentos` lê `leads` do banco do **site**: é de lá que a tela Orçamentos do CRM também lê.
 - `crm_consultar_banco` só aceita as tabelas de `TABELAS_LIBERADAS`. Tabela nova no CRM nasce bloqueada; só libere se não tiver senha, token nem conversa.
-- `crm_propor_baixa_cobranca` (ação `crm.cobranca.baixar`) passa pela fila e grava como a tela Financeiro: situação, data, forma e `audit_logs`. Falha se a cobrança mudou depois da proposta. Não avisa o cliente nem gera a próxima da recorrência.
+- **O CRM é o centro.** `crm-escrita.js` cria, altera e cancela despesas e cobranças, dá baixa, gera a próxima recorrência, cadastra cliente, atualiza orçamento e cobra pelo WhatsApp. As ferramentas `propor_*` do site ficaram para quando o dono disser que é no painel antigo.
+- O Worker **nunca envia WhatsApp**: grava em `whatsapp_schedule`, e o CRM envia, troca `{link}` e desiste se já estiver pago. As baixas não avisam o cliente. Se o registro mudou depois da proposta, a execução falha em vez de gravar por cima.
 - As migrations do CRM ficam no repositório dele. Mudou coluna de `transactions`, `clients` ou `receipts` lá? Confira `crm.js` aqui. Testes: `test/mcp-crm.test.js`.
 
-O painel fica no Pages (`public/mcp.html`, `public/mcp.js`, APIs `mcp-actions.js` e `mcp-policy.js`) e **importa os executores de `workers/mcp/approvals.js`**: uma fonte só para a regra, sem cópia. O item do menu em `admin.html` é um link simples com selo de pendências (`public/admin-assistente.js`). A tela `/aprovacoes` no Worker continua existindo como alternativa.
+**A tela e o login ficam no CRM.** Ele chama este Worker por service binding (`ASSISTENTE`, classe `Painel` em `index.js`, funções em `painel.js`), que não tem endereço público. `/oauth/authorize` só confere o pedido e manda para `crm…/conectar`; o CRM faz o login e devolve a decisão. `public/mcp.html` e `/aprovacoes` só redirecionam. As APIs antigas do painel (`mcp-actions.js`, `mcp-policy.js`, `mcp-access.js`) continuam e importam os mesmos executores. **Publique o Worker antes do CRM.** Para testar os dois juntos, use a mesma versão do wrangler nos dois, senão o binding dá "Network connection lost".
 
 Arquivos:
 
 | Arquivo | Papel |
 |---|---|
 | `index.js` | roteador, CORS e cabeçalhos de segurança |
-| `oauth.js` | OAuth 2.1: descoberta, registro dinâmico, PKCE S256, login com senha + código por e-mail |
+| `oauth.js` | OAuth 2.1: descoberta, registro dinâmico, PKCE S256; o login é no CRM |
 | `mcp.js` | protocolo MCP (JSON-RPC): `initialize`, `tools/list`, `tools/call` |
-| `tools-read.js` | 17 ferramentas de leitura (executam na hora) |
-| `tools-write.js` | 8 ferramentas `propor_*` (só registram proposta) |
+| `tools-read.js` | ferramentas de leitura do site (executam na hora) |
+| `tools-write.js` | ferramentas de proposta, `aprovar_acao` e `recusar_acao` |
 | `approvals.js` | fila e executores — o único lugar que escreve de verdade |
-| `approvals-ui.js` | tela de aprovação e seu login |
-| `crm.js` | leitura do banco do CRM e baixa de cobrança do CRM |
+| `painel.js` | o que a tela do CRM pode pedir: estado, decidir, permissões e conexão |
+| `crm.js` | leitura do CRM e baixas |
+| `crm-escrita.js` | as outras mudanças no CRM: prévia e executor de cada uma |
 | `_shared.js` | validadores, hashes, formatação em BRL, auditoria |
 | `ui.js` | estilo e casca das telas do Worker |
-| `tools-read.js` / `tools-write.js` | ferramentas de leitura e de proposta |
 
 A rota `GET /saude?iteracoes=N` mede, no ambiente real, se o runtime aceita derivar PBKDF2 com N iterações. Foi o que revelou o teto de 100.000 do Workers.
 
 A verificação de senha vem de `functions/api/admin/_auth.js` (uma fonte só para o PBKDF2). Tokens: acesso 8 h, renovação 30 dias, guardados como hash. O `issuer` vem de `PUBLIC_MCP_URL`, não do cabeçalho `Host`.
 
-**Senha do assistente: fica no banco, não em variável.** O dono define em **`/mcp.html`** no próprio painel (tela "Assistente (MCP)", API `functions/api/admin/mcp-access.js`), já autenticado pela sessão do painel — por isso essa tela não pede segundo fator. A senha vai para `admin_users` com PBKDF2, `role='admin'`, `status='active'`, e é ela que o Worker confere no OAuth e na tela de aprovações. Trocar a senha ali revoga os tokens e as sessões MCP daquele e-mail.
+**Senha: a mesma do CRM e do painel** (seção 7.10), conferida na tela de login do CRM. O Worker não recebe senha.
 
 Foi feito assim depois que o `ADMIN_PASSWORD` copiado no `.env.local` ficou desatualizado e derrubou a primeira tentativa de conexão. **O secret `ADMIN_PASSWORD` foi removido do Worker de propósito**: sem ele o Worker só aceita contas de `admin_users`, e nenhuma senha antiga fica pendurada. Não recoloque esse secret.
 
@@ -173,7 +174,7 @@ Use `npm run mcp:secrets` em vez de `source .env.local`: o shell remove aspas e 
 
 Migration `0019_mcp_server.sql`: `mcp_oauth_clients`, `mcp_oauth_codes`, `mcp_oauth_tokens`, `mcp_login_challenges`, `mcp_actions`, `mcp_audit`, `mcp_sessions`. A tabela `mcp_login_challenges` ficou sem uso quando o código por e-mail saiu do OAuth; está mantida para não quebrar a migration.
 
-O OAuth do Worker também entra **só com e-mail e senha**: conferida a senha, o código de autorização sai na hora. É a mesma conta de `admin_users` do painel.
+Só administrador do CRM autoriza a conexão, e o código sai depois do clique em Autorizar.
 
 Limites já embutidos: `consultar_banco` aceita só `SELECT`/`WITH` (sem `;`, sem comandos de escrita) e corta em 200 linhas; `propor_alteracao_codigo` recusa `.github/workflows`, `.env`, `wrangler.*` e qualquer `..`; propostas expiram em 72 h; tudo fica em `mcp_audit`.
 
