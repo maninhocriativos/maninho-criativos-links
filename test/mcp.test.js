@@ -235,11 +235,11 @@ test('tools/list marca leitura e escrita corretamente', async () => {
 
 test('toda ferramenta que altera o sistema se chama propor_ e avisa que nao grava', () => {
   for (const ferramenta of WRITE_TOOLS) {
-    assert.ok(ferramenta.name.startsWith('propor_'), `${ferramenta.name} deveria começar com propor_`);
+    assert.ok(/^(crm_)?propor_/.test(ferramenta.name), `${ferramenta.name} deveria começar com propor_`);
     assert.match(ferramenta.description, /NÃO (grava|publica) nada/, `${ferramenta.name} sem o aviso na descrição`);
   }
   for (const ferramenta of READ_TOOLS) {
-    assert.ok(!ferramenta.name.startsWith('propor_'), `${ferramenta.name} não deveria ser de leitura`);
+    assert.ok(!/^(crm_)?propor_/.test(ferramenta.name), `${ferramenta.name} não deveria ser de leitura`);
   }
 });
 
@@ -268,6 +268,7 @@ test('cada ferramenta de escrita tem um executor correspondente', () => {
     propor_produto_papelaria: 'papelaria.salvar',
     propor_alteracao_codigo: 'codigo.commit',
     propor_deploy: 'deploy.publicar',
+    crm_propor_baixa_cobranca: 'crm.cobranca.baixar',
   };
   assert.deepEqual(WRITE_TOOLS.map(t => t.name).sort(), Object.keys(ferramentasDeEscrita).sort());
   for (const executor of Object.values(ferramentasDeEscrita)) {

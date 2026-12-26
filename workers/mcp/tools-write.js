@@ -9,6 +9,7 @@ import {
   centsToBRL, McpError, oneOf, requireCents, requireDate, requireText,
 } from './_shared.js';
 import { approveAndRun, politicaDaAcao, propose } from './approvals.js';
+import { FORMAS_PAGAMENTO, prepararBaixa, reais } from './crm.js';
 
 function painel(env) {
   return `${env.PUBLIC_MCP_URL || 'https://mcp.maninhocriativos.com.br'}/aprovacoes`;
@@ -158,6 +159,26 @@ async function proporBaixaCobranca(env, args, session) {
     tool: 'cobranca.baixar',
     title: `Dar baixa na cobrança #${id} (${centsToBRL(row.amount_cents)})`,
     summary: `Marca a cobrança #${id} como paga em ${payload.paid_date}.`,
+    payload, preview,
+  });
+}
+
+async function crmProporBaixaCobranca(env, args, session) {
+  const { linha, payload } = await prepararBaixa(env, args);
+  const preview = [
+    'Sistema:    CRM (crm.maninhocriativos.com.br)',
+    `Cobrança:   ${linha.description}`,
+    `Cliente:    ${linha.client_name || '(sem cliente)'}`,
+    `Valor:      ${reais(linha.amount)}`,
+    `Vencia em:  ${linha.due_date || '(sem vencimento)'}`,
+    `Pago em:    ${payload.paid_at}`,
+    `Forma:      ${payload.payment_method}`,
+    'Aviso ao cliente: nenhum',
+  ].join('\n');
+  return registrar(env, session, {
+    tool: 'crm.cobranca.baixar',
+    title: `CRM: dar baixa na cobrança de ${linha.client_name || linha.description} (${reais(linha.amount)})`,
+    summary: `Marca a cobrança do CRM como paga em ${payload.paid_at}. O cliente não recebe mensagem.`,
     payload, preview,
   });
 }
@@ -360,7 +381,7 @@ export const WRITE_TOOLS = [
   {
     name: 'propor_cliente',
     title: 'Propor cadastro/alteração de cliente',
-    description: 'Monta a proposta de criar ou atualizar um cliente. NÃO grava nada: a alteração só acontece depois que o dono aprovar na tela de aprovações. Informe id para atualizar um cliente existente.',
+    description: '[Site de links] Monta a proposta de criar ou atualizar um cliente. NÃO grava nada: a alteração só acontece depois que o dono aprovar na tela de aprovações. Informe id para atualizar um cliente existente.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -383,7 +404,7 @@ export const WRITE_TOOLS = [
   {
     name: 'propor_cobranca',
     title: 'Propor cobrança',
-    description: 'Monta a proposta de uma nova cobrança (entrada pendente). NÃO grava nada até o dono aprovar. Valores sempre em centavos inteiros.',
+    description: '[Site de links] Monta a proposta de uma nova cobrança (entrada pendente). NÃO grava nada até o dono aprovar. Valores sempre em centavos inteiros.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -403,7 +424,7 @@ export const WRITE_TOOLS = [
   {
     name: 'propor_baixa_cobranca',
     title: 'Propor baixa de cobrança',
-    description: 'Monta a proposta de marcar uma cobrança como paga. NÃO grava nada até o dono aprovar.',
+    description: '[Site de links] Monta a proposta de marcar uma cobrança como paga. NÃO grava nada até o dono aprovar.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -418,7 +439,7 @@ export const WRITE_TOOLS = [
   {
     name: 'propor_despesa',
     title: 'Propor despesa',
-    description: 'Monta a proposta de uma despesa. Fornecedor é obrigatório. Use escopo household para despesa pessoal. NÃO grava nada até o dono aprovar.',
+    description: '[Site de links] Monta a proposta de uma despesa. Fornecedor é obrigatório. Use escopo household para despesa pessoal. NÃO grava nada até o dono aprovar.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -440,7 +461,7 @@ export const WRITE_TOOLS = [
   {
     name: 'propor_projeto',
     title: 'Propor projeto',
-    description: 'Monta a proposta de criar ou atualizar um projeto de design (inclusive mudar status ou progresso). NÃO grava nada até o dono aprovar.',
+    description: '[Site de links] Monta a proposta de criar ou atualizar um projeto de design (inclusive mudar status ou progresso). NÃO grava nada até o dono aprovar.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -460,7 +481,7 @@ export const WRITE_TOOLS = [
   {
     name: 'propor_produto_papelaria',
     title: 'Propor produto de papelaria',
-    description: 'Monta a proposta de cadastrar ou atualizar um produto de papelaria com seus materiais. Calcula custo, lucro e margem na prévia. NÃO grava nada até o dono aprovar.',
+    description: '[Site de links] Monta a proposta de cadastrar ou atualizar um produto de papelaria com seus materiais. Calcula custo, lucro e margem na prévia. NÃO grava nada até o dono aprovar.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -521,5 +542,20 @@ export const WRITE_TOOLS = [
       properties: { projeto: { type: 'string', description: 'Padrão: maninho-criativos-links' } },
     },
     handler: proporDeploy,
+  },
+  {
+    name: 'crm_propor_baixa_cobranca',
+    title: 'CRM: propor baixa de cobrança',
+    description: '[CRM] Monta a proposta de marcar como paga uma cobrança do CRM. NÃO grava nada até o dono aprovar, e não envia mensagem ao cliente. Pegue o id em crm_listar_cobrancas.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Id da cobrança no CRM (texto longo, não número)' },
+        data_pagamento: { type: 'string', description: 'AAAA-MM-DD, até hoje' },
+        forma_pagamento: { type: 'string', enum: FORMAS_PAGAMENTO },
+      },
+      required: ['id', 'data_pagamento', 'forma_pagamento'],
+    },
+    handler: crmProporBaixaCobranca,
   },
 ];

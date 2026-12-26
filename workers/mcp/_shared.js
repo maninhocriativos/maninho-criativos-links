@@ -85,6 +85,20 @@ export async function rateLimit(env, request, scope, limit, windowSeconds) {
   return (row?.count || 0) <= limit;
 }
 
+const SQL_PROIBIDO = /\b(insert|update|delete|drop|alter|create|replace|attach|detach|pragma|vacuum|reindex|begin|commit|rollback)\b/i;
+
+// Só leitura, uma consulta por vez. Vale para o banco do site e para o do CRM.
+export function validarSelect(valor) {
+  const sql = String(valor || '').trim().replace(/;+\s*$/, '');
+  if (!sql) throw new McpError('Informe a consulta SQL', 'campo_ausente');
+  if (!/^(select|with)\b/i.test(sql)) {
+    throw new McpError('Só aceito consultas que começam com SELECT ou WITH', 'sql_bloqueado');
+  }
+  if (sql.includes(';')) throw new McpError('Uma consulta por vez, sem ponto e vírgula no meio', 'sql_bloqueado');
+  if (SQL_PROIBIDO.test(sql)) throw new McpError('Esta consulta tem comandos de escrita. Aqui só faço leitura.', 'sql_bloqueado');
+  return sql;
+}
+
 export class McpError extends Error {
   constructor(message, code = 'erro') { super(message); this.code = code; }
 }

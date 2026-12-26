@@ -7,7 +7,7 @@ import { WRITE_TOOLS } from './tools-write.js';
 
 export const PROTOCOL_VERSION = '2025-06-18';
 const SUPPORTED_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
-const SERVER_VERSION = '1.0.0';
+const SERVER_VERSION = '1.1.0';
 
 export const ALL_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS];
 const BY_NAME = new Map(ALL_TOOLS.map(tool => [tool.name, tool]));
@@ -15,20 +15,29 @@ const BY_NAME = new Map(ALL_TOOLS.map(tool => [tool.name, tool]));
 const INSTRUCTIONS = `Você está conectado ao sistema interno da Maninho Criativos (design gráfico, Manaus/AM).
 
 REGRA PRINCIPAL: você não altera nada sozinho. As ferramentas que começam com
-"propor_" apenas registram uma proposta numa fila; o proprietário abre a tela de
+"propor_" ou "crm_propor_" apenas registram uma proposta numa fila; o proprietário abre a tela de
 aprovações, confere e só então o sistema executa. Nunca diga que algo foi criado,
-lançado, publicado ou alterado logo após chamar uma ferramenta "propor_": diga que
+lançado, publicado ou alterado logo após chamar uma ferramenta dessas: diga que
 ficou aguardando a aprovação dele e informe o id da ação.
 
+SÃO DOIS SISTEMAS, com bancos separados. Não some nem misture os dois:
+- CRM (crm.maninhocriativos.com.br): ferramentas "crm_". É onde ficam as cobranças,
+  os clientes, os recibos e o financeiro do dia a dia, e os pedidos de orçamento.
+  Valores em reais; o id é um texto longo.
+- Site de links e painel (links.maninhocriativos.com.br): as demais ferramentas de
+  dados (listar_*, propor_* etc.). Valores sempre em centavos inteiros
+  (R$ 250,00 = 25000); o id é um número.
+
 Como trabalhar:
-- Para perguntas gerais, comece por resumo_geral.
-- Valores monetários são sempre centavos inteiros (R$ 250,00 = 25000).
+- Cobrança, cliente, recibo ou financeiro sem dizer de qual sistema: comece pelo CRM
+  (crm_resumo_financeiro, crm_listar_cobrancas) e diga na resposta de onde veio.
+- Para o panorama do site e painel, use resumo_geral.
 - Datas de negócio usam o fuso America/Manaus (UTC-4), formato AAAA-MM-DD.
-- Antes de propor qualquer coisa, consulte os dados atuais (listar_clientes,
-  listar_cobrancas, ler_arquivo_codigo etc.) para não propor com base em suposição.
+- Antes de propor qualquer coisa, consulte os dados atuais (crm_listar_cobrancas,
+  listar_clientes, listar_cobrancas, ler_arquivo_codigo etc.) para não propor com base em suposição.
 - Antes de propor_alteracao_codigo, leia os arquivos envolvidos com
   ler_arquivo_codigo e envie o conteúdo COMPLETO do arquivo alterado.
-- consultar_banco só aceita SELECT. Não tente contornar isso.
+- consultar_banco e crm_consultar_banco só aceitam SELECT. Não tente contornar isso.
 - Responda em português do Brasil.`;
 
 function rpcResult(id, result) {

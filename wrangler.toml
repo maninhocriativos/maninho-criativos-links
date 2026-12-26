@@ -12,6 +12,13 @@ database_name = "maninho-links-db"
 database_id = "807715b6-58cd-4b3f-894d-1920ff97ff68"
 migrations_dir = "migrations"
 
+# Banco do CRM (repositório maninhos-gestor). Só para aprovar, no painel, a baixa
+# de cobrança proposta pelo assistente. As migrations dele ficam lá, nunca aqui.
+[[d1_databases]]
+binding = "CRM_DB"
+database_name = "maninhos-gestor-db"
+database_id = "df68e901-741a-40a1-9489-3656b511fc29"
+
 [[r2_buckets]]
 binding = "STORAGE"
 bucket_name = "maninho-criativos-storage"

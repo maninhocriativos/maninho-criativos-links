@@ -1,6 +1,7 @@
 // Ferramentas de leitura: executam na hora, nunca alteram nada.
 
-import { centsToBRL, manausToday, McpError } from './_shared.js';
+import { centsToBRL, manausToday, McpError, validarSelect } from './_shared.js';
+import { CRM_READ_TOOLS } from './crm.js';
 import { listActions, getAction } from './approvals.js';
 
 const REPO = 'maninhocriativos/maninho-criativos-links';
@@ -300,16 +301,9 @@ ${lista ? `- Materiais:\n${lista}` : '- Sem materiais cadastrados'}`;
   return `## Produtos de papelaria (${results.length})\n\n${blocos.join('\n\n')}`;
 }
 
-const SQL_PROIBIDO = /\b(insert|update|delete|drop|alter|create|replace|attach|detach|pragma|vacuum|reindex|begin|commit|rollback)\b/i;
 
 async function consultarBanco(env, args) {
-  const sql = String(args.sql || '').trim().replace(/;+\s*$/, '');
-  if (!sql) throw new McpError('Informe a consulta SQL', 'campo_ausente');
-  if (!/^(select|with)\b/i.test(sql)) {
-    throw new McpError('Só aceito consultas que começam com SELECT ou WITH', 'sql_bloqueado');
-  }
-  if (sql.includes(';')) throw new McpError('Uma consulta por vez, sem ponto e vírgula no meio', 'sql_bloqueado');
-  if (SQL_PROIBIDO.test(sql)) throw new McpError('Esta consulta tem comandos de escrita. Aqui só faço leitura.', 'sql_bloqueado');
+  const sql = validarSelect(args.sql);
   const { results } = await env.DB.prepare(`SELECT * FROM (${sql}) LIMIT 200`).all();
   if (!results.length) return '_A consulta não retornou linhas._';
   const colunas = Object.keys(results[0]);
@@ -510,14 +504,14 @@ export const READ_TOOLS = [
   {
     name: 'resumo_geral',
     title: 'Panorama do negócio',
-    description: 'Panorama rápido da Maninho Criativos: caixa do mês, cobranças vencidas, clientes ativos, projetos em andamento e quantas propostas aguardam aprovação. Comece por aqui quando a pergunta for genérica.',
+    description: '[Site de links] Panorama do banco do site e painel: caixa do mês, cobranças vencidas, clientes ativos, projetos em andamento e quantas propostas aguardam aprovação. Não inclui o CRM: para ele use crm_resumo_financeiro.',
     inputSchema: { type: 'object', properties: {} },
     handler: resumoGeral,
   },
   {
     name: 'relatorio_financeiro',
     title: 'Relatório financeiro',
-    description: 'Entradas e saídas de um período, com quebra por categoria e maiores clientes. Datas no formato AAAA-MM-DD; sem datas usa o mês corrente.',
+    description: '[Site de links] Entradas e saídas do painel do site em um período, com quebra por categoria e maiores clientes. Datas no formato AAAA-MM-DD; sem datas usa o mês corrente.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -531,7 +525,7 @@ export const READ_TOOLS = [
   {
     name: 'listar_cobrancas',
     title: 'Cobranças',
-    description: 'Lista as cobranças (entradas) por situação: pendentes, vencidas, pagas, canceladas ou todas.',
+    description: '[Site de links] Lista as cobranças lançadas no painel do site: pendentes, vencidas, pagas, canceladas ou todas. As cobranças do CRM são outras: use crm_listar_cobrancas.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -544,21 +538,21 @@ export const READ_TOOLS = [
   {
     name: 'listar_clientes',
     title: 'Clientes',
-    description: 'Lista clientes, com filtro opcional por nome, e-mail ou documento.',
+    description: '[Site de links] Lista os clientes do painel do site (os do CRM estão em crm_listar_clientes), com filtro opcional por nome, e-mail ou documento.',
     inputSchema: { type: 'object', properties: { busca: { type: 'string' }, limite: { type: 'integer' } } },
     handler: listarClientes,
   },
   {
     name: 'detalhe_cliente',
     title: 'Ficha do cliente',
-    description: 'Ficha completa de um cliente: dados, contatos, projetos, lançamentos e total em aberto. Informe o id ou um trecho do nome.',
+    description: '[Site de links] Ficha completa de um cliente do painel do site: dados, contatos, projetos, lançamentos e total em aberto. Informe o id ou um trecho do nome.',
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, busca: { type: 'string' } } },
     handler: detalheCliente,
   },
   {
     name: 'listar_projetos',
     title: 'Projetos',
-    description: 'Lista projetos de design por status: briefing, creation, review, approved, delivered, paused, cancelled ou todos.',
+    description: '[Site de links] Lista projetos de design por status: briefing, creation, review, approved, delivered, paused, cancelled ou todos.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -570,21 +564,21 @@ export const READ_TOOLS = [
   {
     name: 'listar_recibos',
     title: 'Recibos',
-    description: 'Lista os recibos emitidos, com destinatário, valor e situação do envio.',
+    description: '[Site de links] Lista os recibos emitidos pelo painel do site (os do CRM estão em crm_listar_recibos), com destinatário, valor e situação do envio.',
     inputSchema: { type: 'object', properties: { limite: { type: 'integer' } } },
     handler: listarRecibos,
   },
   {
     name: 'listar_papelaria',
     title: 'Produtos de papelaria',
-    description: 'Produtos de papelaria com materiais, custo total, preço de venda, lucro e margem.',
+    description: '[Site de links] Produtos de papelaria com materiais, custo total, preço de venda, lucro e margem.',
     inputSchema: { type: 'object', properties: { busca: { type: 'string' } } },
     handler: listarPapelaria,
   },
   {
     name: 'consultar_banco',
     title: 'Consulta SQL (somente leitura)',
-    description: 'Roda uma consulta SELECT no banco D1 do sistema. Recusa qualquer comando de escrita. Use esquema_banco antes para saber as colunas.',
+    description: '[Site de links] Roda uma consulta SELECT no banco do site e painel (maninho-links-db). Para o CRM use crm_consultar_banco. Recusa qualquer comando de escrita. Use esquema_banco antes para saber as colunas.',
     inputSchema: {
       type: 'object',
       properties: { sql: { type: 'string', description: 'Consulta começando por SELECT ou WITH' } },
@@ -595,7 +589,7 @@ export const READ_TOOLS = [
   {
     name: 'esquema_banco',
     title: 'Esquema do banco',
-    description: 'Lista as tabelas do banco ou mostra o CREATE TABLE de uma delas.',
+    description: '[Site de links] Lista as tabelas do banco do site e painel ou mostra o CREATE TABLE de uma delas.',
     inputSchema: { type: 'object', properties: { tabela: { type: 'string' } } },
     handler: esquemaBanco,
   },
@@ -643,7 +637,7 @@ export const READ_TOOLS = [
   {
     name: 'search',
     title: 'Buscar no sistema',
-    description: 'Busca livre por clientes, projetos, lançamentos e produtos. Devolve identificadores para usar em fetch.',
+    description: '[Site de links] Busca livre, só no banco do site, por clientes, projetos, lançamentos e produtos. Devolve identificadores para usar em fetch.',
     inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
     handler: search,
   },
@@ -654,4 +648,5 @@ export const READ_TOOLS = [
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
     handler: fetchItem,
   },
+  ...CRM_READ_TOOLS,
 ];

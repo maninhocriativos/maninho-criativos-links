@@ -18,6 +18,12 @@
       "database_name": "maninho-links-db",
       "database_id": "807715b6-58cd-4b3f-894d-1920ff97ff68",
       "migrations_dir": "migrations"
+    },
+    // Banco do CRM (repositorio maninhos-gestor). As migrations dele ficam la.
+    {
+      "binding": "CRM_DB",
+      "database_name": "maninhos-gestor-db",
+      "database_id": "df68e901-741a-40a1-9489-3656b511fc29"
     }
   ],
   "vars": {

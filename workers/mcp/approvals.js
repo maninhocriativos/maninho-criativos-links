@@ -2,16 +2,18 @@
 // aqui, o dono abre a tela, confere e aprova. So a aprovacao executa.
 
 import { audit, centsToBRL, McpError } from './_shared.js';
+import { baixarCobrancaCrm } from './crm.js';
 
 const ACTION_TTL_HOURS = 72;
 
 // Ações do assistente, com o rótulo que o dono vê na tela de permissões.
 export const ACOES = [
-  { tool: 'cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: 'CRM' },
-  { tool: 'projeto.salvar', rotulo: 'Criar ou atualizar projeto', area: 'CRM' },
-  { tool: 'cobranca.criar', rotulo: 'Criar cobrança', area: 'Financeiro' },
-  { tool: 'cobranca.baixar', rotulo: 'Dar baixa em cobrança', area: 'Financeiro' },
-  { tool: 'despesa.criar', rotulo: 'Lançar despesa', area: 'Financeiro' },
+  { tool: 'cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: 'Clientes e projetos do site' },
+  { tool: 'projeto.salvar', rotulo: 'Criar ou atualizar projeto', area: 'Clientes e projetos do site' },
+  { tool: 'cobranca.criar', rotulo: 'Criar cobrança', area: 'Financeiro do site' },
+  { tool: 'cobranca.baixar', rotulo: 'Dar baixa em cobrança', area: 'Financeiro do site' },
+  { tool: 'despesa.criar', rotulo: 'Lançar despesa', area: 'Financeiro do site' },
+  { tool: 'crm.cobranca.baixar', rotulo: 'Dar baixa em cobrança do CRM', area: 'CRM Gestor (crm.maninhocriativos.com.br)' },
   { tool: 'papelaria.salvar', rotulo: 'Cadastrar ou alterar produto de papelaria', area: 'Papelaria' },
   { tool: 'codigo.commit', rotulo: 'Publicar alteração de código', area: 'Sistema', sensivel: true },
   { tool: 'deploy.publicar', rotulo: 'Disparar publicação do site', area: 'Sistema', sensivel: true },
@@ -310,6 +312,7 @@ export const EXECUTORS = {
   'cliente.salvar': salvarCliente,
   'cobranca.criar': criarCobranca,
   'cobranca.baixar': baixarCobranca,
+  'crm.cobranca.baixar': baixarCobrancaCrm,
   'despesa.criar': criarDespesa,
   'projeto.salvar': salvarProjeto,
   'papelaria.salvar': salvarPapelaria,
