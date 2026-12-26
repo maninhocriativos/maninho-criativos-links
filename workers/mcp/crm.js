@@ -116,6 +116,126 @@ async function listarMensagens(env, args) {
   ])}`;
 }
 
+// ── conversas do WhatsApp ──
+// whatsapp_chats e whatsapp_messages continuam fora da pesquisa livre
+// (SEMPRE_BLOQUEADAS). Conversa de cliente só abre por estas duas ferramentas,
+// que o dono desliga de uma vez em "Ver conversas do WhatsApp".
+
+const soDigitos = valor => String(valor ?? '').replace(/\D/g, '');
+// O cadastro guarda o número com e sem o nono dígito e com DDI ou sem: os
+// últimos 8 dígitos são a única parte que não muda.
+const fimDoFone = valor => soDigitos(valor).slice(-8);
+
+/** Os horários do WhatsApp vêm em segundos, não em milissegundos. */
+const momento = ts => (Number(ts) > 0
+  ? new Date(Number(ts) * 1000).toLocaleString('pt-BR', { timeZone: 'America/Manaus', dateStyle: 'short', timeStyle: 'short' })
+  : '');
+
+const NOME_MIDIA = { imagem: '[imagem]', video: '[vídeo]', audio: '[áudio]', figurinha: '[figurinha]', documento: '[documento]' };
+const ENTREGA = { 2: 'enviada', 3: 'entregue', 4: 'lida', 5: 'ouvida' };
+
+/** O texto da mensagem com a marca do anexo, quando houver. Anexo sem legenda não vira linha vazia. */
+function textoDaMensagem(linha) {
+  let midia = null;
+  try {
+    midia = linha.media ? JSON.parse(linha.media) : null;
+  } catch {
+    midia = null;
+  }
+  const marca = midia ? `${NOME_MIDIA[midia.tipo] || '[anexo]'}${midia.nome ? ` ${midia.nome}` : ''}` : '';
+  return [marca, linha.body].filter(Boolean).join(' ') || '(sem texto)';
+}
+
+/** Liga conversa a cliente pelos últimos 8 dígitos. Devolve um mapa, para não consultar por linha. */
+async function clientesPorTelefone(env) {
+  const { results } = await crmDb(env).prepare('SELECT id, name, phone, whatsapp FROM clients').all();
+  const mapa = new Map();
+  for (const cliente of results) {
+    for (const numero of [cliente.whatsapp, cliente.phone]) {
+      const chave = fimDoFone(numero);
+      if (chave.length === 8 && !mapa.has(chave)) mapa.set(chave, cliente);
+    }
+  }
+  return mapa;
+}
+
+/** A conversa daquele número, aceitando o telefone com ou sem DDI e nono dígito. */
+export async function acharConversa(env, telefone) {
+  const numero = soDigitos(telefone);
+  if (numero.length < 8) {
+    throw new McpError('Informe o telefone da conversa, como aparece em crm_listar_conversas', 'campo_invalido');
+  }
+  const conversa = await crmDb(env).prepare(
+    `SELECT phone, COALESCE(NULLIF(apelido, ''), NULLIF(name, ''), NULLIF(push_name, '')) nome,
+            last_body, last_ts, last_from_me, unread
+     FROM whatsapp_chats WHERE phone = ? OR phone LIKE ? ORDER BY last_ts DESC LIMIT 1`
+  ).bind(numero, `%${numero.slice(-8)}`).first();
+  if (!conversa) {
+    throw new McpError(
+      'Não há conversa com este número no WhatsApp do CRM. Veja crm_listar_conversas.',
+      'nao_encontrado',
+    );
+  }
+  return conversa;
+}
+
+async function listarConversas(env, args) {
+  const busca = String(args.busca || '').trim().slice(0, 100).toLowerCase();
+  const quantas = limite(args.limite, 30);
+  const { results } = await crmDb(env).prepare(
+    `SELECT phone, COALESCE(NULLIF(apelido, ''), NULLIF(name, ''), NULLIF(push_name, '')) nome,
+            last_body, last_ts, last_from_me, unread
+     FROM whatsapp_chats ORDER BY last_ts DESC LIMIT ?`
+  ).bind(busca ? 500 : quantas).all();
+  const clientes = await clientesPorTelefone(env);
+  let linhas = results.map(l => ({ ...l, cliente: clientes.get(fimDoFone(l.phone))?.name || '' }));
+  if (busca) {
+    linhas = linhas
+      .filter(l => [l.nome, l.cliente, l.phone].some(v => String(v || '').toLowerCase().includes(busca)))
+      .slice(0, quantas);
+  }
+  const semResposta = linhas.filter(l => !l.last_from_me && l.unread > 0).length;
+  return `## Conversas do WhatsApp (${linhas.length}${busca ? `, buscando "${busca}"` : ', mais recentes primeiro'})
+_Caixa do CRM (tela WhatsApp). Referência: ${manausToday()}, horário de Manaus._${semResposta ? `\n\n**${semResposta} conversa(s) com mensagem não lida esperando resposta.**` : ''}
+
+${tabela(linhas, [
+    ['Quem', l => l.nome || l.cliente || '(sem nome)'],
+    ['Telefone', l => l.phone],
+    ['Cliente no CRM', l => l.cliente || '—'],
+    ['Última mensagem', l => `${l.last_from_me ? 'Você: ' : ''}${String(l.last_body || '').slice(0, 120)}`],
+    ['Quando', l => momento(l.last_ts)],
+    ['Não lidas', l => (l.unread > 0 ? l.unread : '')],
+  ])}
+
+Para abrir uma conversa, use crm_ler_conversa com o telefone. Para responder, crm_propor_resposta.`;
+}
+
+async function lerConversa(env, args) {
+  const conversa = await acharConversa(env, args.telefone);
+  const quantas = limite(args.limite, 30);
+  const { results } = await crmDb(env).prepare(
+    `SELECT id, body, timestamp, from_me, media, status, quoted FROM whatsapp_messages
+     WHERE phone = ? ORDER BY timestamp DESC, id DESC LIMIT ?`
+  ).bind(conversa.phone, quantas).all();
+  const clientes = await clientesPorTelefone(env);
+  const cliente = clientes.get(fimDoFone(conversa.phone));
+  // Da mais antiga para a mais nova, como na tela.
+  const linhas = results.slice().reverse();
+  return `## Conversa com ${conversa.nome || cliente?.name || conversa.phone} (${conversa.phone})
+_Caixa do CRM (tela WhatsApp). ${cliente ? `Cliente no CRM: ${cliente.name} (id ${cliente.id}).` : 'Este número não está cadastrado como cliente.'}${conversa.unread > 0 ? ` **${conversa.unread} não lida(s).**` : ''}_
+
+${linhas.length ? `${linhas.length} mensagem(ns), da mais antiga para a mais nova:` : ''}
+
+${tabela(linhas, [
+    ['Quando', l => momento(l.timestamp)],
+    ['Quem', l => (l.from_me ? 'Maninho' : conversa.nome || 'Cliente')],
+    ['Mensagem', l => textoDaMensagem(l)],
+    ['Entrega', l => (l.from_me ? ENTREGA[l.status] || '' : '')],
+  ])}
+
+Para responder nesta conversa, use crm_propor_resposta com o telefone ${conversa.phone}.`;
+}
+
 async function listarClientes(env, args) {
   const busca = String(args.busca || '').trim().slice(0, 100);
   const { results } = await crmDb(env).prepare(
@@ -384,6 +504,27 @@ export const CRM_READ_TOOLS = [
     description: '[CRM] Últimas mensagens de WhatsApp que o CRM programou ou enviou, com a situação e o motivo quando não saiu. Use para confirmar se uma cobrança chegou a sair.',
     inputSchema: { type: 'object', properties: { limite: LIMITE } },
     handler: listarMensagens,
+  },
+  {
+    name: 'crm_listar_conversas',
+    title: 'CRM: conversas do WhatsApp',
+    description: '[CRM] Conversas do WhatsApp da Maninho (tela WhatsApp do CRM), da mais recente para a mais antiga, com quem falou, a última mensagem, quando foi e quantas estão sem ler. Busca por nome, telefone ou cliente. Use para saber quem está esperando resposta.',
+    inputSchema: { type: 'object', properties: { busca: { type: 'string', description: 'Nome, telefone ou cliente' }, limite: LIMITE } },
+    handler: listarConversas,
+  },
+  {
+    name: 'crm_ler_conversa',
+    title: 'CRM: ler uma conversa do WhatsApp',
+    description: '[CRM] Mensagens trocadas com um número no WhatsApp, da mais antiga para a mais nova, com quem escreveu, a hora e a situação de entrega. Anexos aparecem marcados ([imagem], [áudio]...). Leia antes de responder, para não repetir o que já foi dito.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        telefone: { type: 'string', description: 'Telefone da conversa, como em crm_listar_conversas' },
+        limite: { type: 'integer', description: 'Quantas mensagens mais recentes (até 100)' },
+      },
+      required: ['telefone'],
+    },
+    handler: lerConversa,
   },
   {
     name: 'crm_listar_clientes',

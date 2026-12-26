@@ -11,7 +11,7 @@
     "deploy:manitinha": "wrangler pages deploy public --cwd manitinha --project-name=maninho-manitinha --branch=main",
     "deploy:manitinha-links": "wrangler pages deploy public --cwd manitinha-links --project-name=maninho-manitinha-links --branch=main",
     "deploy:billing": "wrangler deploy --config wrangler.billing.jsonc",
-    "deploy:mcp": "wrangler deploy --config wrangler.mcp.jsonc",
+    "deploy:mcp": "wrangler deploy --config wrangler.mcp.jsonc --env-file .env.vazio",
     "db:create": "npx wrangler d1 create maninho-links-db",
     "db:migrate": "wrangler d1 migrations apply maninho-links-db --local",
     "db:migrate:prod": "wrangler d1 migrations apply maninho-links-db --remote",

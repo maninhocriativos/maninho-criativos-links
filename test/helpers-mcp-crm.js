@@ -31,7 +31,10 @@ CREATE TABLE users (id TEXT, email TEXT, password_hash TEXT);
 CREATE TABLE settings (key TEXT, value TEXT, updated_at TEXT);
 CREATE TABLE integrations (id TEXT, secret_fields TEXT);
 CREATE TABLE user_invites (token_hash TEXT);
-CREATE TABLE whatsapp_messages (phone TEXT, body TEXT);
+CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER DEFAULT 0,
+  media TEXT, status INTEGER, quoted TEXT);
+CREATE TABLE whatsapp_chats (phone TEXT PRIMARY KEY, name TEXT, push_name TEXT, last_body TEXT DEFAULT '',
+  last_ts INTEGER DEFAULT 0, last_from_me INTEGER DEFAULT 0, unread INTEGER DEFAULT 0, apelido TEXT);
 CREATE TABLE cofre_futuro (segredo TEXT);
 CREATE TABLE whatsapp_schedule (id TEXT PRIMARY KEY, client_id TEXT, client_name TEXT, phone TEXT NOT NULL, transaction_id TEXT, receipt_id TEXT,
   message TEXT NOT NULL, scheduled_at TEXT, sent_at TEXT, status TEXT, error TEXT, created_by TEXT, created_at TEXT);
@@ -55,7 +58,17 @@ INSERT INTO settings (key, value) VALUES ('whatsapp_auth', 'TOKEN-SECRETO'), ('c
 INSERT INTO integrations VALUES ('i1', 'TOKEN-SECRETO');
 INSERT INTO cofre_futuro VALUES ('TOKEN-SECRETO');
 INSERT INTO clients (id, name, document, phone, whatsapp, email, responsible, payment_day, monthly_amount) VALUES ('00000000-0000-4000-8000-0000000000c1', 'Cliente | Um', '', '', '(92) 99999-0000', 'um@exemplo.com', '', 10, 100.5);
-INSERT INTO receipts (id, number, client_name, service_description, amount, payment_method, issued_at, created_at) VALUES ('r1', '0001', 'Cliente Um', 'Arte', 80, 'pix', '2026-05-01', '2026-05-01');`;
+INSERT INTO receipts (id, number, client_name, service_description, amount, payment_method, issued_at, created_at) VALUES ('r1', '0001', 'Cliente Um', 'Arte', 80, 'pix', '2026-05-01', '2026-05-01');
+-- Duas conversas: a do cliente cadastrado (mesmo final de telefone) e a de um desconhecido.
+INSERT INTO whatsapp_chats (phone, name, push_name, last_body, last_ts, last_from_me, unread) VALUES
+  ('5592999990000', NULL, 'Um da Silva', 'Pode mandar o orçamento?', 1800000300, 0, 2),
+  ('5592988887777', NULL, 'Desconhecida', 'Bom dia!', 1800000100, 0, 1);
+INSERT INTO whatsapp_messages (phone, timestamp, id, body, from_me, media, status) VALUES
+  ('5592999990000', 1800000100, 'm1', 'Oi, tudo bem?', 0, NULL, NULL),
+  ('5592999990000', 1800000200, 'm2', 'Tudo! Como posso ajudar?', 1, NULL, 4),
+  ('5592999990000', 1800000250, 'm3', '', 0, '{"tipo":"imagem","nome":"briefing.png"}', NULL),
+  ('5592999990000', 1800000300, 'm4', 'Pode mandar o orçamento?', 0, NULL, NULL),
+  ('5592988887777', 1800000100, 'm5', 'Bom dia!', 0, NULL, NULL);`;
 
 export const id = n => `00000000-0000-4000-8000-00000000000${n}`;
 const SITE = `

@@ -9,7 +9,7 @@
 import { manausToday, McpError, oneOf, requireDate, requireText } from './_shared.js';
 import { valorEm } from './crm-cobranca.js';
 import { proximaData } from './financas.js';
-import { crmDb, FORMAS_PAGAMENTO, reais } from './crm.js';
+import { acharConversa, crmDb, FORMAS_PAGAMENTO, reais } from './crm.js';
 
 export const RECORRENCIAS = ['none', 'weekly', 'biweekly', 'monthly', 'bimonthly', 'quarterly', 'semiannual', 'annual'];
 const REPETE = {
@@ -167,6 +167,41 @@ export async function prepararLivre(env, args) {
 export async function enviarLivreCrm(env, p) {
   await crmDb(env).batch([gravarMensagem(env, p.mensagem, null, p.mensagem_id), registro(env, 'create', 'whatsapp_schedule', p.mensagem_id)]);
   return `Mensagem para ${p.mensagem.client_name}.${fimDaMensagem(p.mensagem)}`;
+}
+
+// ── resposta dentro de uma conversa ──
+// Diferente de crm_propor_mensagem: aqui o destino é uma conversa que já existe,
+// então vale para quem ainda não é cliente cadastrado. Quem envia continua sendo
+// o CRM: a resposta entra em whatsapp_schedule como qualquer outra.
+
+export async function prepararResposta(env, args) {
+  const conversa = await acharConversa(env, args.telefone);
+  const texto = requireText(args.mensagem, 'mensagem', { max: 2000 });
+  if (texto.includes('{')) {
+    recusa('Aqui o texto sai como está escrito. Para mandar link de pagamento, use crm_propor_mensagem_cobranca');
+  }
+  const fim = conversa.phone.replace(/\D/g, '').slice(-8);
+  const { results: clientes } = await crmDb(env).prepare('SELECT id, name, phone, whatsapp FROM clients').all();
+  const cliente = clientes.find(c => [c.whatsapp, c.phone]
+    .some(v => String(v ?? '').replace(/\D/g, '').endsWith(fim))) || null;
+  const quem = cliente?.name || conversa.nome || conversa.phone;
+  const mensagem = {
+    client_id: cliente?.id ?? null,
+    client_name: quem,
+    phone: conversa.phone,
+    message: texto,
+    scheduled_at: quandoEnviar(args.enviar_em),
+  };
+  const ultima = conversa.last_body
+    ? `Última da conversa: ${conversa.last_from_me ? 'você' : quem} disse "${String(conversa.last_body).slice(0, 160)}"\n`
+    : '';
+  return {
+    title: `CRM: responder ${quem} no WhatsApp`.slice(0, 200),
+    summary: 'Envia uma mensagem de verdade, na conversa que já existe.',
+    preview: `Conversa:    ${quem}${cliente ? ' (cliente do CRM)' : ' (não cadastrado como cliente)'}
+${ultima}${previaMensagem(mensagem)}`,
+    payload: { mensagem_id: crypto.randomUUID(), mensagem },
+  };
 }
 
 export async function prepararCancelamento(env, args) {

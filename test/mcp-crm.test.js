@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { manausToday } from '../workers/mcp/_shared.js';
 import { approveAndRun, ACOES } from '../workers/mcp/approvals.js';
 import { ALL_TOOLS, handleRpc } from '../workers/mcp/mcp.js';
+import { conferirFerramenta, ferramentasLigadas } from '../workers/mcp/permissoes.js';
 
 import { ambiente, id, linhaDe, ultima, usar } from './helpers-mcp-crm.js';
 
@@ -63,6 +64,81 @@ test('senhas, tokens e conversas do CRM não saem por nenhum caminho', async () 
     await assert.rejects(() => usar(env, 'crm_esquema_banco', { tabela }), /não pode ser consultada/);
   }
   assert.match(await usar(env, 'crm_esquema_banco', { tabela: 'transactions' }), /CREATE TABLE transactions/);
+});
+
+test('crm_listar_conversas mostra quem espera resposta e liga ao cliente', async () => {
+  const env = ambiente();
+  const lista = await usar(env, 'crm_listar_conversas');
+  // A mais recente primeiro, com o cliente achado pelo final do telefone.
+  assert.match(lista, /Um da Silva.*5592999990000.*Cliente \\\| Um.*Pode mandar o orçamento\?/);
+  assert.match(lista, /Desconhecida.*5592988887777.*—/);
+  assert.ok(lista.indexOf('Um da Silva') < lista.indexOf('Desconhecida'), 'a conversa mais recente vem primeiro');
+  assert.match(lista, /2 conversa\(s\) com mensagem não lida/);
+  const busca = await usar(env, 'crm_listar_conversas', { busca: 'desconhec' });
+  assert.doesNotMatch(busca, /Um da Silva/);
+  assert.match(busca, /Desconhecida/);
+});
+
+test('crm_ler_conversa traz a conversa em ordem, com anexo e entrega', async () => {
+  const env = ambiente();
+  const conversa = await usar(env, 'crm_ler_conversa', { telefone: '5592999990000' });
+  assert.match(conversa, /Cliente no CRM: Cliente \| Um/);
+  // Da mais antiga para a mais nova, como na tela.
+  assert.ok(conversa.indexOf('Oi, tudo bem?') < conversa.indexOf('Pode mandar o orçamento?'));
+  assert.match(conversa, /\[imagem\] briefing\.png/, 'anexo sem legenda não pode virar linha vazia');
+  assert.match(conversa, /Tudo! Como posso ajudar\?.*lida/);
+  // O mesmo número, escrito como o dono escreveria.
+  assert.match(await usar(env, 'crm_ler_conversa', { telefone: '(92) 99999-0000' }), /Oi, tudo bem\?/);
+  await assert.rejects(() => usar(env, 'crm_ler_conversa', { telefone: '5592911112222' }), /Não há conversa/);
+  await assert.rejects(() => usar(env, 'crm_ler_conversa', { telefone: '123' }), /telefone da conversa/);
+});
+
+test('crm_propor_resposta não envia nada antes do sim, e vale para não cliente', async () => {
+  const env = ambiente();
+  const fila = () => env.CRM_DB.banco.prepare('SELECT * FROM whatsapp_schedule').all();
+  await usar(env, 'crm_propor_resposta', { telefone: '5592988887777', mensagem: 'Bom dia! Já respondo.' });
+  assert.equal(fila().length, 0, 'propor não pode escrever na fila de envio');
+  const acao = ultima(env);
+  assert.equal(acao.tool, 'crm.conversa.responder');
+  assert.match(acao.preview, /não cadastrado como cliente/);
+  assert.match(acao.preview, /Bom dia! Já respondo\./);
+
+  await approveAndRun(env, acao.id, 'dono@exemplo.com');
+  const [linha] = fila();
+  assert.equal(linha.phone, '5592988887777');
+  assert.equal(linha.client_id, null);
+  assert.equal(linha.message, 'Bom dia! Já respondo.');
+  assert.equal(linha.status, 'agendado');
+  assert.equal(linha.created_by, 'assistente');
+});
+
+test('responder a um cliente cadastrado guarda o vínculo e recusa link solto', async () => {
+  const env = ambiente();
+  await usar(env, 'crm_propor_resposta', { telefone: '5592999990000', mensagem: 'Segue o orçamento!' });
+  const acao = ultima(env);
+  assert.match(acao.preview, /\(cliente do CRM\)/);
+  // O nome do cadastro vale mais que o do WhatsApp ("Um da Silva").
+  assert.match(acao.preview, /Última da conversa: Cliente \| Um disse "Pode mandar o orçamento\?"/);
+  await approveAndRun(env, acao.id, 'dono@exemplo.com');
+  const linha = env.CRM_DB.banco.prepare('SELECT * FROM whatsapp_schedule').get();
+  assert.equal(linha.client_id, '00000000-0000-4000-8000-0000000000c1');
+  await assert.rejects(
+    () => usar(env, 'crm_propor_resposta', { telefone: '5592999990000', mensagem: 'Paga aqui: {link}' }),
+    /crm_propor_mensagem_cobranca/,
+  );
+});
+
+test('a permissão de conversas desliga leitura e resposta de uma vez', async () => {
+  const env = ambiente();
+  const desligar = tool => env.DB.banco.prepare('INSERT INTO mcp_tool_blocked (tool) VALUES (?)').run(tool);
+  desligar('ler.crm.conversas');
+  const ligadas = await ferramentasLigadas(env, ALL_TOOLS);
+  for (const nome of ['crm_listar_conversas', 'crm_ler_conversa']) {
+    assert.ok(!ligadas.some(t => t.name === nome), `${nome} devia sumir da lista`);
+    await assert.rejects(() => conferirFerramenta(env, ALL_TOOLS.find(t => t.name === nome)), /desligou/);
+  }
+  // Conversa nunca sai pela pesquisa livre, mesmo com a permissão ligada.
+  await assert.rejects(() => usar(env, 'crm_consultar_banco', { sql: 'SELECT * FROM whatsapp_chats' }), /só posso consultar/);
 });
 
 test('propor a baixa não altera o CRM; aprovar grava como o CRM grava', async () => {

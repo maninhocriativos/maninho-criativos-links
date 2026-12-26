@@ -24,6 +24,7 @@ export const ACOES = [
   { tool: 'crm.recibo.criar', rotulo: 'Emitir recibo', area: FINANCEIRO },
   { tool: 'crm.mensagem.enviar', rotulo: 'Enviar cobrança ao cliente', area: WHATSAPP },
   { tool: 'crm.mensagem.livre', rotulo: 'Enviar outra mensagem ao cliente', area: WHATSAPP },
+  { tool: 'crm.conversa.responder', rotulo: 'Responder uma conversa do WhatsApp', area: WHATSAPP },
   { tool: 'crm.recibo.enviar', rotulo: 'Enviar recibo ao cliente', area: WHATSAPP },
   { tool: 'crm.mensagem.cancelar', rotulo: 'Cancelar mensagem programada', area: WHATSAPP },
   { tool: 'crm.cobranca.automatica', rotulo: 'Ligar ou desligar a cobrança automática de um cliente', area: WHATSAPP },
@@ -378,6 +379,8 @@ export const EXECUTORS = {
   'crm.despesa.baixar': baixarDespesaCrm,
   'crm.mensagem.enviar': enviarMensagemCrm,
   'crm.mensagem.livre': enviarLivreCrm,
+  // Mesma gravação da mensagem livre: muda só a permissão e o que a prévia mostra.
+  'crm.conversa.responder': enviarLivreCrm,
   'crm.mensagem.cancelar': cancelarMensagemCrm,
   'crm.recibo.criar': criarReciboCrm,
   'crm.recibo.enviar': enviarReciboCrm,

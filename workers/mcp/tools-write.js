@@ -13,7 +13,7 @@ import { prepararAutomatica } from './crm-cobranca.js';
 import { FORMAS_PAGAMENTO, prepararBaixa, reais } from './crm.js';
 import {
   prepararAlteracao, prepararCancelamento, prepararCategoria, prepararCliente, prepararEnvioRecibo, prepararLancamento, prepararLembretes,
-  prepararLivre, prepararMensagem, prepararOrcamento, prepararProxima, prepararRecibo,
+  prepararLivre, prepararMensagem, prepararOrcamento, prepararProxima, prepararRecibo, prepararResposta,
   RECORRENCIAS, SITUACOES_ORCAMENTO,
 } from './crm-escrita.js';
 
@@ -757,6 +757,22 @@ export const WRITE_TOOLS = [
       required: ['cliente_id', 'mensagem'],
     },
     handler: proporCrm('crm.mensagem.livre', prepararLivre),
+  },
+  {
+    name: 'crm_propor_resposta',
+    acao: 'crm.conversa.responder',
+    title: 'CRM: propor resposta no WhatsApp',
+    description: '[CRM] Monta a proposta de responder uma conversa que já existe no WhatsApp, pelo telefone, agora ou em data marcada. Vale também para quem ainda não é cliente cadastrado. Leia a conversa com crm_ler_conversa antes. A mensagem é real e vai para a pessoa. NÃO grava nada e não envia nada até o dono aprovar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        telefone: { type: 'string', description: 'Telefone da conversa, como em crm_listar_conversas' },
+        mensagem: { type: 'string', description: 'Texto da resposta, como ele deve sair' },
+        enviar_em: ENVIO.enviar_em,
+      },
+      required: ['telefone', 'mensagem'],
+    },
+    handler: proporCrm('crm.conversa.responder', prepararResposta),
   },
   {
     name: 'crm_propor_cancelar_mensagem',

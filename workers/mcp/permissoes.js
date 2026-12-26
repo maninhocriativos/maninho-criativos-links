@@ -20,6 +20,7 @@ export const LEITURAS = [
   { tool: 'ler.crm.orcamentos', rotulo: 'Ver pedidos de orçamento', area: CRM, ferramentas: ['crm_listar_orcamentos'] },
   { tool: 'ler.crm.recibos', rotulo: 'Ver recibos', area: CRM, ferramentas: ['crm_listar_recibos'] },
   { tool: 'ler.crm.mensagens', rotulo: 'Ver mensagens programadas', area: CRM, ferramentas: ['crm_listar_mensagens'] },
+  { tool: 'ler.crm.conversas', rotulo: 'Ver conversas do WhatsApp', area: CRM, ferramentas: ['crm_listar_conversas', 'crm_ler_conversa'] },
   { tool: 'ler.crm.consulta', rotulo: 'Fazer pesquisas livres nos dados', area: CRM, ferramentas: ['crm_esquema_banco', 'crm_consultar_banco'] },
   {
     tool: 'ler.site.dados', rotulo: 'Ver clientes, projetos e financeiro do site', area: SITE,
