@@ -315,6 +315,17 @@ Refeita em 2026-12-25 a partir da página "Links" do mesmo Figma do site princip
 - Testes: `test/leads.test.js`.
 - **CRM (Gestor Maninhos, `crm.`):** repositório próprio em `D:/crm_gestão_maninhos/maninhos-gestor`. A tela **Orçamentos** (`/orcamentos`, API `/api/pedidos`) lê e atualiza a mesma tabela `leads` pela binding D1 `LINKS_DB`, sem cópia; mudar colunas de `leads` afeta o CRM. "Cadastrar como cliente" reaproveita o cliente com o mesmo telefone. Publicada em 2026-12-25.
 
+## 7.9.1 Telefone de qualquer país (2026-12-26)
+
+O CRM passou a aceitar cliente de qualquer lugar, e o formulário público também — o dono vai captar cliente estrangeiro a partir de 2027.
+
+- **A regra mora em `functions/api/_telefone.js`**, cópia de `packages/shared/telefone.ts` do CRM (como `cobranca.js` e `financas.js`). Mudou lá? Gere de novo aqui. O Worker do MCP e o de cobrança **importam esse arquivo direto** (`../../functions/api/_telefone.js`): o wrangler empacota, e é melhor que uma terceira cópia no mesmo repositório.
+- **O banco guarda só dígitos com o código do país** (E.164 sem `+`). Normaliza-se na BORDA, uma vez.
+- **"Se tem 10 ou 11 dígitos, põe 55" foi removido.** Isso transformava número dos Estados Unidos (`+1` e mais 10 = 11 dígitos) em brasileiro. **Não traga de volta.** Quem tem valor do banco usa `lerGuardado`; quem recebe os dois usa `lerTelefone`.
+- **`leads.js` aceita qualquer país.** Sem `+` continua sendo Brasil, conferido de verdade (DDD que existe, celular ou fixo, antispam); com `+` vale a E.164. `public/telefone.js` faz o mesmo na tela, e há teste comparando as duas regras.
+- **O painel antigo (`public/admin-ux.js`) ficou como estava**, só Brasil: ele tem banco de clientes próprio e é legado. O CRM é o centro.
+- Testes: `test/leads.test.js` aqui e `tests/telefone.test.mjs` no CRM.
+
 ## 7.10 Senha única, logotipo e tema do CRM
 
 - **Senha única:** a conta de `admin_users` vale no painel, no CRM, no Hub e no MCP. A senha antiga do proprietário (`ADMIN_PASSWORD`) existe só no painel; Hub, MCP e CRM **perguntam ao login do painel** (`functions/api/admin/_senha-painel.js`; no CRM, `functions/api/_lib/conta.ts`) em vez de guardar cópia.

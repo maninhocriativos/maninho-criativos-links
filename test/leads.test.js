@@ -36,8 +36,18 @@ test('telefone é guardado com código do país', () => {
 
 test('telefone inventado é recusado', () => {
   for (const v of ['98123-4567', '123', 'abc', '', '(00) 98123-4567', '(20) 98123-4567', '(92) 88123-4567', '(92) 8123-4567',
-    '(92) 99999-9999', '(92) 90000-0000', '(92) 91234-5678', '(92) 981234-56789', '+351 912 345 678', '+55 92 123'])
+    '(92) 99999-9999', '(92) 90000-0000', '(92) 91234-5678', '(92) 981234-56789', '+55 92 123', '+1 212', '+00 12 3456'])
     assert.equal(normalizePhone(v), '', v);
+});
+
+test('telefone de fora do Brasil é aceito, com o código do país', () => {
+  // O dono vai captar cliente estrangeiro: o formulário não pode ser só do Brasil.
+  assert.equal(normalizePhone('+351 912 345 678'), '351912345678');
+  assert.equal(normalizePhone('+1 212 555 1234'), '12125551234');
+  assert.equal(normalizePhone('+54 9 11 2345 6789'), '5491123456789');
+  // Com + e 55 continua sendo tratado como brasileiro, com a regra firme.
+  assert.equal(normalizePhone('+55 92 98123-4567'), '5592981234567');
+  assert.equal(normalizePhone('+55 92 99999-9999'), '');
 });
 
 test('a máscara da tela segue a regra do servidor', () => {
@@ -46,7 +56,7 @@ test('a máscara da tela segue a regra do servidor', () => {
   const { formatar, valido } = window.Telefone;
   assert.deepEqual(['9', '92', '929', '92981234567', '9232345678', '+55 92 98123-4567', '929812345678888', 'abc'].map(formatar),
     ['(9', '(92', '(92) 9', '(92) 98123-4567', '(92) 3234-5678', '(92) 98123-4567', '(92) 98123-4567', '']);
-  for (const v of ['(92) 98123-4567', '(92) 3234-5678', '(92) 99999-9999', '(20) 98123-4567', '(92) 9812', '(92) 91234-5678'])
+  for (const v of ['(92) 98123-4567', '(92) 3234-5678', '(92) 99999-9999', '(20) 98123-4567', '(92) 9812', '(92) 91234-5678', '+351 912 345 678', '+1 212 555 1234', '+1 212', '+55 92 98123-4567'])
     assert.equal(valido(v), !!normalizePhone(v), v);
   const tela = readFileSync('public/formulario.js', 'utf8');
   for (const faixa of BUDGETS) assert.ok(tela.includes(`'${faixa}'`), faixa);

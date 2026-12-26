@@ -10,6 +10,7 @@
 
 import { manausToday, McpError, permissoesDesligadas, oneOf, requireDate, validarSelect } from './_shared.js';
 import { doMes, emAberto, porCategoria, preverRepeticoes, resumirMes, somarMeses, vencido } from './financas.js';
+import { chaveTelefone, lerGuardado } from '../../functions/api/_telefone.js';
 
 // Só estas tabelas podem ser lidas. As outras guardam senhas, tokens, convites,
 // sessões ou conversas. Tabela nova no CRM nasce bloqueada até entrar aqui.
@@ -122,9 +123,10 @@ async function listarMensagens(env, args) {
 // que o dono desliga de uma vez em "Ver conversas do WhatsApp".
 
 const soDigitos = valor => String(valor ?? '').replace(/\D/g, '');
-// O cadastro guarda o número com e sem o nono dígito e com DDI ou sem: os
-// últimos 8 dígitos são a única parte que não muda.
-const fimDoFone = valor => soDigitos(valor).slice(-8);
+// Pareamento por chaveTelefone (functions/api/_telefone.js): no Brasil o nono
+// dígito não separa, porque o WhatsApp guarda quase tudo sem ele; fora do
+// Brasil compara o número inteiro, senão dois países colidiriam pelo fim.
+const fimDoFone = valor => chaveTelefone(valor);
 
 /** Os horários do WhatsApp vêm em segundos, não em milissegundos. */
 const momento = ts => (Number(ts) > 0
@@ -153,7 +155,7 @@ async function clientesPorTelefone(env) {
   for (const cliente of results) {
     for (const numero of [cliente.whatsapp, cliente.phone]) {
       const chave = fimDoFone(numero);
-      if (chave.length === 8 && !mapa.has(chave)) mapa.set(chave, cliente);
+      if (chave && !mapa.has(chave)) mapa.set(chave, cliente);
     }
   }
   return mapa;

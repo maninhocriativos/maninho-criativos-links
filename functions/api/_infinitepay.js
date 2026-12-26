@@ -1,4 +1,5 @@
 import { HttpError } from './_utils.js';
+import { lerTelefone } from './_telefone.js';
 
 const CHECKOUT_API = 'https://api.checkout.infinitepay.io';
 const MAX_PROVIDER_RESPONSE_BYTES = 65_536;
@@ -41,9 +42,10 @@ export function infinitePayHandle(env) {
 }
 
 export function normalizeBrazilianPhone(value) {
-  let digits = String(value || '').replace(/\D/g, '');
-  if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;
-  return digits.length === 12 || digits.length === 13 ? `+${digits}` : '';
+  // Mantém o nome por compatibilidade, mas aceita qualquer país: o cliente
+  // pode ser de fora. Recebe valor já guardado (E.164) ou digitado.
+  const digits = lerTelefone(value);
+  return digits ? `+${digits}` : '';
 }
 
 export function checkoutUrlFromResponse(data) {

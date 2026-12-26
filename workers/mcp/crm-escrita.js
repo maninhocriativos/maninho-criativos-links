@@ -10,6 +10,7 @@ import { manausToday, McpError, oneOf, requireDate, requireText } from './_share
 import { valorEm } from './crm-cobranca.js';
 import { proximaData } from './financas.js';
 import { acharConversa, crmDb, FORMAS_PAGAMENTO, reais } from './crm.js';
+import { chaveTelefone, lerGuardado, normalizarTelefone, telefoneValido } from '../../functions/api/_telefone.js';
 
 export const RECORRENCIAS = ['none', 'weekly', 'biweekly', 'monthly', 'bimonthly', 'quarterly', 'semiannual', 'annual'];
 const REPETE = {
@@ -65,9 +66,10 @@ const registro = (env, action, entity, id, metadata = {}) => crmDb(env).prepare(
 // ── mensagem de cobrança ──
 
 function telefoneDe(cliente) {
-  let numero = String(cliente.whatsapp || cliente.phone || '').replace(/\D/g, '');
-  if (numero.length === 10 || numero.length === 11) numero = `55${numero}`;
-  if (numero.length < 12 || numero.length > 15) recusa(`${cliente.name} está sem um WhatsApp válido no cadastro do CRM`, 'sem_whatsapp');
+  // O cadastro já guarda o número pronto (E.164). Só se lê; não se inventa país:
+  // pôr 55 em todo número de 10 ou 11 dígitos quebrava cliente de fora.
+  const numero = lerGuardado(cliente.whatsapp || cliente.phone || '');
+  if (!numero) recusa(`${cliente.name} está sem um WhatsApp válido no cadastro do CRM`, 'sem_whatsapp');
   return numero;
 }
 
@@ -180,10 +182,10 @@ export async function prepararResposta(env, args) {
   if (texto.includes('{')) {
     recusa('Aqui o texto sai como está escrito. Para mandar link de pagamento, use crm_propor_mensagem_cobranca');
   }
-  const fim = conversa.phone.replace(/\D/g, '').slice(-8);
+  const chave = chaveTelefone(conversa.phone);
   const { results: clientes } = await crmDb(env).prepare('SELECT id, name, phone, whatsapp FROM clients').all();
   const cliente = clientes.find(c => [c.whatsapp, c.phone]
-    .some(v => String(v ?? '').replace(/\D/g, '').endsWith(fim))) || null;
+    .some(v => chaveTelefone(v) === chave)) || null;
   const quem = cliente?.name || conversa.nome || conversa.phone;
   const mensagem = {
     client_id: cliente?.id ?? null,
@@ -348,7 +350,7 @@ export async function prepararLembretes(env, args) {
     if (campo.endsWith('Enabled') && typeof v !== 'boolean') recusa(`${arg} deve ser true ou false`);
     if (campo.endsWith('Days') && !(Number.isInteger(v) && v >= 0 && v <= 15)) recusa(`${arg} vai de 0 a 15`);
     if (campo === 'monthlyMinimum' && !(typeof v === 'number' && v >= 0 && v <= 10_000_000)) recusa(`${arg} deve ser um valor em reais`);
-    if (campo.endsWith('Phone') && !/^(55)?\d{10,11}$/.test(String(v).replace(/\D/g, ''))) recusa('Confira o WhatsApp do aviso: use DDD e número');
+    if (campo.endsWith('Phone') && !telefoneValido(v)) recusa('Confira o WhatsApp do aviso: com DDD, ou com + e o código do país');
     if (v !== atual[campo]) mudar[campo] = v;
   }
   if (!Object.keys(mudar).length) recusa('Nada mudaria nos lembretes', 'sem_mudanca');
@@ -628,7 +630,7 @@ export async function prepararCliente(env, args) {
   if (!atual && (dados.name || '').length < 2) recusa('Informe o nome do cliente', 'campo_ausente');
   if (dados.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dados.email)) recusa('Confira o e-mail');
   for (const campo of ['phone', 'whatsapp']) {
-    if (dados[campo] && !/^(55)?\d{10,11}$/.test(dados[campo].replace(/\D/g, ''))) recusa('Confira o telefone: use DDD e número');
+    if (dados[campo] && !telefoneValido(dados[campo])) recusa('Confira o telefone: com DDD, ou com + e o código do país');
   }
   if (dados.document && limpo(dados.document) !== limpo(atual?.document)) {
     if (!documentoValido(dados.document)) recusa('Confira o CPF ou CNPJ: o número não é válido');

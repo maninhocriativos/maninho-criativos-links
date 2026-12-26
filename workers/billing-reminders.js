@@ -1,3 +1,4 @@
+import { lerTelefone } from '../functions/api/_telefone.js';
 const SLOT_LABELS = Object.freeze({ 1: '09h', 2: '13h', 3: '17h' });
 const CRON_SLOTS = Object.freeze({
   '0 13 * * *': 1,
@@ -24,9 +25,11 @@ export function addCalendarDays(dateString, days) {
 }
 
 export function normalizeBrazilPhone(value) {
-  let digits = String(value || '').replace(/\D/g, '');
-  if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;
-  return digits.length === 12 || digits.length === 13 ? `+${digits}` : '';
+  // Nome antigo, regra nova: aceita qualquer país. O cadastro já guarda o
+  // número com o código do país; aqui só se lê. Pôr 55 em todo número de 10 ou
+  // 11 dígitos transformava cliente dos Estados Unidos em brasileiro.
+  const digits = lerTelefone(value);
+  return digits ? `+${digits}` : '';
 }
 
 function escapeHtml(value) {

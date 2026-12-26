@@ -1,24 +1,24 @@
 import { errorResponse, HttpError, json, rateLimit, readJson, text } from './_utils.js';
-
-const DDDS = new Set(('11 12 13 14 15 16 17 18 19 21 22 24 27 28 31 32 33 34 35 37 38 41 42 43 44 45 46 47 48 49 '
-  + '51 53 54 55 61 62 63 64 65 66 67 68 69 71 73 74 75 77 79 81 82 83 84 85 86 87 88 89 91 92 93 94 95 96 97 98 99').split(' '));
+import { normalizarTelefone, paisDoTelefone, telefoneValido } from './_telefone.js';
 
 // Faixas do formulário (public/script.js usa os mesmos textos).
 export const BUDGETS = ['Até R$ 500', 'R$ 500 a R$ 1.000', 'R$ 1.000 a R$ 3.000',
   'R$ 3.000 a R$ 5.000', 'R$ 5.000 a R$ 10.000', 'Acima de R$ 10.000'];
 
-// Telefone brasileiro com DDD existente: celular (9 + 8 dígitos) ou fixo (8 dígitos).
-// Devolve só dígitos com o código do país, ou '' se não puder ser um número real.
+// Telefone de qualquer país (o dono vai captar cliente de fora a partir de 2027).
+// Sem "+" continua sendo Brasil, conferido de verdade: DDD que existe e celular
+// ou fixo. Com "+" vale a regra da E.164, porque não dá para conhecer o formato
+// de cada país. Devolve só dígitos com o código do país, ou '' se não servir.
 export function normalizePhone(value) {
-  const raw = String(value ?? '').trim();
-  if (!/^\+?[\d\s().-]{8,30}$/.test(raw)) return '';
-  let digits = raw.replace(/\D/g, '').replace(/^0+/, '');
-  if (digits.startsWith('55') && (digits.length > 11 || raw.startsWith('+'))) digits = digits.slice(2);
-  else if (raw.startsWith('+')) return '';
-  const number = digits.slice(2);
-  if (!DDDS.has(digits.slice(0, 2)) || !/^(9\d{8}|[2-5]\d{7})$/.test(number)) return '';
-  if (/^(\d)\1+$/.test(number.slice(-8)) || /(12345678|87654321)$/.test(number)) return '';
-  return `55${digits}`;
+  const bruto = String(value ?? '').trim();
+  if (!telefoneValido(bruto)) return '';
+  const e164 = normalizarTelefone(bruto);
+  // Antispam: só faz sentido no formato brasileiro, onde sabemos o que é o número.
+  if (paisDoTelefone(e164)?.iso === 'BR') {
+    const numero = e164.slice(4);
+    if (/^(\d)\1+$/.test(numero.slice(-8)) || /(12345678|87654321)$/.test(numero)) return '';
+  }
+  return e164;
 }
 
 export function normalizeEmail(value) {

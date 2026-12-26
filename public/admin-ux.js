@@ -5,6 +5,9 @@ function matchesSearch(values, query) {
 }
 
 function whatsappNumber(value) {
+  // Painel ANTIGO, com banco de clientes próprio e só brasileiro. O CRM é o
+  // centro hoje e usa functions/api/_telefone.js; se um dia este painel
+  // receber cliente de fora, troque por lerTelefone de lá.
   const digits = String(value ?? '').replace(/\D/g, '');
   return digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
 }

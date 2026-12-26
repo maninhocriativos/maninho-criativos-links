@@ -57,7 +57,7 @@ INSERT INTO users VALUES ('u1', 'pessoa@exemplo.com', 'HASH-SECRETO');
 INSERT INTO settings (key, value) VALUES ('whatsapp_auth', 'TOKEN-SECRETO'), ('company', '{"companyName":"Teste","expenseAlertDays":3}');
 INSERT INTO integrations VALUES ('i1', 'TOKEN-SECRETO');
 INSERT INTO cofre_futuro VALUES ('TOKEN-SECRETO');
-INSERT INTO clients (id, name, document, phone, whatsapp, email, responsible, payment_day, monthly_amount) VALUES ('00000000-0000-4000-8000-0000000000c1', 'Cliente | Um', '', '', '(92) 99999-0000', 'um@exemplo.com', '', 10, 100.5);
+INSERT INTO clients (id, name, document, phone, whatsapp, email, responsible, payment_day, monthly_amount) VALUES ('00000000-0000-4000-8000-0000000000c1', 'Cliente | Um', '', '', '5592999990000', 'um@exemplo.com', '', 10, 100.5);
 INSERT INTO receipts (id, number, client_name, service_description, amount, payment_method, issued_at, created_at) VALUES ('r1', '0001', 'Cliente Um', 'Arte', 80, 'pix', '2026-05-01', '2026-05-01');
 -- Duas conversas: a do cliente cadastrado (mesmo final de telefone) e a de um desconhecido.
 INSERT INTO whatsapp_chats (phone, name, push_name, last_body, last_ts, last_from_me, unread) VALUES
