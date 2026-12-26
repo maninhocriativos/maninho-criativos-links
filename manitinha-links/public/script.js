@@ -29,15 +29,59 @@
     const vigia = new IntersectionObserver(vistos => vistos.forEach(v => {
       if (v.isIntersecting) { v.target.classList.add('visto'); vigia.unobserve(v.target); }
     }), { rootMargin: '0px 0px -8% 0px' });
-    document.documentElement.classList.add('anima');
-    $$('.revela').forEach(el => { el.style.setProperty('--i', [...el.parentElement.children].indexOf(el) % 4); vigia.observe(el); });
-    const capa = $('.capa');
+    const raiz = document.documentElement, capa = $('.capa'), ela = $('.ela', capa);
+    raiz.classList.add('anima', 'espera');
+    $$('.revela').forEach(el => el.style.setProperty('--i', [...el.parentElement.children].indexOf(el) % 4));
     new IntersectionObserver(([e]) => capa.classList.toggle('fora', !e.isIntersecting)).observe(capa);
-    if (matchMedia('(hover: hover)').matches) capa.addEventListener('pointermove', e => {
-      const x = e.clientX / innerWidth - 0.5;
-      $('.ela', capa).style.translate = `${(x * -18).toFixed(1)}px 0`;
-      $$('.sombra', capa).forEach(s => { s.style.translate = `${(x * 34).toFixed(1)}px 0`; });
-    }, { passive: true });
+
+    // A entrada só começa com a foto pronta; os cartões vêm depois da Manitinha, ou assim que a pessoa rolar.
+    let vendo = false;
+    const verCartoes = () => { if (!vendo) { vendo = true; $$('.revela').forEach(el => vigia.observe(el)); } };
+    Promise.race([$('img', ela).decode().catch(() => {}), new Promise(r => setTimeout(r, 2500))]).then(() => {
+      raiz.classList.remove('espera');
+      setTimeout(verCartoes, 1900);
+    });
+
+    // Paralaxe da rolagem: usa transform; a entrada e o mouse usam translate, para não brigarem.
+    const camadas = [['.letreiro', 0.34], ['.s1', 0.24], ['.s2', 0.16], ['.ela', 0.12], ['.identidade', -0.08], ['.historia', -0.14]].map(([s, v]) => [$(s, capa), v]);
+    const sobre = $('.sobre'), fundo = $('.letreiro', sobre), naTela = new Set();
+    const olho = new IntersectionObserver(vistos => { vistos.forEach(v => naTela[v.isIntersecting ? 'add' : 'delete'](v.target)); pedir(); }, { rootMargin: '10% 0px' });
+    let pedido = 0;
+    function pintar() {
+      pedido = 0;
+      const y = scrollY, meio = innerHeight / 2;
+      const lidos = [...naTela].map(el => { const r = el.getBoundingClientRect(); return [el, Math.max(-1, Math.min(1, (r.top + r.height / 2 - meio) / (meio + r.height / 2)))]; });
+      if (y < capa.offsetHeight) camadas.forEach(([el, v]) => { el.style.transform = `translate3d(0,${(y * v).toFixed(1)}px,0)`; });
+      for (const [el, p] of lidos) {
+        if (el === sobre) fundo.style.transform = `translate3d(${(p * 14).toFixed(2)}%,0,0)`;
+        else $('img', el).style.transform = `translate3d(0,${(p * -2.6).toFixed(2)}%,0) scale(1.07)`;
+      }
+    }
+    function pedir() { pedido ||= requestAnimationFrame(pintar); }
+    addEventListener('scroll', () => { verCartoes(); pedir(); }, { passive: true });
+    addEventListener('resize', pedir);
+    [...$$('.link, .moldura'), sobre].forEach(el => olho.observe(el));
+
+    if (matchMedia('(hover: hover)').matches) {
+      capa.addEventListener('pointermove', e => {
+        const x = e.clientX / innerWidth - 0.5, y = e.clientY / innerHeight - 0.5;
+        ela.style.translate = `${(x * -26).toFixed(1)}px ${(y * -10).toFixed(1)}px`;
+        $('.letreiro', capa).style.translate = `${(x * 30).toFixed(1)}px 0`;
+        $$('.sombra', capa).forEach(s => { s.style.translate = `${(x * 54).toFixed(1)}px ${(y * 16).toFixed(1)}px`; });
+      }, { passive: true });
+      // Cartões inclinam na direção do mouse e uma luz o acompanha.
+      $$('.link, .card').forEach(cartao => {
+        const alvo = $('.moldura', cartao) || cartao, forca = alvo === cartao ? 7 : 11;
+        cartao.addEventListener('pointermove', e => {
+          const r = cartao.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - 0.5, y = Math.min(0.5, (e.clientY - r.top) / alvo.offsetHeight - 0.5);
+          alvo.style.transform = `perspective(1000px) rotateX(${(y * -forca).toFixed(2)}deg) rotateY(${(x * forca).toFixed(2)}deg)`;
+          alvo.style.setProperty('--mx', `${((x + 0.5) * alvo.offsetWidth).toFixed(0)}px`);
+          alvo.style.setProperty('--my', `${((y + 0.5) * alvo.offsetHeight).toFixed(0)}px`);
+          $('img', alvo).style.translate = `${(x * -14).toFixed(1)}px ${(y * -8).toFixed(1)}px`;
+        }, { passive: true });
+        cartao.addEventListener('pointerleave', () => { alvo.style.transform = ''; $('img', alvo).style.translate = ''; });
+      });
+    }
     $('.ela', capa).addEventListener('click', e => {
       const b = capa.getBoundingClientRect(), x = e.detail ? e.clientX - b.left : b.width / 2, y = e.detail ? e.clientY - b.top : b.height / 3;
       for (let i = 0; i < 9; i++) {
