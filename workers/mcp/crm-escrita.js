@@ -1,0 +1,429 @@
+// O que o assistente pode mudar no CRM. Cada ação tem duas partes:
+// - preparar*: confere tudo e devolve a prévia. Não grava nada.
+// - executor: só roda depois da aprovação (EXECUTORS em approvals.js).
+//
+// Os campos gravados são os mesmos das telas do CRM. Mensagem de WhatsApp nunca
+// sai daqui: ela entra em whatsapp_schedule, e o próprio CRM envia em até um
+// minuto, troca {link} pelo link de pagamento e desiste se já estiver pago.
+
+import { manausToday, McpError, oneOf, requireDate, requireText } from './_shared.js';
+import { crmDb, FORMAS_PAGAMENTO, reais } from './crm.js';
+
+export const RECORRENCIAS = ['none', 'weekly', 'biweekly', 'monthly', 'bimonthly', 'quarterly', 'semiannual', 'annual'];
+const REPETE = {
+  none: 'não repete', weekly: 'toda semana', biweekly: 'a cada 15 dias', monthly: 'todo mês', bimonthly: 'a cada 2 meses',
+  quarterly: 'a cada 3 meses', semiannual: 'a cada 6 meses', annual: 'todo ano',
+};
+export const SITUACOES_ORCAMENTO = ['new', 'qualified', 'negotiation', 'won', 'lost'];
+const TEXTO_COBRANCA = 'Olá {nome}, tudo bem? Passamos para lembrar sobre o pagamento de *{valor}* referente a {descricao}, com vencimento em {vencimento}.\n\nLink de pagamento: {link}\n\nQualquer dúvida, estamos à disposição!';
+
+const NOME_TIPO = { entrada: 'cobrança', saida: 'despesa' };
+const dataBr = iso => (iso ? iso.split('-').reverse().join('/') : 'a combinar');
+const recusa = (mensagem, codigo = 'campo_invalido') => { throw new McpError(mensagem, codigo); };
+const veio = valor => valor !== undefined && valor !== null && valor !== '';
+
+export function dataReal(valor, campo) {
+  const data = requireDate(valor, campo);
+  const dia = new Date(`${data}T00:00:00Z`);
+  if (Number.isNaN(dia.getTime()) || dia.toISOString().slice(0, 10) !== data) recusa(`${campo} não existe no calendário`);
+  return data;
+}
+
+function valorEmReais(valor, campo = 'valor') {
+  const numero = typeof valor === 'number' ? valor : NaN;
+  if (!Number.isFinite(numero) || numero <= 0 || numero > 10_000_000) recusa(`${campo} deve ser um número em reais, maior que zero (ex.: 1250.50)`);
+  if (Math.abs(numero * 100 - Math.round(numero * 100)) > 1e-6) recusa(`${campo} só pode ter duas casas decimais`);
+  return Math.round(numero * 100) / 100;
+}
+
+function idTexto(valor, onde) {
+  const id = String(valor || '').trim().toLowerCase();
+  if (!/^[0-9a-f-]{36}$/.test(id)) recusa(`Informe o id como aparece em ${onde}`);
+  return id;
+}
+
+async function acharCliente(env, id) {
+  const cliente = await crmDb(env).prepare('SELECT * FROM clients WHERE id = ?').bind(idTexto(id, 'crm_listar_clientes')).first();
+  return cliente || recusa('Cliente não encontrado no CRM. Veja crm_listar_clientes.', 'nao_encontrado');
+}
+
+async function acharCategoria(env, nome, tipo) {
+  const { results } = await crmDb(env).prepare('SELECT id, name FROM categories WHERE type = ? ORDER BY name').bind(tipo).all();
+  const achada = results.find(c => c.name.toLowerCase() === nome.toLowerCase());
+  return achada || recusa(results.length
+    ? `Não há a categoria "${nome}". As que existem: ${results.map(c => c.name).join(', ')}. Também dá para deixar sem categoria.`
+    : 'O CRM não tem categorias desse tipo. Deixe a categoria em branco.');
+}
+
+const registro = (env, action, entity, id, metadata = {}) => crmDb(env).prepare(
+  `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, metadata, ip_address, user_agent, created_at)
+   VALUES (?, NULL, ?, ?, ?, ?, NULL, 'maninho-mcp', datetime('now'))`
+).bind(crypto.randomUUID(), action, entity, id, JSON.stringify({ via: 'assistente MCP', ...metadata }));
+
+// ── mensagem de cobrança ──
+
+function telefoneDe(cliente) {
+  let numero = String(cliente.whatsapp || cliente.phone || '').replace(/\D/g, '');
+  if (numero.length === 10 || numero.length === 11) numero = `55${numero}`;
+  if (numero.length < 12 || numero.length > 15) recusa(`${cliente.name} está sem um WhatsApp válido no cadastro do CRM`, 'sem_whatsapp');
+  return numero;
+}
+
+function quandoEnviar(valor) {
+  const texto = String(valor || 'agora').trim();
+  if (texto === 'agora') return null;
+  const m = texto.match(/^(\d{4}-\d{2}-\d{2})[ T]([01]\d|2[0-3]):([0-5]\d)$/);
+  if (!m) recusa('O envio deve ser "agora" ou "AAAA-MM-DD HH:MM", no horário de Manaus');
+  const data = new Date(`${dataReal(m[1], 'data do envio')}T${m[2]}:${m[3]}:00-04:00`);
+  if (data <= new Date()) recusa('A data do envio já passou. Use "agora" para mandar logo.');
+  if (data > new Date(Date.now() + 366 * 864e5)) recusa('A data do envio está longe demais');
+  return data.toISOString();
+}
+
+async function montarMensagem(env, cobranca, cliente, args) {
+  const linha = await crmDb(env).prepare(
+    `SELECT value->>'chargeReminderMessage' AS texto FROM settings WHERE key = 'company' LIMIT 1`
+  ).first();
+  const modelo = requireText(args.mensagem, 'mensagem', { max: 2000, required: false }) || linha?.texto || TEXTO_COBRANCA;
+  const texto = modelo
+    .replaceAll('{nome}', () => cliente.name)
+    .replaceAll('{valor}', () => reais(cobranca.amount))
+    .replaceAll('{descricao}', () => cobranca.description)
+    .replaceAll('{vencimento}', () => dataBr(cobranca.due_date));
+  return { client_id: cliente.id, client_name: cliente.name, phone: telefoneDe(cliente), message: texto, scheduled_at: quandoEnviar(args.enviar_em) };
+}
+
+const previaMensagem = m => `WhatsApp:    ${m.phone}
+Envio:       ${m.scheduled_at ? `${new Date(m.scheduled_at).toLocaleString('pt-BR', { timeZone: 'America/Manaus', dateStyle: 'short', timeStyle: 'short' })} (Manaus)` : 'agora, em até um minuto depois do sim'}
+--- mensagem que o cliente recebe ---
+${m.message.replaceAll('{link}', '[link de pagamento, criado na hora do envio]')}`;
+
+function gravarMensagem(env, m, idDaCobranca, idDaMensagem) {
+  const agora = new Date().toISOString();
+  return crmDb(env).prepare(
+    `INSERT INTO whatsapp_schedule (id, client_id, client_name, phone, transaction_id, message, scheduled_at, status, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'agendado', 'assistente', ?)`
+  ).bind(idDaMensagem, m.client_id, m.client_name, m.phone, idDaCobranca, m.message,
+    m.scheduled_at && m.scheduled_at > agora ? m.scheduled_at : agora, agora);
+}
+
+const fimDaMensagem = m => (m.scheduled_at ? ' A mensagem ao cliente ficou agendada.'
+  : ' A mensagem ao cliente entrou na fila e sai em cerca de um minuto; confira em crm_listar_mensagens.');
+
+export async function prepararMensagem(env, args) {
+  const id = idTexto(args.id, 'crm_listar_cobrancas');
+  const cobranca = await crmDb(env).prepare(`SELECT * FROM transactions WHERE id = ? AND type = 'entrada'`).bind(id).first();
+  if (!cobranca) recusa('Cobrança não encontrada no CRM', 'nao_encontrado');
+  if (!['pendente', 'atrasado'].includes(cobranca.status)) recusa(`Esta cobrança já está como "${cobranca.status}"`, 'ja_decidida');
+  if (!cobranca.client_id) recusa('Esta cobrança não tem cliente ligado, então não há para quem enviar', 'sem_cliente');
+  const mensagem = await montarMensagem(env, cobranca, await acharCliente(env, cobranca.client_id), args);
+  const { results } = await crmDb(env).prepare(
+    `SELECT scheduled_at FROM whatsapp_schedule WHERE transaction_id = ? AND status IN ('agendado', 'enviado')
+     AND scheduled_at >= ? ORDER BY scheduled_at DESC LIMIT 1`
+  ).bind(id, new Date(Date.now() - 2 * 864e5).toISOString()).all();
+  return {
+    title: `CRM: cobrar ${cobranca.client_name || mensagem.client_name} no WhatsApp (${reais(cobranca.amount)})`,
+    summary: 'Envia uma mensagem de verdade ao cliente.',
+    preview: `Cobrança:    ${cobranca.description}, ${reais(cobranca.amount)}, vence em ${dataBr(cobranca.due_date)}
+${results.length ? 'ATENÇÃO:     já existe uma mensagem recente ou agendada desta cobrança\n' : ''}${previaMensagem(mensagem)}`,
+    payload: { id, mensagem_id: crypto.randomUUID(), mensagem },
+  };
+}
+
+export async function enviarMensagemCrm(env, p) {
+  const cobranca = await crmDb(env).prepare(
+    `SELECT description FROM transactions WHERE id = ? AND status IN ('pendente', 'atrasado')`
+  ).bind(p.id).first();
+  if (!cobranca) throw new Error('A cobrança não está mais em aberto. Nenhuma mensagem foi enviada.');
+  await crmDb(env).batch([
+    gravarMensagem(env, p.mensagem, p.id, p.mensagem_id),
+    registro(env, 'create', 'whatsapp_schedule', p.mensagem_id),
+  ]);
+  return `Cobrança por WhatsApp para ${p.mensagem.client_name}: ${cobranca.description}.${fimDaMensagem(p.mensagem)}`;
+}
+
+// ── lançamentos ──
+
+const mostrarLancamento = (l, extra = []) => [
+  `Tipo:        ${NOME_TIPO[l.type]}`,
+  `Descrição:   ${l.description}`,
+  l.type === 'entrada' || l.client_name ? `Cliente:     ${l.client_name || '(sem cliente)'}` : '',
+  `Valor:       ${reais(l.amount)}`,
+  `Vencimento:  ${dataBr(l.due_date)}`,
+  `Competência: ${dataBr(l.competence_date)}`,
+  `Situação:    ${l.status}${l.paid_at ? ` em ${dataBr(l.paid_at)}` : ''}`,
+  l.payment_method ? `Forma:       ${l.payment_method}` : '',
+  l.recurrence !== 'none' ? `Repete:      ${REPETE[l.recurrence]}` : '',
+  l.notes ? `Observações: ${l.notes}` : '',
+  ...extra,
+].filter(Boolean).join('\n');
+
+export async function prepararLancamento(env, args) {
+  const type = oneOf(args.tipo, ['despesa', 'cobranca'], 'tipo') === 'despesa' ? 'saida' : 'entrada';
+  const cliente = veio(args.cliente_id) ? await acharCliente(env, args.cliente_id) : null;
+  const status = oneOf(args.situacao, ['pendente', 'pago'], 'situacao', 'pendente');
+  const forma = veio(args.forma_pagamento) ? oneOf(args.forma_pagamento, FORMAS_PAGAMENTO, 'forma_pagamento') : null;
+  let paidAt = null;
+  if (status === 'pago') {
+    paidAt = dataReal(args.data_pagamento, 'data_pagamento');
+    if (paidAt > manausToday()) recusa('data_pagamento não pode ser no futuro');
+    if (!forma) recusa('Informe a forma_pagamento do que já foi pago', 'campo_ausente');
+  }
+  const vencimento = dataReal(args.vencimento, 'vencimento');
+  const categoria = veio(args.categoria) ? await acharCategoria(env, String(args.categoria).trim(), type) : null;
+  const linha = {
+    id: crypto.randomUUID(), type, category_id: categoria?.id || null,
+    description: requireText(args.descricao, 'descricao', { max: 240 }),
+    client_id: cliente?.id || null, client_name: cliente?.name || null,
+    amount: valorEmReais(args.valor), competence_date: veio(args.competencia) ? dataReal(args.competencia, 'competencia') : vencimento,
+    due_date: vencimento, paid_at: paidAt, status, payment_method: forma,
+    notes: requireText(args.observacoes, 'observacoes', { max: 1000, required: false }) || null,
+    recurrence: oneOf(args.recorrencia, RECORRENCIAS, 'recorrencia', 'none'),
+  };
+  if (linha.description.length < 2) recusa('descricao está curta demais');
+  let mensagem = null;
+  if (veio(args.enviar_em)) {
+    if (type !== 'entrada' || status !== 'pendente') recusa('Só dá para enviar mensagem de uma cobrança em aberto');
+    if (!cliente) recusa('Para enviar a mensagem, informe o cliente_id', 'campo_ausente');
+    mensagem = await montarMensagem(env, linha, cliente, args);
+  }
+  const igual = await crmDb(env).prepare(
+    `SELECT description FROM transactions WHERE type = ? AND amount = ? AND due_date = ? AND client_id IS ? AND status <> 'cancelado' LIMIT 1`
+  ).bind(type, linha.amount, vencimento, linha.client_id).first();
+  const nome = NOME_TIPO[type];
+  return {
+    title: `CRM: criar ${nome} de ${reais(linha.amount)}${cliente ? ` para ${cliente.name}` : ` (${linha.description})`}`.slice(0, 200),
+    summary: `Lança uma ${nome} no Financeiro do CRM${mensagem ? ' e envia uma mensagem de verdade ao cliente' : ''}.`,
+    preview: mostrarLancamento(linha, [
+      categoria ? `Categoria:   ${categoria.name}` : '',
+      igual ? `ATENÇÃO:     já existe um lançamento com o mesmo valor e vencimento: ${igual.description}` : '',
+      mensagem ? previaMensagem(mensagem) : '',
+    ]),
+    payload: { linha, mensagem, mensagem_id: mensagem && crypto.randomUUID() },
+  };
+}
+
+const COLUNAS = ['id', 'type', 'category_id', 'description', 'client_id', 'client_name', 'amount', 'competence_date', 'due_date',
+  'paid_at', 'status', 'payment_method', 'notes', 'recurrence'];
+const inserir = (env, linha) => {
+  const agora = new Date().toISOString();
+  return crmDb(env).prepare(
+    `INSERT INTO transactions (${COLUNAS.join(', ')}, created_at, updated_at) VALUES (${COLUNAS.map(() => '?').join(', ')}, ?, ?)`
+  ).bind(...COLUNAS.map(c => linha[c] ?? null), agora, agora);
+};
+
+export async function criarLancamentoCrm(env, { linha, mensagem, mensagem_id: mensagemId }) {
+  await crmDb(env).batch([
+    inserir(env, linha),
+    registro(env, 'create', 'transaction', linha.id),
+    ...(mensagem ? [gravarMensagem(env, mensagem, linha.id, mensagemId)] : []),
+  ]);
+  const nome = NOME_TIPO[linha.type];
+  return `${nome[0].toUpperCase()}${nome.slice(1)} criada no CRM: ${linha.description}, ${reais(linha.amount)}, vence em ${dataBr(linha.due_date)} (id ${linha.id}).${mensagem ? fimDaMensagem(mensagem) : ''}`;
+}
+
+async function acharLancamento(env, id) {
+  const linha = await crmDb(env).prepare('SELECT * FROM transactions WHERE id = ?')
+    .bind(idTexto(id, 'crm_listar_cobrancas ou crm_listar_despesas')).first();
+  return linha || recusa('Lançamento não encontrado no CRM', 'nao_encontrado');
+}
+
+export async function prepararAlteracao(env, args) {
+  const atual = await acharLancamento(env, args.id);
+  if (atual.status === 'cancelado') recusa('Este lançamento já está cancelado', 'ja_decidida');
+  const mudar = {};
+  if (args.cancelar === true) mudar.status = 'cancelado';
+  else if (atual.status === 'pago' && ['valor', 'vencimento'].some(c => veio(args[c]))) {
+    recusa('Este lançamento já está pago: o valor e o vencimento só mudam pela tela do CRM', 'ja_decidida');
+  }
+  if (!mudar.status) {
+    if (veio(args.descricao)) mudar.description = requireText(args.descricao, 'descricao', { max: 240 });
+    if (veio(args.valor)) mudar.amount = valorEmReais(args.valor);
+    if (veio(args.vencimento)) mudar.due_date = dataReal(args.vencimento, 'vencimento');
+    if (veio(args.competencia)) mudar.competence_date = dataReal(args.competencia, 'competencia');
+    if (veio(args.forma_pagamento)) mudar.payment_method = oneOf(args.forma_pagamento, FORMAS_PAGAMENTO, 'forma_pagamento');
+    if (veio(args.recorrencia)) mudar.recurrence = oneOf(args.recorrencia, RECORRENCIAS, 'recorrencia');
+    if (veio(args.observacoes)) mudar.notes = requireText(args.observacoes, 'observacoes', { max: 1000 });
+    if (veio(args.categoria)) mudar.category_id = (await acharCategoria(env, String(args.categoria).trim(), atual.type)).id;
+    if (veio(args.cliente_id)) {
+      const cliente = await acharCliente(env, args.cliente_id);
+      Object.assign(mudar, { client_id: cliente.id, client_name: cliente.name });
+    }
+    // A cobrança vencida que ganhou data nova volta a ser pendente.
+    if (mudar.due_date && atual.status === 'atrasado' && mudar.due_date >= manausToday()) mudar.status = 'pendente';
+    for (const campo of Object.keys(mudar)) if (mudar[campo] === atual[campo]) delete mudar[campo];
+    // O link antigo cobraria o valor ou a data de antes: um novo é criado no próximo envio.
+    if ((mudar.amount || mudar.due_date) && /mercadopago|infinitepay/i.test(atual.payment_link || '')) mudar.payment_link = null;
+  }
+  if (!Object.keys(mudar).length) recusa('Nada mudaria neste lançamento', 'sem_mudanca');
+  const nome = NOME_TIPO[atual.type];
+  const cancela = mudar.status === 'cancelado';
+  return {
+    title: `CRM: ${cancela ? 'cancelar' : 'alterar'} ${nome} "${atual.description}" (${reais(atual.amount)})`.slice(0, 200),
+    summary: cancela ? `A ${nome} fica como cancelada, sem ser apagada.` : `Altera a ${nome} no CRM.`,
+    preview: cancela ? mostrarLancamento(atual) : `--- como está ---\n${mostrarLancamento(atual)}\n\n--- como fica ---\n${mostrarLancamento({ ...atual, ...mudar })}${args.categoria && mudar.category_id ? `\nCategoria:   ${args.categoria}` : ''}${mudar.payment_link === null ? '\nLink de pagamento: o antigo é descartado' : ''}`,
+    payload: { id: atual.id, mudar, updated_at: atual.updated_at ?? null },
+  };
+}
+
+const EDITAVEIS = ['status', 'description', 'amount', 'due_date', 'competence_date', 'payment_method', 'recurrence', 'notes', 'category_id', 'client_id', 'client_name', 'payment_link'];
+
+export async function alterarLancamentoCrm(env, p) {
+  const campos = Object.keys(p.mudar).filter(c => EDITAVEIS.includes(c));
+  // updated_at no WHERE: se alguém mexeu depois da proposta, nada é gravado por cima.
+  const linha = await crmDb(env).prepare(
+    `UPDATE transactions SET ${campos.map(c => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND updated_at IS ? RETURNING description, amount, status`
+  ).bind(...campos.map(c => p.mudar[c]), new Date().toISOString(), p.id, p.updated_at).first();
+  if (!linha) throw new Error('O lançamento mudou no CRM depois da proposta. Nada foi alterado.');
+  await registro(env, p.mudar.status === 'cancelado' ? 'cancel' : 'update', 'transaction', p.id, { campos }).run();
+  return `Lançamento do CRM ${linha.status === 'cancelado' ? 'cancelado' : 'alterado'}: ${linha.description}, ${reais(linha.amount)}.`;
+}
+
+// Mesmo dia nos meses seguintes; se o mês não tem o dia, usa o último (31/01 → 28/02).
+export function proximaData(iso, recorrencia) {
+  const dias = { weekly: 7, biweekly: 14 }[recorrencia];
+  const [ano, mes, dia] = iso.split('-').map(Number);
+  if (dias) return new Date(Date.UTC(ano, mes - 1, dia + dias)).toISOString().slice(0, 10);
+  const meses = { monthly: 1, bimonthly: 2, quarterly: 3, semiannual: 6, annual: 12 }[recorrencia];
+  const ultimo = new Date(Date.UTC(ano, mes + meses, 0)).getUTCDate();
+  return new Date(Date.UTC(ano, mes - 1 + meses, Math.min(dia, ultimo))).toISOString().slice(0, 10);
+}
+
+export async function prepararProxima(env, args) {
+  const atual = await acharLancamento(env, args.id);
+  if (!atual.recurrence || atual.recurrence === 'none') recusa('Este lançamento não é recorrente');
+  if (atual.status === 'cancelado') recusa('Este lançamento está cancelado');
+  const linha = {
+    ...atual, id: crypto.randomUUID(), status: 'pendente', paid_at: null,
+    competence_date: proximaData(atual.competence_date, atual.recurrence),
+    due_date: atual.due_date ? proximaData(atual.due_date, atual.recurrence) : null,
+  };
+  const ja = await crmDb(env).prepare(
+    `SELECT 1 FROM transactions WHERE type = ? AND description = ? AND client_id IS ? AND due_date IS ? AND competence_date = ? AND status <> 'cancelado' LIMIT 1`
+  ).bind(linha.type, linha.description, linha.client_id, linha.due_date, linha.competence_date).first();
+  if (ja) recusa(`A próxima já existe no CRM, com vencimento em ${dataBr(linha.due_date)}`, 'ja_existe');
+  return {
+    title: `CRM: gerar a próxima ${NOME_TIPO[linha.type]} "${linha.description}" (${reais(linha.amount)})`.slice(0, 200),
+    summary: `Cria a próxima ocorrência, com vencimento em ${dataBr(linha.due_date)}.`,
+    preview: mostrarLancamento(linha),
+    payload: { linha: Object.fromEntries(COLUNAS.map(c => [c, linha[c] ?? null])) },
+  };
+}
+
+// ── clientes ──
+
+const limpo = v => String(v || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+
+// Mesma conta do CRM (packages/shared/documento.ts). CNPJ aceita letras.
+export function documentoValido(valor) {
+  const d = limpo(valor);
+  const cpf = /^\d{11}$/.test(d);
+  if ((!cpf && !/^[0-9A-Z]{12}\d{2}$/.test(d)) || /^(.)\1+$/.test(d)) return false;
+  const digito = base => {
+    let peso = 2; let soma = 0;
+    for (let i = base.length - 1; i >= 0; i -= 1) {
+      soma += (base.charCodeAt(i) - 48) * peso;
+      peso = peso === (cpf ? 11 : 9) ? 2 : peso + 1;
+    }
+    return soma % 11 < 2 ? 0 : 11 - (soma % 11);
+  };
+  const corpo = d.slice(0, -2);
+  return d.endsWith(`${digito(corpo)}${digito(`${corpo}${digito(corpo)}`)}`);
+}
+
+const CAMPOS_CLIENTE = [
+  ['nome', 'name', 160, 'Nome'], ['documento', 'document', 32, 'CPF/CNPJ'], ['telefone', 'phone', 32, 'Telefone'],
+  ['whatsapp', 'whatsapp', 32, 'WhatsApp'], ['email', 'email', 254, 'E-mail'], ['endereco', 'address', 500, 'Endereço'],
+  ['responsavel', 'responsible', 160, 'Responsável'], ['instagram', 'instagram', 60, 'Instagram'], ['observacoes', 'notes', 1000, 'Observações'],
+];
+
+async function documentoEmUso(env, documento, id) {
+  const { results } = await crmDb(env).prepare('SELECT id, name, document FROM clients WHERE document IS NOT NULL').all();
+  return results.find(c => c.id !== id && limpo(c.document) === limpo(documento));
+}
+
+export async function prepararCliente(env, args) {
+  const atual = veio(args.id) ? await acharCliente(env, args.id) : null;
+  const dados = {};
+  for (const [arg, coluna, max] of CAMPOS_CLIENTE) if (veio(args[arg])) dados[coluna] = requireText(args[arg], arg, { max });
+  if (!atual && (dados.name || '').length < 2) recusa('Informe o nome do cliente', 'campo_ausente');
+  if (dados.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dados.email)) recusa('Confira o e-mail');
+  for (const campo of ['phone', 'whatsapp']) {
+    if (dados[campo] && !/^(55)?\d{10,11}$/.test(dados[campo].replace(/\D/g, ''))) recusa('Confira o telefone: use DDD e número');
+  }
+  if (dados.document && limpo(dados.document) !== limpo(atual?.document)) {
+    if (!documentoValido(dados.document)) recusa('Confira o CPF ou CNPJ: o número não é válido');
+    const outro = await documentoEmUso(env, dados.document, atual?.id);
+    if (outro) recusa(`Já existe um cliente com este CPF ou CNPJ: ${outro.name}`, 'ja_existe');
+  }
+  if (veio(args.dia_pagamento)) {
+    if (!Number.isInteger(args.dia_pagamento) || args.dia_pagamento < 1 || args.dia_pagamento > 31) recusa('dia_pagamento deve ir de 1 a 31');
+    dados.payment_day = args.dia_pagamento;
+  }
+  if (veio(args.valor_mensal)) dados.monthly_amount = valorEmReais(args.valor_mensal, 'valor_mensal');
+  if (!Object.keys(dados).length) recusa('Nada para salvar', 'campo_ausente');
+  const parecido = atual ? null : await crmDb(env).prepare('SELECT name FROM clients WHERE lower(name) = lower(?) LIMIT 1').bind(dados.name).first();
+  const preview = [
+    ...CAMPOS_CLIENTE.map(([, coluna, , rotulo]) => [rotulo, coluna, v => v]),
+    ['Dia de pagamento', 'payment_day', v => v], ['Valor mensal', 'monthly_amount', reais],
+  ].filter(([, coluna]) => coluna in dados)
+    .map(([rotulo, coluna, ver]) => `${rotulo}: ${ver(dados[coluna])}${atual ? `  (era ${atual[coluna] ? ver(atual[coluna]) : 'vazio'})` : ''}`);
+  if (parecido) preview.push('ATENÇÃO: já existe um cliente com este nome');
+  return {
+    title: `CRM: ${atual ? `alterar cliente ${atual.name}` : `cadastrar cliente ${dados.name}`}`.slice(0, 200),
+    summary: atual ? 'Altera só os campos abaixo.' : 'Cria um cliente no CRM.',
+    preview: preview.join('\n'),
+    payload: { id: atual?.id || crypto.randomUUID(), novo: !atual, dados, updated_at: atual?.updated_at ?? null },
+  };
+}
+
+const COLUNAS_CLIENTE = [...CAMPOS_CLIENTE.map(c => c[1]), 'payment_day', 'monthly_amount'];
+
+export async function salvarClienteCrm(env, p) {
+  const db = crmDb(env);
+  const agora = new Date().toISOString();
+  const campos = COLUNAS_CLIENTE.filter(c => c in p.dados);
+  if (p.dados.document && await documentoEmUso(env, p.dados.document, p.id)) throw new Error('Já existe um cliente com este CPF ou CNPJ. Nada foi alterado.');
+  if (p.novo) {
+    await db.prepare(
+      `INSERT INTO clients (id, ${campos.join(', ')}, registered_at, updated_at) VALUES (?, ${campos.map(() => '?').join(', ')}, ?, ?)`
+    ).bind(p.id, ...campos.map(c => p.dados[c]), agora, agora).run();
+  } else {
+    const linha = await db.prepare(
+      `UPDATE clients SET ${campos.map(c => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND updated_at IS ? RETURNING id`
+    ).bind(...campos.map(c => p.dados[c]), agora, p.id, p.updated_at).first();
+    if (!linha) throw new Error('O cadastro mudou no CRM depois da proposta. Nada foi alterado.');
+  }
+  await registro(env, p.novo ? 'create' : 'update', 'client', p.id, { campos }).run();
+  return `Cliente ${p.novo ? `criado no CRM: ${p.dados.name}` : 'alterado no CRM'} (id ${p.id}).`;
+}
+
+// ── pedidos de orçamento (tabela leads, no banco do site) ──
+
+export async function prepararOrcamento(env, args) {
+  const id = Number(args.id);
+  if (!Number.isInteger(id) || id <= 0) recusa('Informe o id do pedido, como aparece em crm_listar_orcamentos');
+  const atual = await env.DB.prepare('SELECT id, name, service, status, internal_notes FROM leads WHERE id = ?').bind(id).first();
+  if (!atual) recusa('Pedido de orçamento não encontrado', 'nao_encontrado');
+  const status = veio(args.situacao) ? oneOf(args.situacao, SITUACOES_ORCAMENTO, 'situacao') : null;
+  const nota = requireText(args.anotacao, 'anotacao', { max: 2000, required: false }) || null;
+  if (!status && !nota) recusa('Informe a situacao ou a anotacao', 'campo_ausente');
+  return {
+    title: `CRM: atualizar o orçamento de ${atual.name}`.slice(0, 200),
+    summary: 'Atualiza o pedido na tela Orçamentos do CRM.',
+    preview: [`Pedido:    #${id} ${atual.name}${atual.service ? `, ${atual.service}` : ''}`,
+      status ? `Situação:  ${status} (era ${atual.status})` : '', nota ? `Anotação, somada às que já existem: ${nota}` : ''].filter(Boolean).join('\n'),
+    payload: { id, status, nota },
+  };
+}
+
+export async function atualizarOrcamento(env, p) {
+  const linha = await env.DB.prepare(
+    `UPDATE leads SET status = COALESCE(?1, status), updated_at = datetime('now'),
+      internal_notes = CASE WHEN ?2 IS NULL THEN internal_notes WHEN COALESCE(internal_notes, '') = '' THEN ?2 ELSE internal_notes || char(10) || ?2 END
+     WHERE id = ?3 RETURNING name`
+  ).bind(p.status, p.nota, p.id).first();
+  if (!linha) throw new Error('O pedido não existe mais.');
+  await registro(env, 'update', 'pedido', String(p.id), { status: p.status, notes: Boolean(p.nota) }).run();
+  return `Orçamento de ${linha.name} atualizado.`;
+}

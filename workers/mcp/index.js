@@ -1,20 +1,24 @@
 // Servidor MCP da Maninho Criativos.
 //
-// Tres portas numa so:
+// Duas portas:
 //   /mcp         — protocolo MCP (JSON-RPC), protegido por OAuth 2.1
 //   /oauth/*     — autorizacao do aplicativo (ChatGPT, Claude, etc.)
-//   /aprovacoes  — tela onde o dono aprova o que o assistente propos
 //
-// Nada que o assistente pede e executado sem a aprovacao na tela.
+// O CRM usa uma terceira porta, a classe Painel (fim do arquivo): so existe pela
+// ligacao interna da Cloudflare, sem endereco na internet.
+//
+// Nada que o assistente pede e executado sem o dono aprovar, na conversa ou na tela.
 
-import { escapeHtml, json, noStore, rateLimit } from './_shared.js';
+import { WorkerEntrypoint } from 'cloudflare:workers';
+
+import { escapeHtml, json, noStore, rateLimit, TELA_APROVACOES } from './_shared.js';
 import {
-  authorizationServerMetadata, authorizeGet, authorizePost,
+  authorizationServerMetadata, authorizeGet,
   authenticateBearer, protectedResourceMetadata, registerClient,
   revokeEndpoint, tokenEndpoint, unauthorized,
 } from './oauth.js';
 import { abrirStream, handleMcpRequest } from './mcp.js';
-import { currentSession, dashboard, decide, login, loginPage, logout } from './approvals-ui.js';
+import { conectarNoPainel, decidirNoPainel, estadoDoPainel, permitirNoPainel, verConexao } from './painel.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -43,8 +47,8 @@ p{color:#8b98b5;line-height:1.6}code{background:#0e1424;border:1px solid #1d2742
 padding:2px 7px;font-size:13px;color:#9fc8f5}a{color:#58a6ff}</style></head>
 <body><div class="c"><h1>Servidor MCP — Maninho Criativos</h1>
 <p>Endereço para conectar no seu assistente:<br><code>${escapeHtml(url.origin)}/mcp</code></p>
-<p>A autenticação é OAuth: o aplicativo se registra sozinho e pede o seu login.</p>
-<p>Para aprovar o que o assistente propõe: <a href="/aprovacoes">/aprovacoes</a></p></div></body></html>`,
+<p>A autenticação é OAuth: o aplicativo se registra sozinho e pede o seu login do CRM.</p>
+<p>Para aprovar o que o assistente propõe: <a href="${TELA_APROVACOES}">página Claude do CRM</a></p></div></body></html>`,
     { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', ...SECURITY_HEADERS } },
   );
 }
@@ -106,7 +110,6 @@ async function route(request, env) {
   // ── fluxo do OAuth ──
   if (path === '/oauth/register' && method === 'POST') return withHeaders(await registerClient(request, env), CORS);
   if (path === '/oauth/authorize' && method === 'GET') return authorizeGet(request, env);
-  if (path === '/oauth/authorize' && method === 'POST') return authorizePost(request, env);
   if (path === '/oauth/token' && method === 'POST') return withHeaders(await tokenEndpoint(request, env), CORS);
   if (path === '/oauth/revoke' && method === 'POST') return withHeaders(await revokeEndpoint(request, env), CORS);
 
@@ -129,18 +132,20 @@ async function route(request, env) {
     return withHeaders(await handleMcpRequest(request, env, session), CORS);
   }
 
-  // ── tela de aprovacoes ──
-  if (path.startsWith('/aprovacoes')) {
-    if (path === '/aprovacoes/entrar' && method === 'POST') return login(request, env);
-    if (path === '/aprovacoes/sair' && method === 'POST') return logout(request, env);
-    const session = await currentSession(request, env);
-    if (!session) return loginPage();
-    if (path === '/aprovacoes' && method === 'GET') return dashboard(request, env, session);
-    if (path === '/aprovacoes/decidir' && method === 'POST') return decide(request, env, session);
-    return new Response(null, { status: 303, headers: { Location: '/aprovacoes' } });
-  }
+  // A tela antiga foi para o CRM.
+  if (path.startsWith('/aprovacoes')) return Response.redirect(TELA_APROVACOES, 302);
 
   return json({ error: 'Não encontrado' }, 404, noStore());
+}
+
+// Chamada pelo CRM (binding ASSISTENTE, entrypoint Painel). Quem confere o login
+// e se a pessoa e administradora e o CRM, antes de chamar.
+export class Painel extends WorkerEntrypoint {
+  estado() { return estadoDoPainel(this.env); }
+  decidir(pedido) { return decidirNoPainel(this.env, pedido); }
+  permitir(pedido) { return permitirNoPainel(this.env, pedido); }
+  pedidoDeConexao(params) { return verConexao(this.env, params); }
+  conectar(pedido) { return conectarNoPainel(this.env, pedido); }
 }
 
 export default {

@@ -1,82 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 
 import { manausToday } from '../workers/mcp/_shared.js';
 import { approveAndRun, ACOES } from '../workers/mcp/approvals.js';
 import { ALL_TOOLS, handleRpc } from '../workers/mcp/mcp.js';
 
-// Banco de verdade em memória, com a mesma interface do D1.
-function d1(schema) {
-  const banco = new DatabaseSync(':memory:');
-  banco.exec(schema);
-  return {
-    banco,
-    prepare(sql) {
-      let valores = [];
-      const s = {
-        bind(...v) { valores = v; return s; },
-        async first() { return banco.prepare(sql).get(...valores) ?? null; },
-        async all() { return { results: banco.prepare(sql).all(...valores) }; },
-        async run() { return { success: true, meta: banco.prepare(sql).run(...valores) }; },
-      };
-      return s;
-    },
-  };
-}
+import { ambiente, id, linhaDe, ultima, usar } from './helpers-mcp-crm.js';
 
-const CRM = `
-CREATE TABLE users (id TEXT, email TEXT, password_hash TEXT);
-CREATE TABLE settings (key TEXT, value TEXT);
-CREATE TABLE integrations (id TEXT, secret_fields TEXT);
-CREATE TABLE user_invites (token_hash TEXT);
-CREATE TABLE whatsapp_messages (phone TEXT, body TEXT);
-CREATE TABLE cofre_futuro (segredo TEXT);
-CREATE TABLE whatsapp_schedule (id TEXT, status TEXT);
-CREATE TABLE audit_logs (id TEXT, user_id TEXT, action TEXT, entity TEXT, entity_id TEXT, metadata TEXT,
-  ip_address TEXT, user_agent TEXT, created_at TEXT);
-CREATE TABLE clients (id TEXT, name TEXT, document TEXT, phone TEXT, whatsapp TEXT, email TEXT,
-  responsible TEXT, payment_day INTEGER, monthly_amount REAL);
-CREATE TABLE receipts (id TEXT, number TEXT, client_name TEXT, service_description TEXT, amount REAL,
-  payment_method TEXT, issued_at TEXT, created_at TEXT);
-CREATE TABLE transactions (id TEXT PRIMARY KEY, type TEXT, category_id TEXT, description TEXT, client_id TEXT,
-  client_name TEXT, amount REAL, competence_date TEXT, due_date TEXT, paid_at TEXT, status TEXT,
-  payment_method TEXT, notes TEXT, recurrence TEXT DEFAULT 'none', payment_link TEXT, updated_at TEXT);
-INSERT INTO users VALUES ('u1', 'pessoa@exemplo.com', 'HASH-SECRETO');
-INSERT INTO settings VALUES ('whatsapp_auth', 'TOKEN-SECRETO');
-INSERT INTO integrations VALUES ('i1', 'TOKEN-SECRETO');
-INSERT INTO cofre_futuro VALUES ('TOKEN-SECRETO');
-INSERT INTO clients VALUES ('c1', 'Cliente | Um', '', '', '', 'um@exemplo.com', '', 10, 100.5);
-INSERT INTO receipts VALUES ('r1', '0001', 'Cliente Um', 'Arte', 80, 'pix', '2026-05-01', '2026-05-01');`;
-
-const id = n => `00000000-0000-4000-8000-00000000000${n}`;
-const SITE = `
-CREATE TABLE mcp_actions (id TEXT PRIMARY KEY, tool TEXT, title TEXT, summary TEXT, payload TEXT, preview TEXT,
-  status TEXT DEFAULT 'pending', result TEXT, requested_by TEXT, created_at TEXT DEFAULT (datetime('now')),
-  decided_at TEXT, decided_by TEXT, expires_at TEXT, auto_executed INTEGER DEFAULT 0);
-CREATE TABLE mcp_tool_policy (tool TEXT PRIMARY KEY, mode TEXT);
-CREATE TABLE mcp_audit (kind TEXT, tool TEXT, detail TEXT, subject TEXT);
-CREATE TABLE leads (id INTEGER, name TEXT, phone TEXT, email TEXT, instagram TEXT, service TEXT, budget TEXT,
-  message TEXT, origin TEXT, status TEXT, created_at TEXT);
-INSERT INTO leads VALUES (1, 'Pessoa Teste', '', '', '', 'Logo', 'Até R$ 500', 'Oi', '', 'new', '2026-12-01');`;
-
-function ambiente() {
-  const env = { DB: d1(SITE), CRM_DB: d1(CRM) };
-  const nova = (n, tipo, situacao, valor, vence, repete = 'none') => env.CRM_DB.banco.prepare(
-    `INSERT INTO transactions (id, type, description, client_id, client_name, amount, competence_date, due_date, status, recurrence)
-     VALUES (?, ?, ?, 'c1', 'Cliente Um', ?, ?, ?, ?, ?)`
-  ).run(id(n), tipo, `Lançamento ${n}`, valor, '2026-05-01', vence, situacao, repete);
-  nova(1, 'entrada', 'pendente', 300.1, '2026-06-01', 'monthly');
-  nova(2, 'entrada', 'atrasado', 200.2, '2026-06-02');
-  nova(3, 'entrada', 'pendente', 50, '2999-01-01');
-  nova(4, 'entrada', 'pago', 1000, '2026-05-01');
-  nova(5, 'saida', 'pendente', 70, '2026-06-01');
-  nova(6, 'entrada', 'cancelado', 999, '2026-06-01');
-  return env;
-}
-const usar = (env, nome, args = {}) =>
-  ALL_TOOLS.find(t => t.name === nome).handler(env, args, { subject: 'dono@exemplo.com' });
-const linhaDe = (env, n) => ({ ...env.CRM_DB.banco.prepare('SELECT * FROM transactions WHERE id = ?').get(id(n)) });
 const baixa = n => ({ id: id(n), data_pagamento: '2026-12-01', forma_pagamento: 'pix' });
 
 test('crm_listar_cobrancas soma cada situação e ignora saída', async () => {
@@ -180,7 +110,7 @@ test('a proposta recusa dado errado antes de entrar na fila', async () => {
   const env = ambiente();
   const amanha = new Date(Date.parse(manausToday()) + 86_400_000).toISOString().slice(0, 10);
   for (const [args, erro] of [
-    [{ ...baixa(1), id: '12' }, /id da cobrança/], [baixa(9), /não encontrada/], [baixa(5), /não encontrada/],
+    [{ ...baixa(1), id: '12' }, /crm_listar_cobrancas/], [baixa(9), /não encontrada/], [baixa(5), /não encontrada/],
     [baixa(4), /já está como "pago"/], [baixa(6), /já está como "cancelado"/],
     [{ ...baixa(1), data_pagamento: '2026-02-30' }, /calendário/], [{ ...baixa(1), data_pagamento: '2026-13-01' }, /calendário/],
     [{ ...baixa(1), data_pagamento: amanha }, /futuro/], [{ ...baixa(1), forma_pagamento: 'cheque' }, /forma_pagamento/],
@@ -208,7 +138,148 @@ test('cada ferramenta de dados diz de qual sistema é', async () => {
     if (/codigo|deploy|status_sistema|acao|acoes|^fetch$/.test(f.name)) continue;
     assert.ok(f.description.startsWith(f.name.startsWith('crm_') ? '[CRM]' : '[Site de links]'), f.name);
   }
-  assert.ok(ACOES.find(a => a.tool === 'crm.cobranca.baixar').rotulo.includes('CRM'));
+  assert.ok(ACOES.find(a => a.tool === 'crm.cobranca.baixar').area.includes('CRM'));
   const { result } = await handleRpc({ id: 1, method: 'initialize' }, {}, null);
   assert.match(result.instructions, /DOIS SISTEMAS/);
+});
+
+// ── aprovação dita na conversa e página do CRM ──
+
+import { decidirNoPainel, estadoDoPainel, permitirNoPainel } from '../workers/mcp/painel.js';
+
+const propor = async (env, n) => { await usar(env, 'crm_propor_baixa_cobranca', baixa(n)); return ultima(env).id; };
+
+test('aprovar_acao executa as aprovadas, guarda a fala e não toca nas outras', async () => {
+  const env = ambiente();
+  const [a, b, c] = [await propor(env, 1), await propor(env, 2), await propor(env, 3)];
+  const texto = await usar(env, 'aprovar_acao', { ids: [a, b, a], fala_do_proprietario: 'pode baixar as duas' });
+  assert.match(texto, /2 de 2 concluída/);
+  assert.deepEqual([1, 2, 3].map(n => linhaDe(env, n).status), ['pago', 'pago', 'pendente']);
+  assert.equal(env.DB.banco.prepare('SELECT status FROM mcp_actions WHERE id = ?').get(c).status, 'pending');
+  assert.match(env.DB.banco.prepare('SELECT decided_by FROM mcp_actions WHERE id = ?').get(a).decided_by, /na conversa/);
+  const fala = env.DB.banco.prepare("SELECT COUNT(*) n FROM mcp_audit WHERE kind = 'aprovada_na_conversa' AND detail LIKE '%pode baixar as duas%'").get();
+  assert.equal(fala.n, 2);
+});
+
+test('aprovar_acao mostra o que falhou sem esconder o que deu certo', async () => {
+  const env = ambiente();
+  const [a, b] = [await propor(env, 1), await propor(env, 2)];
+  env.CRM_DB.banco.prepare("UPDATE transactions SET status = 'cancelado' WHERE id = ?").run(id(1));
+  const texto = await usar(env, 'aprovar_acao', { ids: [a, b, 'nao-existe'], fala_do_proprietario: 'sim' });
+  assert.match(texto, /1 de 3 concluída/);
+  assert.equal((texto.match(/NÃO deu certo/g) || []).length, 2);
+  assert.equal(linhaDe(env, 1).status, 'cancelado');
+  assert.equal(linhaDe(env, 2).status, 'pago');
+});
+
+test('sem a fala do proprietário nada é executado', async () => {
+  const env = ambiente();
+  const a = await propor(env, 1);
+  for (const args of [{ ids: [a] }, { ids: [a], fala_do_proprietario: '  ' }, { ids: [], fala_do_proprietario: 'sim' }]) {
+    await assert.rejects(() => usar(env, 'aprovar_acao', args), /fala_do_proprietario|ids/);
+  }
+  assert.equal(linhaDe(env, 1).status, 'pendente');
+});
+
+test('código e publicação não saem pela conversa', async () => {
+  const env = ambiente();
+  await usar(env, 'propor_deploy');
+  const texto = await usar(env, 'aprovar_acao', { ids: [ultima(env).id], fala_do_proprietario: 'sim' });
+  assert.match(texto, /0 de 1/);
+  assert.match(texto, /só pode ser aprovada na tela/);
+  assert.equal(ultima(env).status, 'pending');
+});
+
+test('recusar_acao encerra a proposta sem alterar o CRM', async () => {
+  const env = ambiente();
+  const a = await propor(env, 1);
+  await usar(env, 'recusar_acao', { ids: [a], fala_do_proprietario: 'deixa pra lá' });
+  assert.equal(ultima(env).status, 'rejected');
+  assert.equal(linhaDe(env, 1).status, 'pendente');
+  assert.match(await usar(env, 'aprovar_acao', { ids: [a], fala_do_proprietario: 'sim' }), /já está como/);
+});
+
+test('aprovada na conversa e na tela ao mesmo tempo, executa uma vez só', async () => {
+  const env = ambiente();
+  const a = await propor(env, 1);
+  const respostas = await Promise.all([
+    usar(env, 'aprovar_acao', { ids: [a], fala_do_proprietario: 'sim' }),
+    decidirNoPainel(env, { id: a, decisao: 'aprovar', quem: 'dono@exemplo.com' }),
+  ]);
+  assert.equal(respostas.filter(r => (typeof r === 'string' ? /1 de 1/.test(r) : r.resultado)).length, 1);
+  assert.equal(env.CRM_DB.banco.prepare('SELECT COUNT(*) n FROM audit_logs').get().n, 1);
+});
+
+test('a página do CRM lista, decide e muda permissões', async () => {
+  const env = ambiente();
+  env.DB.banco.exec('DROP TABLE mcp_tool_policy; CREATE TABLE mcp_tool_policy (tool TEXT PRIMARY KEY, mode TEXT, updated_by TEXT, updated_at TEXT)');
+  const a = await propor(env, 1);
+  const antes = await estadoDoPainel(env);
+  assert.equal(antes.pendentes.length, 1);
+  assert.equal(antes.permissoes.length, ACOES.length);
+  assert.ok((await decidirNoPainel(env, { id: a, decisao: 'aprovar' })).erro, 'sem saber quem é, recusa');
+  assert.match((await decidirNoPainel(env, { id: a, decisao: 'aprovar', quem: 'dono@exemplo.com' })).resultado, /baixada como paga/);
+  assert.match((await decidirNoPainel(env, { id: a, decisao: 'recusar', quem: 'dono@exemplo.com' })).erro, /já está como/);
+  assert.equal((await estadoDoPainel(env)).historico.length, 1);
+  assert.equal((await permitirNoPainel(env, { tool: 'crm.cobranca.baixar', mode: 'automatico', quem: 'x' })).mode, 'automatico');
+  assert.ok((await permitirNoPainel(env, { tool: 'nao.existe', mode: 'automatico', quem: 'x' })).erro);
+});
+
+// ── conexão de aplicativo pelo login do CRM ──
+
+import { sha256Base64Url } from '../workers/mcp/_shared.js';
+import { authenticateBearer, authorizeGet, tokenEndpoint } from '../workers/mcp/oauth.js';
+import { conectarNoPainel, verConexao } from '../workers/mcp/painel.js';
+
+const VERIFICADOR = 'v'.repeat(50);
+async function pedidoDeConexao() {
+  const env = ambiente();
+  env.DB.banco.exec(`
+    CREATE TABLE rate_limits (key TEXT, bucket INTEGER, count INTEGER, PRIMARY KEY (key, bucket));
+    CREATE TABLE mcp_oauth_clients (client_id TEXT, client_secret_hash TEXT DEFAULT '', client_name TEXT, redirect_uris TEXT);
+    CREATE TABLE mcp_oauth_codes (code_hash TEXT, client_id TEXT, redirect_uri TEXT, code_challenge TEXT, scope TEXT, subject TEXT, expires_at TEXT);
+    CREATE TABLE mcp_oauth_tokens (id INTEGER PRIMARY KEY, token_hash TEXT, refresh_hash TEXT, client_id TEXT, subject TEXT, scope TEXT,
+      expires_at TEXT, refresh_expires_at TEXT, revoked_at TEXT, last_used_at TEXT);
+    INSERT INTO mcp_oauth_clients (client_id, client_name, redirect_uris) VALUES ('app', 'Claude', '["https://claude.ai/volta"]');`);
+  return { env, params: {
+    client_id: 'app', redirect_uri: 'https://claude.ai/volta', state: 'abc', response_type: 'code',
+    code_challenge: await sha256Base64Url(VERIFICADOR), code_challenge_method: 'S256',
+  } };
+}
+
+test('autorizar leva ao login do CRM com o pedido inteiro', async () => {
+  const { env, params } = await pedidoDeConexao();
+  const r = await authorizeGet(new Request(`https://mcp.exemplo/oauth/authorize?${new URLSearchParams(params)}`), env);
+  const destino = new URL(r.headers.get('Location'));
+  assert.equal(r.status, 302);
+  assert.equal(destino.origin + destino.pathname, 'https://crm.maninhocriativos.com.br/conectar');
+  for (const [chave, valor] of Object.entries(params)) assert.equal(destino.searchParams.get(chave), valor);
+});
+
+test('a autorização do CRM vira um token no nome de quem entrou, uma vez só', async () => {
+  const { env, params } = await pedidoDeConexao();
+  assert.deepEqual(await verConexao(env, params), { aplicativo: 'Claude', destino: 'claude.ai' });
+  const url = new URL((await conectarNoPainel(env, { params, quem: 'dono@exemplo.com', aceita: true })).url);
+  assert.equal(url.origin, 'https://claude.ai');
+  assert.equal(url.searchParams.get('state'), 'abc');
+  const trocar = verificador => tokenEndpoint(new Request('https://mcp.exemplo/oauth/token', {
+    method: 'POST',
+    body: new URLSearchParams({ grant_type: 'authorization_code', client_id: 'app', redirect_uri: params.redirect_uri,
+      code: url.searchParams.get('code'), code_verifier: verificador }),
+  }), env);
+  const { access_token: token } = await (await trocar(VERIFICADOR)).json();
+  const sessao = await authenticateBearer(new Request('https://x', { headers: { Authorization: `Bearer ${token}` } }), env);
+  assert.equal(sessao.subject, 'dono@exemplo.com');
+  assert.equal((await trocar(VERIFICADOR)).status, 400, 'o código não pode valer de novo');
+});
+
+test('pedido adulterado, sem pessoa ou recusado não gera código', async () => {
+  const { env, params } = await pedidoDeConexao();
+  for (const mudanca of [{ redirect_uri: 'https://golpe.exemplo/volta' }, { client_id: 'outro' }, { code_challenge_method: 'plain' }, { code_challenge: '' }]) {
+    assert.ok((await conectarNoPainel(env, { params: { ...params, ...mudanca }, quem: 'dono@exemplo.com', aceita: true })).erro);
+  }
+  assert.ok((await conectarNoPainel(env, { params, aceita: true })).erro);
+  const recusa = new URL((await conectarNoPainel(env, { params, quem: 'dono@exemplo.com', aceita: false })).url);
+  assert.equal(recusa.searchParams.get('error'), 'access_denied');
+  assert.equal(env.DB.banco.prepare('SELECT COUNT(*) n FROM mcp_oauth_codes').get().n, 0);
 });

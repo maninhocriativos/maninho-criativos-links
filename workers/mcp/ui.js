@@ -38,14 +38,3 @@ export function page(title, inner, { status = 200, csp = '' } = {}) {
     { status, headers },
   );
 }
-
-// Origem de um endereço de retorno, para liberar só ela no form-action.
-export function origemDe(uri) {
-  try { return new URL(uri).origin; } catch { return ''; }
-}
-
-export function hiddenFields(params) {
-  return Object.entries(params)
-    .map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`)
-    .join('');
-}

@@ -23,6 +23,7 @@ const SEMPRE_BLOQUEADAS = [
 // Os mesmos valores do cadastro do CRM (packages/shared/constants.ts).
 export const FORMAS_PAGAMENTO = ['pix', 'dinheiro', 'cartao', 'boleto', 'transferencia', 'infinitpay', 'outro'];
 
+const SITUACOES = ['pendentes', 'atrasadas', 'pagas', 'todas'];
 const EM_ABERTO = `status IN ('pendente', 'atrasado')`;
 // A tela marca como atrasada a pendente que já venceu, mesmo sem trocar a situação.
 const ATRASADA = `(status = 'atrasado' OR (status = 'pendente' AND due_date < ?))`;
@@ -52,9 +53,10 @@ function limite(valor, padrao = 50) {
   return Number.isInteger(numero) && numero > 0 ? Math.min(numero, 100) : padrao;
 }
 
-async function listarCobrancas(env, args) {
+async function listarLancamentos(env, args, tipo) {
+  const despesa = tipo === 'saida';
   const db = crmDb(env);
-  const situacao = oneOf(args.situacao, ['pendentes', 'atrasadas', 'pagas', 'todas'], 'situacao', 'pendentes');
+  const situacao = oneOf(args.situacao, SITUACOES, 'situacao', 'pendentes');
   const hoje = manausToday();
   const filtro = {
     pendentes: [EM_ABERTO, []],
@@ -62,7 +64,7 @@ async function listarCobrancas(env, args) {
     pagas: [`status = 'pago'`, []],
     todas: ['1 = 1', []],
   }[situacao];
-  const onde = `type = 'entrada' AND ${filtro[0]}`;
+  const onde = `type = '${tipo}' AND ${filtro[0]}`;
   const [soma, lista] = await Promise.all([
     db.prepare(`SELECT COUNT(*) quantidade, COALESCE(SUM(amount), 0) total FROM transactions WHERE ${onde}`)
       .bind(...filtro[1]).first(),
@@ -72,10 +74,10 @@ async function listarCobrancas(env, args) {
     ).bind(...filtro[1], limite(args.limite)).all(),
   ]);
   const linhas = lista.results || [];
-  const texto = `## Cobranças do CRM: ${situacao}
-_Banco do CRM (tela Cobranças). Referência: ${hoje}, horário de Manaus._
+  const texto = `## ${despesa ? 'Despesas' : 'Cobranças'} do CRM: ${situacao}
+_Banco do CRM (tela ${despesa ? 'Financeiro' : 'Cobranças'}). Referência: ${hoje}, horário de Manaus._
 
-**${soma.quantidade} cobrança(s), total de ${reais(soma.total)}**
+**${soma.quantidade} ${despesa ? 'despesa' : 'cobrança'}(s), total de ${reais(soma.total)}**
 
 ${tabela(linhas, [
     ['Cliente', l => l.client_name || '(sem cliente)'],
@@ -85,10 +87,30 @@ ${tabela(linhas, [
     ['Situação', l => (l.status === 'pendente' && l.due_date && l.due_date < hoje ? 'pendente (venceu)' : l.status)],
     ['Pago em', l => l.paid_at || ''],
     ['Forma', l => l.payment_method || ''],
+    ['Repete', l => (l.recurrence && l.recurrence !== 'none' ? l.recurrence : '')],
     ['id', l => l.id],
   ])}`;
   return linhas.length < soma.quantidade
     ? `${texto}\n\n_Mostrando ${linhas.length} de ${soma.quantidade}. O total acima conta todas._` : texto;
+}
+
+const listarCobrancas = (env, args) => listarLancamentos(env, args, 'entrada');
+const listarDespesas = (env, args) => listarLancamentos(env, args, 'saida');
+
+async function listarMensagens(env, args) {
+  const { results } = await crmDb(env).prepare(
+    `SELECT client_name, phone, message, scheduled_at, sent_at, status, error FROM whatsapp_schedule
+     ORDER BY created_at DESC LIMIT ?`
+  ).bind(limite(args.limite, 20)).all();
+  const hora = iso => (iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Manaus', dateStyle: 'short', timeStyle: 'short' }) : '');
+  return `## Mensagens de WhatsApp programadas pelo CRM (${results.length} mais recentes)\n\n${tabela(results, [
+    ['Para', l => l.client_name || l.phone],
+    ['Programada', l => hora(l.scheduled_at)],
+    ['Enviada', l => hora(l.sent_at)],
+    ['Situação', l => l.status],
+    ['Motivo', l => l.error],
+    ['Texto', l => String(l.message).slice(0, 160)],
+  ])}`;
 }
 
 async function listarClientes(env, args) {
@@ -237,13 +259,14 @@ async function consultarBanco(env, args) {
   return `**${results.length} linha(s) do banco do CRM** (valores em reais)\n\n${tabela(results, Object.keys(results[0]).map(c => [c, l => l[c]]))}`;
 }
 
-// ── baixa de cobrança ──
+// ── baixa de cobrança e de despesa ──
 
 // Confere tudo e devolve o que vai para a fila. Não grava nada.
-export async function prepararBaixa(env, args) {
+export async function prepararBaixa(env, args, tipo = 'entrada') {
+  const despesa = tipo === 'saida';
   const id = String(args.id || '').trim().toLowerCase();
   if (!/^[0-9a-f-]{36}$/.test(id)) {
-    throw new McpError('Informe o id da cobrança do CRM, como aparece em crm_listar_cobrancas', 'campo_invalido');
+    throw new McpError(`Informe o id como aparece em ${despesa ? 'crm_listar_despesas' : 'crm_listar_cobrancas'}`, 'campo_invalido');
   }
   const paidAt = requireDate(args.data_pagamento, 'data_pagamento');
   const dia = new Date(`${paidAt}T00:00:00Z`);
@@ -254,11 +277,11 @@ export async function prepararBaixa(env, args) {
   const forma = oneOf(args.forma_pagamento, FORMAS_PAGAMENTO, 'forma_pagamento');
   const linha = await crmDb(env).prepare(
     `SELECT id, description, client_name, amount, due_date, status, recurrence
-     FROM transactions WHERE id = ? AND type = 'entrada'`
-  ).bind(id).first();
-  if (!linha) throw new McpError('Cobrança não encontrada no CRM', 'nao_encontrado');
+     FROM transactions WHERE id = ? AND type = ?`
+  ).bind(id, tipo).first();
+  if (!linha) throw new McpError(`${despesa ? 'Despesa' : 'Cobrança'} não encontrada no CRM`, 'nao_encontrado');
   if (!['pendente', 'atrasado'].includes(linha.status)) {
-    throw new McpError(`Esta cobrança do CRM já está como "${linha.status}"`, 'ja_decidida');
+    throw new McpError(`Esta ${despesa ? 'despesa' : 'cobrança'} do CRM já está como "${linha.status}"`, 'ja_decidida');
   }
   return { linha, payload: { id, paid_at: paidAt, payment_method: forma, amount: linha.amount } };
 }
@@ -266,17 +289,21 @@ export async function prepararBaixa(env, args) {
 // Executor: só roda depois da aprovação (ver EXECUTORS em approvals.js).
 // Grava os mesmos campos que a tela Financeiro grava ao marcar como pago, e o
 // mesmo registro em audit_logs. Não chama WhatsApp, e-mail nem recibo.
-export async function baixarCobrancaCrm(env, p) {
+export const baixarCobrancaCrm = (env, p) => baixar(env, p, 'entrada');
+export const baixarDespesaCrm = (env, p) => baixar(env, p, 'saida');
+
+async function baixar(env, p, tipo) {
+  const nome = tipo === 'saida' ? 'despesa' : 'cobrança';
   const db = crmDb(env);
   const agora = new Date().toISOString();
   // A situação e o valor entram no WHERE: se a cobrança mudou depois da
   // proposta, a aprovação falha em vez de gravar por cima.
   const linha = await db.prepare(
     `UPDATE transactions SET status = 'pago', paid_at = ?, payment_method = ?, updated_at = ?
-     WHERE id = ? AND type = 'entrada' AND ${EM_ABERTO} AND amount = ?
+     WHERE id = ? AND type = ? AND ${EM_ABERTO} AND amount = ?
      RETURNING description, client_name, amount, recurrence`
-  ).bind(p.paid_at, p.payment_method, agora, p.id, p.amount).first();
-  if (!linha) throw new Error('A cobrança do CRM não está mais em aberto ou mudou de valor. Nada foi alterado.');
+  ).bind(p.paid_at, p.payment_method, agora, p.id, tipo, p.amount).first();
+  if (!linha) throw new Error(`A ${nome} do CRM não está mais em aberto ou mudou de valor. Nada foi alterado.`);
   try {
     await db.prepare(
       `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, metadata, ip_address, user_agent, created_at)
@@ -287,8 +314,8 @@ export async function baixarCobrancaCrm(env, p) {
     console.error(JSON.stringify({ level: 'error', scope: 'crm_audit', message: error?.message }));
   }
   const repete = linha.recurrence && linha.recurrence !== 'none'
-    ? ' Ela é recorrente: a próxima é gerada no Financeiro do CRM.' : '';
-  return `Cobrança do CRM baixada como paga em ${p.paid_at}: ${linha.description}, ${reais(linha.amount)}.${repete}`;
+    ? ' Ela é recorrente: ofereça gerar a próxima com crm_propor_proxima.' : '';
+  return `${tipo === 'saida' ? 'Despesa' : 'Cobrança'} do CRM baixada como paga em ${p.paid_at}: ${linha.description}, ${reais(linha.amount)}.${repete}`;
 }
 
 const LIMITE = { type: 'integer', description: 'Máximo de linhas (até 100)' };
@@ -300,9 +327,23 @@ export const CRM_READ_TOOLS = [
     description: '[CRM] Cobranças da tela Cobranças do CRM (crm.maninhocriativos.com.br/cobrancas), com quantidade e total. pendentes = tudo em aberto, inclusive o que já venceu (padrão); atrasadas = só o que venceu; pagas; todas. Use esta quando perguntarem de cobranças sem dizer de onde.',
     inputSchema: {
       type: 'object',
-      properties: { situacao: { type: 'string', enum: ['pendentes', 'atrasadas', 'pagas', 'todas'] }, limite: LIMITE },
+      properties: { situacao: { type: 'string', enum: SITUACOES }, limite: LIMITE },
     },
     handler: listarCobrancas,
+  },
+  {
+    name: 'crm_listar_despesas',
+    title: 'CRM: despesas',
+    description: '[CRM] Despesas e contas a pagar do Financeiro do CRM, com quantidade e total. pendentes = tudo em aberto, inclusive o que já venceu (padrão); atrasadas; pagas; todas.',
+    inputSchema: { type: 'object', properties: { situacao: { type: 'string', enum: SITUACOES }, limite: LIMITE } },
+    handler: listarDespesas,
+  },
+  {
+    name: 'crm_listar_mensagens',
+    title: 'CRM: mensagens programadas',
+    description: '[CRM] Últimas mensagens de WhatsApp que o CRM programou ou enviou, com a situação e o motivo quando não saiu. Use para confirmar se uma cobrança chegou a sair.',
+    inputSchema: { type: 'object', properties: { limite: LIMITE } },
+    handler: listarMensagens,
   },
   {
     name: 'crm_listar_clientes',

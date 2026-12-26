@@ -1,19 +1,29 @@
 // Fila de aprovacao. A IA nunca escreve no sistema: ela registra uma proposta
 // aqui, o dono abre a tela, confere e aprova. So a aprovacao executa.
 
-import { audit, centsToBRL, McpError } from './_shared.js';
-import { baixarCobrancaCrm } from './crm.js';
+import { audit, centsToBRL, McpError, TELA_APROVACOES } from './_shared.js';
+import { baixarCobrancaCrm, baixarDespesaCrm } from './crm.js';
+import {
+  alterarLancamentoCrm, atualizarOrcamento, criarLancamentoCrm, enviarMensagemCrm, salvarClienteCrm,
+} from './crm-escrita.js';
 
 const ACTION_TTL_HOURS = 72;
 
 // Ações do assistente, com o rótulo que o dono vê na tela de permissões.
+const DO_CRM = 'CRM (crm.maninhocriativos.com.br)';
 export const ACOES = [
+  { tool: 'crm.lancamento.criar', rotulo: 'Criar despesa ou cobrança', area: DO_CRM },
+  { tool: 'crm.lancamento.alterar', rotulo: 'Alterar ou cancelar despesa ou cobrança', area: DO_CRM },
+  { tool: 'crm.cobranca.baixar', rotulo: 'Dar baixa em cobrança', area: DO_CRM },
+  { tool: 'crm.despesa.baixar', rotulo: 'Dar baixa em despesa', area: DO_CRM },
+  { tool: 'crm.mensagem.enviar', rotulo: 'Enviar cobrança ao cliente pelo WhatsApp', area: DO_CRM },
+  { tool: 'crm.cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: DO_CRM },
+  { tool: 'crm.orcamento.atualizar', rotulo: 'Atualizar pedido de orçamento', area: DO_CRM },
   { tool: 'cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: 'Clientes e projetos do site' },
   { tool: 'projeto.salvar', rotulo: 'Criar ou atualizar projeto', area: 'Clientes e projetos do site' },
   { tool: 'cobranca.criar', rotulo: 'Criar cobrança', area: 'Financeiro do site' },
   { tool: 'cobranca.baixar', rotulo: 'Dar baixa em cobrança', area: 'Financeiro do site' },
   { tool: 'despesa.criar', rotulo: 'Lançar despesa', area: 'Financeiro do site' },
-  { tool: 'crm.cobranca.baixar', rotulo: 'Dar baixa em cobrança do CRM', area: 'CRM Gestor (crm.maninhocriativos.com.br)' },
   { tool: 'papelaria.salvar', rotulo: 'Cadastrar ou alterar produto de papelaria', area: 'Papelaria' },
   { tool: 'codigo.commit', rotulo: 'Publicar alteração de código', area: 'Sistema', sensivel: true },
   { tool: 'deploy.publicar', rotulo: 'Disparar publicação do site', area: 'Sistema', sensivel: true },
@@ -83,9 +93,11 @@ export async function reject(env, id, subject) {
   const action = await getAction(env, id);
   if (!action) throw new McpError('Ação não encontrada', 'nao_encontrada');
   if (action.status !== 'pending') throw new McpError(`Esta ação já está como "${action.status}"`, 'ja_decidida');
-  await env.DB.prepare(
-    `UPDATE mcp_actions SET status = 'rejected', decided_at = datetime('now'), decided_by = ?, result = 'Recusada pelo proprietário' WHERE id = ?`
-  ).bind(subject, id).run();
+  const recusada = await env.DB.prepare(
+    `UPDATE mcp_actions SET status = 'rejected', decided_at = datetime('now'), decided_by = ?, result = 'Recusada pelo proprietário'
+     WHERE id = ? AND status = 'pending' AND decided_at IS NULL RETURNING id`
+  ).bind(subject, id).first();
+  if (!recusada) throw new McpError('Esta ação acabou de ser decidida em outro lugar', 'ja_decidida');
   await audit(env, 'acao_recusada', { tool: action.tool, detail: action.title, subject });
   return { status: 'rejected' };
 }
@@ -100,6 +112,14 @@ export async function approveAndRun(env, id, subject, { previamenteAutorizada = 
   }
   const executor = EXECUTORS[action.tool];
   if (!executor) throw new McpError(`Sem executor para "${action.tool}"`, 'sem_executor');
+
+  // Reserva antes de executar: a mesma proposta pode ser aprovada na conversa e
+  // na tela ao mesmo tempo, e só uma das duas pode passar daqui.
+  const reservada = await env.DB.prepare(
+    `UPDATE mcp_actions SET decided_at = datetime('now'), decided_by = ?
+     WHERE id = ? AND status = 'pending' AND decided_at IS NULL RETURNING id`
+  ).bind(subject, id).first();
+  if (!reservada) throw new McpError('Esta ação já está sendo executada', 'ja_decidida');
 
   let payload = {};
   try { payload = JSON.parse(action.payload); } catch { payload = {}; }
@@ -122,6 +142,18 @@ export async function approveAndRun(env, id, subject, { previamenteAutorizada = 
     await audit(env, 'acao_falhou', { tool: action.tool, detail: message, subject });
     throw new McpError(`A ação foi aprovada mas falhou: ${message}`, 'falha_execucao');
   }
+}
+
+// Aprovação dita na conversa. As ações sensíveis (código e publicação) só saem
+// pela tela, a não ser que o dono as tenha liberado antes nas permissões.
+export async function aprovarNaConversa(env, id, subject, fala) {
+  const action = await getAction(env, id);
+  if (!action) throw new McpError('Ação não encontrada', 'nao_encontrada');
+  if (ACOES.find(a => a.tool === action.tool)?.sensivel) {
+    throw new McpError(`Esta ação mexe no site no ar e só pode ser aprovada na tela: ${TELA_APROVACOES}`, 'so_na_tela');
+  }
+  await audit(env, 'aprovada_na_conversa', { tool: action.tool, detail: `${id}: "${fala}"`, subject });
+  return { action, ...await approveAndRun(env, id, `${subject} (na conversa)`) };
 }
 
 // ───────────────────────── executores ─────────────────────────
@@ -312,7 +344,13 @@ export const EXECUTORS = {
   'cliente.salvar': salvarCliente,
   'cobranca.criar': criarCobranca,
   'cobranca.baixar': baixarCobranca,
+  'crm.lancamento.criar': criarLancamentoCrm,
+  'crm.lancamento.alterar': alterarLancamentoCrm,
   'crm.cobranca.baixar': baixarCobrancaCrm,
+  'crm.despesa.baixar': baixarDespesaCrm,
+  'crm.mensagem.enviar': enviarMensagemCrm,
+  'crm.cliente.salvar': salvarClienteCrm,
+  'crm.orcamento.atualizar': atualizarOrcamento,
   'despesa.criar': criarDespesa,
   'projeto.salvar': salvarProjeto,
   'papelaria.salvar': salvarPapelaria,

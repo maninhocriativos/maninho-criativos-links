@@ -1,15 +1,15 @@
 // OAuth 2.1 para o servidor MCP: descoberta, registro dinamico do cliente
-// (o ChatGPT se registra sozinho), PKCE S256 obrigatorio e login do dono
-// e login so com e-mail e senha, igual ao painel.
+// (o Claude e o ChatGPT se registram sozinhos) e PKCE S256 obrigatorio.
+//
+// O login NAO acontece aqui. /oauth/authorize confere o pedido e manda a pessoa
+// para o CRM, que faz o login dele, mostra quem quer se conectar e chama
+// autorizarPedido pela ligacao interna (classe Painel, em index.js).
 
 import {
-  audit, escapeHtml, json, noStore, randomToken, rateLimit,
-  sameSecret, sha256Base64Url, sha256Hex,
+  audit, escapeHtml, json, McpError, noStore, randomToken, rateLimit,
+  sha256Base64Url, sha256Hex, TELA_CONEXAO,
 } from './_shared.js';
-// Mesma verificacao de senha do painel: uma fonte so para PBKDF2.
-import { verifyPassword } from '../../functions/api/admin/_auth.js';
-import { senhaDoPainel } from '../../functions/api/admin/_senha-painel.js';
-import { hiddenFields, origemDe, page } from './ui.js';
+import { page } from './ui.js';
 
 const ACCESS_TTL_SECONDS = 8 * 60 * 60;
 const REFRESH_TTL_DAYS = 30;
@@ -102,33 +102,6 @@ async function loadClient(env, clientId) {
   return { ...row, redirect_uris: uris };
 }
 
-function cspDaTela(redirectUri) {
-  const destino = origemDe(redirectUri);
-  return "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; "
-    + `form-action 'self'${destino ? ` ${destino}` : ''}`;
-}
-
-function loginPage(params, clientName, error = '') {
-  return page('Autorizar acesso', `
-    <h1>Autorizar acesso</h1>
-    <p class="sub">Entre com a conta de administrador da Maninho Criativos para liberar este aplicativo.</p>
-    <div class="app">Aplicativo: <b>${escapeHtml(clientName)}</b></div>
-    ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
-    <form method="post" action="/oauth/authorize">
-      ${hiddenFields(params)}
-      <label for="email">E-mail</label>
-      <input id="email" name="email" type="email" autocomplete="username" required>
-      <label for="password">Senha</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required>
-      <button type="submit">Continuar</button>
-    </form>
-    <p class="foot">O aplicativo recebe permissão de leitura e de propor ações.<br>
-    Nenhuma alteração é feita sem a sua aprovação.<br><br>
-    Esta é a senha do assistente, definida em
-    <a href="https://links.maninhocriativos.com.br/mcp.html">Assistente (MCP)</a>, dentro do painel.</p>`,
-    { csp: cspDaTela(params.redirect_uri) });
-}
-
 function parseParams(source) {
   return {
     client_id: String(source.get('client_id') || ''),
@@ -162,69 +135,50 @@ export async function authorizeGet(request, env) {
     if (check.redirectable) return redirectError(params, 'invalid_request', check.error);
     return page('Não foi possível autorizar', `<h1>Não foi possível autorizar</h1><p class="sub">${escapeHtml(check.error)}</p>`);
   }
-  return loginPage(params, check.client.client_name);
+  const destino = new URL(TELA_CONEXAO);
+  for (const [chave, valor] of Object.entries(params)) if (valor) destino.searchParams.set(chave, valor);
+  return new Response(null, { status: 302, headers: { Location: destino.toString(), 'Cache-Control': 'no-store' } });
+}
+
+function retorno(params, dados) {
+  const target = new URL(params.redirect_uri);
+  for (const [chave, valor] of Object.entries(dados)) target.searchParams.set(chave, valor);
+  if (params.state) target.searchParams.set('state', params.state);
+  return target.toString();
 }
 
 function redirectError(params, code, description) {
-  const target = new URL(params.redirect_uri);
-  target.searchParams.set('error', code);
-  target.searchParams.set('error_description', description);
-  if (params.state) target.searchParams.set('state', params.state);
-  return Response.redirect(target.toString(), 302);
+  return Response.redirect(retorno(params, { error: code, error_description: description }), 302);
 }
 
-async function findAccount(env, email, password) {
-  const normalized = email.trim().toLowerCase();
-  const ownerEmail = (env.ADMIN_EMAIL || '').trim().toLowerCase();
-  if (env.ADMIN_PASSWORD && ownerEmail
-      && await sameSecret(normalized, ownerEmail)
-      && await sameSecret(password, env.ADMIN_PASSWORD)) {
-    return { email: ownerEmail, verifier: env.ADMIN_PASSWORD, owner: true };
-  }
-  const user = await env.DB.prepare(
-    `SELECT email, password_hash FROM admin_users
-     WHERE lower(email) = ? AND status = 'active' AND role = 'admin' AND email_verified_at IS NOT NULL`
-  ).bind(normalized).first();
-  if (!user) return null;
-  if (!await verifyPassword(password, user.password_hash)
-      && !await senhaDoPainel(env, normalized, password)) return null;
-  return { email: user.email, verifier: user.password_hash, owner: false };
-}
-
-export async function authorizePost(request, env) {
-  const form = await request.formData();
-  const params = parseParams(form);
+// O pedido passou pelo navegador, entao tudo e conferido de novo aqui.
+async function conferirPedido(env, bruto) {
+  const params = parseParams(new Map(Object.entries(bruto || {})));
   const check = await validateAuthorizeParams(env, params);
-  if (check.error) {
-    return page('Não foi possível autorizar', `<h1>Não foi possível autorizar</h1><p class="sub">${escapeHtml(check.error)}</p>`);
-  }
-  if (!await rateLimit(env, request, 'authorize', 10, 15 * 60)) {
-    return loginPage(params, check.client.client_name, 'Muitas tentativas. Aguarde alguns minutos.');
-  }
-  const account = await findAccount(env, String(form.get('email') || ''), String(form.get('password') || ''));
-  if (!account) {
-    await audit(env, 'oauth_login_falhou', { detail: String(form.get('email') || '').slice(0, 120) });
-    return loginPage(params, check.client.client_name, 'E-mail ou senha incorretos.');
-  }
+  if (check.error) throw new McpError(check.error, 'pedido_invalido');
+  return { params, client: check.client };
+}
 
-  // Senha conferida: autoriza na hora. O codigo por e-mail saiu a pedido do dono,
-  // que trocou dois fatores por um login simples. A recuperacao e a troca de senha
-  // passam pelo e-mail, no painel.
+// Para a tela do CRM mostrar quem esta pedindo e para onde a pessoa volta.
+export async function lerPedido(env, bruto) {
+  const { params, client } = await conferirPedido(env, bruto);
+  return { aplicativo: client.client_name, destino: new URL(params.redirect_uri).host };
+}
+
+export async function autorizarPedido(env, bruto, quem, aceita) {
+  const { params, client } = await conferirPedido(env, bruto);
+  if (!aceita) return { url: retorno(params, { error: 'access_denied', error_description: 'Conexão recusada' }) };
   const authCode = randomToken(32);
   await env.DB.prepare(
     `INSERT INTO mcp_oauth_codes (code_hash, client_id, redirect_uri, code_challenge, scope, subject, expires_at)
      VALUES (?, ?, ?, ?, ?, ?, datetime('now', '+5 minutes'))`
   ).bind(
     await sha256Hex(authCode), params.client_id, params.redirect_uri,
-    params.code_challenge, params.scope, account.email,
+    params.code_challenge, params.scope, quem,
   ).run();
   await env.DB.prepare(`DELETE FROM mcp_oauth_codes WHERE expires_at <= datetime('now')`).run();
-  await audit(env, 'oauth_autorizado', { subject: account.email, detail: check.client.client_name });
-
-  const target = new URL(params.redirect_uri);
-  target.searchParams.set('code', authCode);
-  if (params.state) target.searchParams.set('state', params.state);
-  return Response.redirect(target.toString(), 302);
+  await audit(env, 'oauth_autorizado', { subject: quem, detail: `${client.client_name} (login do CRM)` });
+  return { url: retorno(params, { code: authCode }) };
 }
 
 function tokenError(code, description, status = 400) {

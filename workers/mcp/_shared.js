@@ -36,17 +36,6 @@ export function escapeHtml(value) {
   ));
 }
 
-// Comparacao de tempo constante sobre os hashes, para nao vazar o segredo.
-export async function sameSecret(a, b) {
-  if (!a || !b) return false;
-  const [left, right] = await Promise.all([sha256Hex(a), sha256Hex(b)]);
-  let difference = left.length ^ right.length;
-  for (let index = 0; index < left.length && index < right.length; index++) {
-    difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
-  }
-  return difference === 0;
-}
-
 export function centsToBRL(cents) {
   const value = Number(cents || 0) / 100;
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -98,6 +87,11 @@ export function validarSelect(valor) {
   if (SQL_PROIBIDO.test(sql)) throw new McpError('Esta consulta tem comandos de escrita. Aqui só faço leitura.', 'sql_bloqueado');
   return sql;
 }
+
+// Onde o dono aprova, recusa e muda as permissões: a página Claude do CRM.
+export const TELA_APROVACOES = 'https://crm.maninhocriativos.com.br/claude';
+// Onde a pessoa entra e autoriza a conexão de um aplicativo.
+export const TELA_CONEXAO = 'https://crm.maninhocriativos.com.br/conectar';
 
 export class McpError extends Error {
   constructor(message, code = 'erro') { super(message); this.code = code; }

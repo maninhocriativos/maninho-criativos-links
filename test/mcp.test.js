@@ -6,7 +6,7 @@ import {
 } from '../workers/mcp/_shared.js';
 import { ALL_TOOLS, handleRpc } from '../workers/mcp/mcp.js';
 import { READ_TOOLS } from '../workers/mcp/tools-read.js';
-import { WRITE_TOOLS } from '../workers/mcp/tools-write.js';
+import { DECISION_TOOLS, WRITE_TOOLS } from '../workers/mcp/tools-write.js';
 import { EXECUTORS } from '../workers/mcp/approvals.js';
 
 // ── banco falso: guarda o SQL que rodou, para provarmos o que foi tocado ──
@@ -124,7 +124,8 @@ test('propor_cobranca registra a proposta e nao toca no caixa', async () => {
   assert.match(texto, /aguardando sua aprovação/i);
   assert.match(texto, /Nada foi alterado no sistema ainda/);
   assert.match(texto, /R\$\s?1\.500,00/);
-  assert.match(texto, /https:\/\/mcp\.exemplo\.com\.br\/aprovacoes/);
+  assert.match(texto, /https:\/\/crm\.maninhocriativos\.com\.br\/claude/, 'a aprovação fica no CRM');
+  assert.match(texto, /aprovar_acao/);
 });
 
 test('propor_despesa exige fornecedor e separa a despesa pessoal', async () => {
@@ -217,7 +218,7 @@ test('initialize devolve a versao do protocolo e as regras da casa', async () =>
   const resposta = await handleRpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, env, null);
   assert.equal(resposta.result.protocolVersion, '2025-06-18');
   assert.equal(resposta.result.serverInfo.name, 'maninho-criativos');
-  assert.match(resposta.result.instructions, /não altera nada sozinho/);
+  assert.match(resposta.result.instructions, /sempre pergunta antes/);
   assert.match(resposta.result.instructions, /centavos/);
 });
 
@@ -269,12 +270,20 @@ test('cada ferramenta de escrita tem um executor correspondente', () => {
     propor_alteracao_codigo: 'codigo.commit',
     propor_deploy: 'deploy.publicar',
     crm_propor_baixa_cobranca: 'crm.cobranca.baixar',
+    crm_propor_baixa_despesa: 'crm.despesa.baixar',
+    crm_propor_lancamento: 'crm.lancamento.criar',
+    crm_propor_proxima: 'crm.lancamento.criar',
+    crm_propor_alteracao: 'crm.lancamento.alterar',
+    crm_propor_mensagem_cobranca: 'crm.mensagem.enviar',
+    crm_propor_cliente: 'crm.cliente.salvar',
+    crm_propor_orcamento: 'crm.orcamento.atualizar',
   };
+  assert.deepEqual(DECISION_TOOLS.map(t => t.name), ['aprovar_acao', 'recusar_acao']);
   assert.deepEqual(WRITE_TOOLS.map(t => t.name).sort(), Object.keys(ferramentasDeEscrita).sort());
   for (const executor of Object.values(ferramentasDeEscrita)) {
     assert.equal(typeof EXECUTORS[executor], 'function', `sem executor para ${executor}`);
   }
-  assert.deepEqual(Object.keys(EXECUTORS).sort(), Object.values(ferramentasDeEscrita).sort());
+  assert.deepEqual(Object.keys(EXECUTORS).sort(), [...new Set(Object.values(ferramentasDeEscrita))].sort());
 });
 
 test('metodo desconhecido vira erro JSON-RPC', async () => {
@@ -335,6 +344,7 @@ test('com autorizacao previa, a acao sai na hora e fica marcada', async () => {
     PUBLIC_MCP_URL: 'https://mcp.exemplo.com.br',
     DB: fakeDb({
       'FROM mcp_tool_policy': { mode: 'automatico' },
+      'SET decided_at': { id: 'acao-1' },
       'FROM mcp_actions WHERE id': {
         id: 'acao-1', tool: 'cobranca.criar', title: 'Criar cobrança', summary: '',
         payload: JSON.stringify({ category: 'Design', description: 'Identidade visual',
