@@ -11,28 +11,28 @@
   --f:.1rem;--fundo:#061634;--claro:#f4f8ff;--ciano:#59dcff;--suave:#b3c7e1;--borda:#295180a6;--cartao:#091f42;
   --botao:linear-gradient(150deg,#66e6ff 8%,#2aabff 90%);
   --m:2rem;--py:4rem;
-  --menu:6.4rem;--capa:65.6rem;--foto-x:2.4rem;--foto-w:34.2rem;--foto-h:36.7rem;--img-w:39.474rem;--img-x:-2.6rem;--img-y:-5rem;
-  --ponte-x:0;--ponte-w:208.33%;--marca:2rem;
+  --menu:6.4rem;--capa:65.6rem;--foto-x:calc(50% - 19.5rem);--foto-y:4.6rem;--foto-w:39rem;
+  --marca:2rem;
   --h2:700 2.9rem/3.3rem Montserrat;--guia-h:4.2rem;--guia-f:1.3rem;--vao:2rem;
 }
 @media (min-width:744px){:root{
   font-size:calc(100vw / 76.8);
   --m:3.8rem;--py:6.8rem;
-  --menu:6.9rem;--capa:50.6rem;--foto-x:37.6rem;--foto-w:38.4rem;--foto-h:43.7rem;--img-w:45.9rem;--img-x:-3.7rem;--img-y:-5.9rem;
-  --ponte-x:44.17%;--ponte-w:122.7%;--marca:2.1rem;
+  --menu:6.9rem;--capa:50.6rem;--foto-x:35.6rem;--foto-y:5.6rem;--foto-w:41.2rem;
+  --marca:2.1rem;
   --h2:700 3.6rem/4.1rem Montserrat;--guia-h:4.6rem;--guia-f:1.5rem;--vao:2.6rem;
 }}
 @media (min-width:1100px){:root{
   font-size:calc(100vw / 128);
   --m:11.2rem;
-  --menu:7.8rem;--capa:62.4rem;--foto-x:66.4rem;--foto-w:56rem;--foto-h:54.6rem;--img-w:61.02rem;--img-x:-2.5rem;--img-y:-7.8rem;
-  --ponte-x:51.34%;--ponte-w:106.95%;--marca:2.7rem;
+  --menu:7.8rem;--capa:62.4rem;--foto-x:66.4rem;--foto-y:5.8rem;--foto-w:56.6rem;
+  --marca:2.7rem;
   --h2:700 4.4rem/5rem Montserrat;
 }}
 @media (min-width:1420px){:root{
   font-size:min(calc(100vw / 144),12.5px);
   --m:max(14.4rem,calc((100vw - 115.2rem) / 2));
-  --menu:8.3rem;--capa:68.4rem;--foto-x:calc(50% + 1.8rem);--foto-w:62rem;--foto-h:60.1rem;--img-w:67.5rem;--img-x:-2.7rem;--img-y:-8.6rem;
+  --menu:8.3rem;--capa:68.4rem;--foto-x:calc(50% + 2.4rem);--foto-y:6.2rem;--foto-w:62rem;
 }}
 
 /* ---------- Base ---------- */
@@ -63,13 +63,9 @@ h3,h4{letter-spacing:-.02em}
 
 /* ---------- Capa ---------- */
 .capa{position:relative;height:var(--capa);overflow:hidden}
-.ponte{position:absolute;inset:var(--menu) 0 0;height:var(--foto-h);overflow:hidden}
-.ponte img{position:absolute;top:0;left:var(--ponte-x);width:var(--ponte-w);height:auto}
-.ponte::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(6,22,52,.82),rgba(6,22,52,.16) 20%,rgba(6,22,52,.06) 75%,#061634),linear-gradient(90deg,rgba(6,22,52,.22),rgba(6,22,52,.08))}
-.casal{position:absolute;top:var(--menu);left:var(--foto-x);width:var(--foto-w);height:var(--foto-h);overflow:hidden}
-.casal img{position:absolute;left:var(--img-x);top:var(--img-y);width:var(--img-w);height:auto}
-/* A transição para o fundo usa o contorno da própria foto, como no design. */
-.casal::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(6,22,52,0) 69%,#061634 94%);-webkit-mask:url(/assets/portfolio/casal.webp) var(--img-x) var(--img-y)/var(--img-w) auto no-repeat;mask:url(/assets/portfolio/casal.webp) var(--img-x) var(--img-y)/var(--img-w) auto no-repeat}
+/* A foto dissolve no fundo pelas bordas; os rostos ficam fora das faixas de transição. */
+.casal{position:absolute;top:var(--foto-y);left:var(--foto-x);width:var(--foto-w);--some:linear-gradient(180deg,transparent,#000 9%,#000 58%,transparent 92%),linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent);-webkit-mask:var(--some);-webkit-mask-composite:source-in;mask:var(--some);mask-composite:intersect}
+.casal img{width:100%;height:auto}
 .menu{position:relative;z-index:1;display:flex;align-items:center;height:var(--menu);padding:0 var(--m)}
 .menu .marca{margin-right:auto}
 .menu .ir{display:none}
@@ -87,8 +83,7 @@ h1 span{display:block;width:fit-content;margin:.5rem auto 0;font:700 2rem/2.8rem
 .acoes .cheio{background:linear-gradient(90deg,#63e0ff,#2ea9ff);color:#051633}
 .acoes .vazado{width:15.4rem}
 @media (min-width:744px){
-  .ponte::after{background:linear-gradient(180deg,rgba(6,22,52,.82),rgba(6,22,52,.16) 20%,rgba(6,22,52,.06) 75%,#061634),linear-gradient(90deg,#061634 var(--ponte-x),rgba(6,22,52,.28) 70%,rgba(6,22,52,.04))}
-  .casal::after{background:linear-gradient(180deg,rgba(6,22,52,0) 71%,#061634)}
+  .casal{--some:linear-gradient(180deg,transparent,#000 9%,#000 70%,transparent),linear-gradient(90deg,transparent,#000 18%,#000 86%,transparent)}
   .menu .ir{display:block;margin-right:2.1rem;font:600 1.3rem/2.3rem Montserrat;letter-spacing:-.01em;transition:color .18s}
   .menu .ir:hover{color:#65ddff}
   .menu .bt{width:11.6rem;height:3.9rem;font-size:1.3rem}

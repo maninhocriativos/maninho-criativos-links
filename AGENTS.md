@@ -242,8 +242,7 @@ Refeito em 2026-12-26 a partir da página "Portfólio" do mesmo Figma. Arquivos:
 - **O conteúdo é fixo no HTML.** A aba de portfólio do painel (D1 e R2) não altera mais esta página.
 - Cinco guias (sites, mascotes, ensaios, criativos e CRM), que abrem também pelo endereço, como `/portfolio#crm`. As galerias usam um só `<dialog>`.
 - As fotos de ensaio são as mesmas de `/ensaio/foto-N.webp`. Em Criativos, `arte-N-g.webp` é a versão grande de `arte-N.webp`.
-- **`ponte.webp` tem uma pessoa à direita**, que fica fora do recorte. Mudou `--ponte-x` ou `--ponte-w`? Confira que ela não aparece.
-- `casal.webp` precisa de transparência: a mesma imagem é a máscara do escurecimento.
+- **Foto da capa:** `thiago-e-ane.webp`, enviada pelo dono em 2026-12-26; ele recusou a do Figma porque deformava os rostos. Não recorte nem retoque: as bordas só dissolvem no fundo por máscara no CSS (`.casal`).
 - O orçamento usa o formulário comum da seção 7.9.
 
 ## 8. Pendências / dívidas conhecidas
