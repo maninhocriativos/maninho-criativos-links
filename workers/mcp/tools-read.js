@@ -1,6 +1,7 @@
 // Ferramentas de leitura: executam na hora, nunca alteram nada.
 
 import { centsToBRL, manausToday, McpError, permissoesDesligadas, validarSelect } from './_shared.js';
+import { COBRANCA_READ_TOOLS } from './crm-cobranca.js';
 import { CRM_READ_TOOLS } from './crm.js';
 import { listActions, getAction } from './approvals.js';
 
@@ -659,4 +660,5 @@ export const READ_TOOLS = [
     handler: fetchItem,
   },
   ...CRM_READ_TOOLS,
+  ...COBRANCA_READ_TOOLS,
 ];

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { documentoValido, proximaData } from '../workers/mcp/crm-escrita.js';
+import { documentoValido } from '../workers/mcp/crm-escrita.js';
+import { proximaData } from '../workers/mcp/financas.js';
 import { ambiente, id, linhaDe, ultima, usar } from './helpers-mcp-crm.js';
 
 const C1 = '00000000-0000-4000-8000-0000000000c1';
@@ -82,7 +83,7 @@ test('horário marcado é o de Manaus e o texto do cliente não injeta nada', as
   await sim(env);
   const [m] = todas(env, 'whatsapp_schedule');
   assert.equal(m.scheduled_at, `${daqui}T13:00:00.000Z`);
-  assert.match(m.message, /^Oi Cliente \| Um, \$& R\$/);
+  assert.equal(m.message, 'Oi Cliente | Um, $& {valor}', 'o CRM põe o valor do dia no envio');
   assert.match(await usar(env, 'crm_propor_mensagem_cobranca', { id: id(3), enviar_em: 'agora' }), /já existe uma mensagem/);
 });
 

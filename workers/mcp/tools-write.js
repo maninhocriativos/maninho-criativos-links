@@ -9,6 +9,7 @@ import {
   centsToBRL, McpError, oneOf, permissoesDesligadas, requireCents, requireDate, requireText, TELA_APROVACOES,
 } from './_shared.js';
 import { ACOES, approveAndRun, aprovarNaConversa, politicaDaAcao, propose, reject } from './approvals.js';
+import { prepararAutomatica } from './crm-cobranca.js';
 import { FORMAS_PAGAMENTO, prepararBaixa, reais } from './crm.js';
 import {
   prepararAlteracao, prepararCancelamento, prepararCategoria, prepararCliente, prepararEnvioRecibo, prepararLancamento, prepararLembretes,
@@ -781,15 +782,30 @@ export const WRITE_TOOLS = [
     handler: proporCrm('crm.recibo.enviar', prepararEnvioRecibo),
   },
   {
-    name: 'crm_propor_lembretes',
-    acao: 'crm.lembretes',
-    title: 'CRM: propor ajuste dos lembretes',
-    description: '[CRM] Monta a proposta de ligar, desligar ou ajustar os lembretes automáticos: o que vai ao cliente antes do vencimento e o aviso de contas a pagar para o proprietário. Mande só o que muda. NÃO grava nada até o dono aprovar.',
+    name: 'crm_propor_cobranca_automatica',
+    acao: 'crm.cobranca.automatica',
+    title: 'CRM: propor cobrança automática de um cliente',
+    description: '[CRM] Monta a proposta de ligar ou desligar a cobrança automática de um cliente, ou mudar a multa e os juros dele. Ligada, o CRM cria a próxima mensalidade e manda três lembretes reais no dia do vencimento. A chave geral, o modo de teste, os horários e os textos só mudam na tela do CRM, em Configurações → Mensagens. NÃO grava nada até o dono aprovar.',
     inputSchema: {
       type: 'object',
       properties: {
-        cobrar_clientes: { type: 'boolean' },
-        dias_antes_cliente: { type: 'integer', description: '0 a 15' },
+        cliente_id: { type: 'string', description: 'Id do cliente em crm_listar_clientes' },
+        ligar: { type: 'boolean' },
+        multa: { type: 'number', description: 'Percentual cobrado uma vez no atraso, de 0 a 20. Para pessoa física, costuma ser limitada a 2' },
+        juros: { type: 'number', description: 'Percentual ao mês, de 0 a 10' },
+      },
+      required: ['cliente_id'],
+    },
+    handler: proporCrm('crm.cobranca.automatica', prepararAutomatica),
+  },
+  {
+    name: 'crm_propor_lembretes',
+    acao: 'crm.lembretes',
+    title: 'CRM: propor ajuste dos avisos ao proprietário',
+    description: '[CRM] Monta a proposta de ligar, desligar ou ajustar os avisos que vão para o proprietário: contas a pagar e mês apertado. Para os lembretes do cliente, use crm_propor_cobranca_automatica. Mande só o que muda. NÃO grava nada até o dono aprovar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
         avisar_contas: { type: 'boolean' },
         dias_antes_contas: { type: 'integer', description: '0 a 15' },
         avisar_mes_apertado: { type: 'boolean', description: 'Avisar uma vez por mês quando a previsão ficar abaixo do mínimo' },

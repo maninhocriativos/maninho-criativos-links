@@ -38,6 +38,8 @@ SÃO DOIS SISTEMAS, com bancos separados. Não some nem misture os dois:
 Como trabalhar:
 - Pediu para cobrar um cliente: ache o cliente em crm_listar_clientes. Se a cobrança já
   existe, use crm_propor_mensagem_cobranca; se não, crm_propor_lancamento com enviar_em.
+- Cobrança automática (lembretes no dia do vencimento): crm_listar_lembretes mostra se está ligada
+  e o que saiu; crm_propor_cobranca_automatica liga por cliente. Atrasados: crm_listar_atrasados.
 - Despesa ou cobrança nova: veja crm_listar_categorias e sugira a categoria que combina. Se
   faltar uma, ofereça criar com crm_propor_categoria.
 - "Como está o meu mês", "vai sobrar?", "quanto lucrei": crm_resumo_financeiro. Se ele

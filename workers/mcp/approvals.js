@@ -2,6 +2,7 @@
 // aqui, o dono abre a tela, confere e aprova. So a aprovacao executa.
 
 import { audit, centsToBRL, McpError, permissoesDesligadas, TELA_APROVACOES } from './_shared.js';
+import { mudarAutomaticaCrm } from './crm-cobranca.js';
 import { baixarCobrancaCrm, baixarDespesaCrm } from './crm.js';
 import {
   alterarLancamentoCrm, atualizarOrcamento, cancelarMensagemCrm, configurarLembretes, criarLancamentoCrm, salvarCategoriaCrm,
@@ -24,7 +25,8 @@ export const ACOES = [
   { tool: 'crm.mensagem.livre', rotulo: 'Enviar outra mensagem ao cliente', area: WHATSAPP },
   { tool: 'crm.recibo.enviar', rotulo: 'Enviar recibo ao cliente', area: WHATSAPP },
   { tool: 'crm.mensagem.cancelar', rotulo: 'Cancelar mensagem programada', area: WHATSAPP },
-  { tool: 'crm.lembretes', rotulo: 'Ligar e ajustar os lembretes de vencimento', area: WHATSAPP },
+  { tool: 'crm.cobranca.automatica', rotulo: 'Ligar ou desligar a cobrança automática de um cliente', area: WHATSAPP },
+  { tool: 'crm.lembretes', rotulo: 'Ajustar os avisos de vencimento para você', area: WHATSAPP },
   { tool: 'crm.cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: CADASTROS },
   { tool: 'crm.orcamento.atualizar', rotulo: 'Atualizar pedido de orçamento', area: CADASTROS },
   { tool: 'cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: 'Clientes e projetos do site' },
@@ -364,6 +366,7 @@ export const EXECUTORS = {
   'crm.mensagem.cancelar': cancelarMensagemCrm,
   'crm.recibo.enviar': enviarReciboCrm,
   'crm.categoria.salvar': salvarCategoriaCrm,
+  'crm.cobranca.automatica': mudarAutomaticaCrm,
   'crm.lembretes': configurarLembretes,
   'crm.cliente.salvar': salvarClienteCrm,
   'crm.orcamento.atualizar': atualizarOrcamento,

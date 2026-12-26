@@ -281,6 +281,7 @@ test('cada ferramenta de escrita tem um executor correspondente', () => {
     crm_propor_cancelar_mensagem: 'crm.mensagem.cancelar',
     crm_propor_envio_recibo: 'crm.recibo.enviar',
     crm_propor_lembretes: 'crm.lembretes',
+    crm_propor_cobranca_automatica: 'crm.cobranca.automatica',
     crm_propor_categoria: 'crm.categoria.salvar',
   };
   for (const t of WRITE_TOOLS) assert.equal(t.acao, ferramentasDeEscrita[t.name], `${t.name} com a permissão errada`);

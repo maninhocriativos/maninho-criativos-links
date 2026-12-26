@@ -7,6 +7,8 @@
 // minuto, troca {link} pelo link de pagamento e desiste se já estiver pago.
 
 import { manausToday, McpError, oneOf, requireDate, requireText } from './_shared.js';
+import { valorEm } from './crm-cobranca.js';
+import { proximaData } from './financas.js';
 import { crmDb, FORMAS_PAGAMENTO, reais } from './crm.js';
 
 export const RECORRENCIAS = ['none', 'weekly', 'biweekly', 'monthly', 'bimonthly', 'quarterly', 'semiannual', 'annual'];
@@ -87,16 +89,21 @@ async function montarMensagem(env, cobranca, cliente, args) {
   const modelo = requireText(args.mensagem, 'mensagem', { max: 2000, required: false }) || linha?.texto || TEXTO_COBRANCA;
   const texto = modelo
     .replaceAll('{nome}', () => cliente.name)
-    .replaceAll('{valor}', () => reais(cobranca.amount))
     .replaceAll('{descricao}', () => cobranca.description)
     .replaceAll('{vencimento}', () => dataBr(cobranca.due_date));
-  return { client_id: cliente.id, client_name: cliente.name, phone: telefoneDe(cliente), message: texto, scheduled_at: quandoEnviar(args.enviar_em) };
+  const quando = quandoEnviar(args.enviar_em);
+  // {valor} e {link} ficam no texto: o CRM põe os dois no envio, já com multa e juros se tiver vencido. A prévia usa o valor do dia do envio.
+  const dia = quando ? new Date(quando).toLocaleDateString('en-CA', { timeZone: 'America/Manaus' }) : undefined;
+  return {
+    client_id: cliente.id, client_name: cliente.name, phone: telefoneDe(cliente), message: texto, scheduled_at: quando,
+    total: (await valorEm(env, cobranca, cliente, dia)).total,
+  };
 }
 
 const previaMensagem = m => `WhatsApp:    ${m.phone}
 Envio:       ${m.scheduled_at ? `${new Date(m.scheduled_at).toLocaleString('pt-BR', { timeZone: 'America/Manaus', dateStyle: 'short', timeStyle: 'short' })} (Manaus)` : 'agora, em até um minuto depois do sim'}
 --- mensagem que o cliente recebe ---
-${m.message.replaceAll('{link}', '[link de pagamento, criado na hora do envio]')}`;
+${m.message.replaceAll('{link}', '[link de pagamento, criado na hora do envio]').replaceAll('{valor}', () => (m.total ? reais(m.total) : '[valor do dia]'))}`;
 
 function gravarMensagem(env, m, idDaCobranca, idDaMensagem, idDoRecibo = null) {
   const agora = new Date().toISOString();
@@ -218,7 +225,6 @@ export async function enviarReciboCrm(env, p) {
 // ── lembretes de vencimento (Configurações → Mensagens) ──
 
 const LEMBRETES = [
-  ['cobrar_clientes', 'chargeAutoEnabled', 'Lembrar os clientes'], ['dias_antes_cliente', 'chargeAutoDays', 'Dias antes, para o cliente'],
   ['avisar_contas', 'expenseAlertEnabled', 'Avisar das contas a pagar'], ['dias_antes_contas', 'expenseAlertDays', 'Dias antes, para as contas'],
   ['avisar_mes_apertado', 'budgetAlertEnabled', 'Avisar quando o mês ficar abaixo do mínimo'], ['minimo_do_mes', 'monthlyMinimum', 'Quanto precisa sobrar por mês'],
   ['whatsapp_aviso', 'expenseAlertPhone', 'WhatsApp que recebe o aviso'],
@@ -244,7 +250,7 @@ export async function prepararLembretes(env, args) {
   const ver = v => (v === true ? 'ligado' : v === false || v === undefined || v === null || v === '' ? 'desligado' : String(v));
   return {
     title: 'CRM: ajustar os lembretes de vencimento',
-    summary: mudar.chargeAutoEnabled ? 'Os clientes passam a receber lembretes de verdade antes do vencimento.' : 'Muda os lembretes automáticos.',
+    summary: 'Muda os avisos que você recebe no WhatsApp.',
     preview: LEMBRETES.filter(([, campo]) => campo in mudar)
       .map(([, campo, rotulo]) => `${rotulo}: ${ver(mudar[campo])}  (era ${atual[campo] === undefined || atual[campo] === null || atual[campo] === '' ? 'vazio' : ver(atual[campo])})`).join('\n'),
     payload: { mudar },
@@ -373,7 +379,7 @@ export async function prepararLancamento(env, args) {
 }
 
 const COLUNAS = ['id', 'type', 'category_id', 'description', 'client_id', 'client_name', 'amount', 'competence_date', 'due_date',
-  'paid_at', 'status', 'payment_method', 'notes', 'recurrence'];
+  'paid_at', 'status', 'payment_method', 'notes', 'recurrence', 'recurrence_day', 'generated_from'];
 const inserir = (env, linha) => {
   const agora = new Date().toISOString();
   return crmDb(env).prepare(
@@ -423,6 +429,8 @@ export async function prepararAlteracao(env, args) {
     for (const campo of Object.keys(mudar)) if (mudar[campo] === atual[campo]) delete mudar[campo];
     // O link antigo cobraria o valor ou a data de antes: um novo é criado no próximo envio.
     if ((mudar.amount || mudar.due_date) && /mercadopago|infinitepay/i.test(atual.payment_link || '')) mudar.payment_link = null;
+    // O dia combinado da série acompanha o vencimento novo.
+    if (mudar.due_date && atual.recurrence_day) mudar.recurrence_day = null;
   }
   if (!Object.keys(mudar).length) recusa('Nada mudaria neste lançamento', 'sem_mudanca');
   const nome = NOME_TIPO[atual.type];
@@ -435,7 +443,7 @@ export async function prepararAlteracao(env, args) {
   };
 }
 
-const EDITAVEIS = ['status', 'description', 'amount', 'due_date', 'competence_date', 'payment_method', 'recurrence', 'notes', 'category_id', 'client_id', 'client_name', 'payment_link'];
+const EDITAVEIS = ['status', 'description', 'amount', 'due_date', 'competence_date', 'payment_method', 'recurrence', 'notes', 'category_id', 'client_id', 'client_name', 'payment_link', 'recurrence_day', 'original_amount'];
 
 export async function alterarLancamentoCrm(env, p) {
   const campos = Object.keys(p.mudar).filter(c => EDITAVEIS.includes(c));
@@ -448,24 +456,19 @@ export async function alterarLancamentoCrm(env, p) {
   return `Lançamento do CRM ${linha.status === 'cancelado' ? 'cancelado' : 'alterado'}: ${linha.description}, ${reais(linha.amount)}.`;
 }
 
-// Mesmo dia nos meses seguintes; se o mês não tem o dia, usa o último (31/01 → 28/02).
-export function proximaData(iso, recorrencia) {
-  const dias = { weekly: 7, biweekly: 14 }[recorrencia];
-  const [ano, mes, dia] = iso.split('-').map(Number);
-  if (dias) return new Date(Date.UTC(ano, mes - 1, dia + dias)).toISOString().slice(0, 10);
-  const meses = { monthly: 1, bimonthly: 2, quarterly: 3, semiannual: 6, annual: 12 }[recorrencia];
-  const ultimo = new Date(Date.UTC(ano, mes + meses, 0)).getUTCDate();
-  return new Date(Date.UTC(ano, mes - 1 + meses, Math.min(dia, ultimo))).toISOString().slice(0, 10);
-}
-
 export async function prepararProxima(env, args) {
   const atual = await acharLancamento(env, args.id);
   if (!atual.recurrence || atual.recurrence === 'none') recusa('Este lançamento não é recorrente');
   if (atual.status === 'cancelado') recusa('Este lançamento está cancelado');
+  const filha = await crmDb(env).prepare('SELECT status FROM transactions WHERE generated_from = ?').bind(atual.id).first();
+  if (filha && filha.status !== 'cancelado') recusa('A próxima já existe no CRM', 'ja_existe');
+  const dia = atual.recurrence_day ?? Number((atual.due_date || atual.competence_date).slice(8, 10));
   const linha = {
-    ...atual, id: crypto.randomUUID(), status: 'pendente', paid_at: null,
-    competence_date: proximaData(atual.competence_date, atual.recurrence),
-    due_date: atual.due_date ? proximaData(atual.due_date, atual.recurrence) : null,
+    ...atual, id: crypto.randomUUID(), status: 'pendente', paid_at: null, amount: atual.original_amount ?? atual.amount,
+    competence_date: proximaData(atual.competence_date, atual.recurrence, 1, atual.competence_date === (atual.due_date || atual.competence_date) ? dia : null),
+    due_date: atual.due_date ? proximaData(atual.due_date, atual.recurrence, 1, dia) : null,
+    // Índice único no CRM: cada lançamento gera a próxima uma vez só, por aqui ou pela rotina automática.
+    recurrence_day: dia, generated_from: filha ? null : atual.id,
   };
   const ja = await crmDb(env).prepare(
     `SELECT 1 FROM transactions WHERE type = ? AND description = ? AND client_id IS ? AND due_date IS ? AND competence_date = ? AND status <> 'cancelado' LIMIT 1`

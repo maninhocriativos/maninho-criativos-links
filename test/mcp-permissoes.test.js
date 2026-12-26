@@ -110,11 +110,31 @@ test('lembretes: muda só os campos pedidos, com o tipo certo', async () => {
   const env = ambiente();
   const cfg = () => JSON.parse(env.CRM_DB.banco.prepare(`SELECT value FROM settings WHERE key = 'company'`).get().value);
   await assert.rejects(usar(env, 'crm_propor_lembretes', { avisar_contas: true }), /whatsapp_aviso/);
-  await assert.rejects(usar(env, 'crm_propor_lembretes', { dias_antes_cliente: 99 }), /0 a 15/);
-  await usar(env, 'crm_propor_lembretes', { cobrar_clientes: true, dias_antes_cliente: 2, avisar_contas: true, whatsapp_aviso: '92999990000' });
-  assert.equal(cfg().chargeAutoEnabled, undefined);
+  await assert.rejects(usar(env, 'crm_propor_lembretes', { dias_antes_contas: 99 }), /0 a 15/);
+  await usar(env, 'crm_propor_lembretes', { dias_antes_contas: 2, avisar_contas: true, whatsapp_aviso: '92999990000' });
+  assert.equal(cfg().expenseAlertEnabled, undefined);
   await sim(env);
-  assert.deepEqual(cfg(), { companyName: 'Teste', chargeAutoDays: 2, chargeAutoEnabled: true, expenseAlertEnabled: true, expenseAlertPhone: '92999990000' });
+  assert.deepEqual(cfg(), { companyName: 'Teste', expenseAlertDays: 2, expenseAlertEnabled: true, expenseAlertPhone: '92999990000' });
+});
+
+test('cobrança automática: liga só o cliente pedido, depois do sim, e mostra lembretes e atrasados', async () => {
+  const env = ambiente(), b = env.CRM_DB.banco;
+  const cliente = () => ({ ...b.prepare('SELECT billing_auto, late_fee_percent, late_interest_percent FROM clients WHERE id = ?').get(C1) });
+  await assert.rejects(usar(env, 'crm_propor_cobranca_automatica', { cliente_id: C1, multa: 50 }), /0 a 20/);
+  await assert.rejects(usar(env, 'crm_propor_cobranca_automatica', { cliente_id: C1, ligar: false }), /Nada mudaria/);
+  assert.match(await usar(env, 'crm_propor_cobranca_automatica', { cliente_id: C1, ligar: true, multa: 2 }), /DESLIGADA: nenhum lembrete sai/);
+  assert.equal(cliente().billing_auto, 0, 'propor não grava');
+  await sim(env);
+  assert.deepEqual(cliente(), { billing_auto: 1, late_fee_percent: 2, late_interest_percent: null });
+  const hoje = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+  const menos = n => new Date(Date.parse(`${hoje}T12:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
+  b.exec('DELETE FROM transactions');
+  const nova = b.prepare(`INSERT INTO transactions (id, type, description, client_id, client_name, amount, competence_date, due_date, status) VALUES (?, 'entrada', ?, ?, 'Cliente Um', 1000, ?, ?, 'pendente')`);
+  nova.run('a', 'Vencida', C1, menos(30), menos(30)); nova.run('b', 'De hoje', C1, hoje, hoje);
+  assert.match(await usar(env, 'crm_listar_atrasados'), /1 atrasada\(s\): original R\$\s1\.000,00, total com multa e juros R\$\s1\.030,00/);
+  b.exec("INSERT INTO whatsapp_schedule (id, client_name, phone, message, scheduled_at, status, error, created_by, created_at) VALUES ('cobranca-b-2', 'Cliente Um', '1', 'x', '2026-12-25T13:00:00Z', 'cancelado', 'já está paga', 'cobranca', 'x')");
+  const texto = await usar(env, 'crm_listar_lembretes');
+  assert.match(texto, /De hoje[^\n]*09:00, 13:00, 17:00/); assert.match(texto, /2º[^\n]*já está paga/); assert.doesNotMatch(texto, /Vencida/);
 });
 
 test('categorias: cria, usa no lançamento, renomeia e apaga sem perder o lançamento', async () => {

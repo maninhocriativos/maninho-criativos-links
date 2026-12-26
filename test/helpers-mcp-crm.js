@@ -41,14 +41,15 @@ CREATE TABLE audit_logs (id TEXT, user_id TEXT, action TEXT, entity TEXT, entity
   ip_address TEXT, user_agent TEXT, created_at TEXT);
 CREATE TABLE clients (id TEXT, name TEXT, document TEXT, phone TEXT, whatsapp TEXT, email TEXT,
   responsible TEXT, payment_day INTEGER, monthly_amount REAL, address TEXT, notes TEXT, instagram TEXT,
-  registered_at TEXT, updated_at TEXT);
+  billing_auto INTEGER NOT NULL DEFAULT 0, late_fee_percent REAL, late_interest_percent REAL, registered_at TEXT, updated_at TEXT);
 CREATE TABLE receipts (id TEXT, number TEXT, client_name TEXT, service_description TEXT, amount REAL,
   payment_method TEXT, issued_at TEXT, created_at TEXT, client_id TEXT, has_file INTEGER DEFAULT 0);
 CREATE TABLE transactions (id TEXT PRIMARY KEY, type TEXT, category_id TEXT, description TEXT, client_id TEXT,
   client_name TEXT, amount REAL, competence_date TEXT, due_date TEXT, paid_at TEXT, status TEXT,
-  payment_method TEXT, notes TEXT, recurrence TEXT DEFAULT 'none', payment_link TEXT, created_at TEXT, updated_at TEXT);
+  payment_method TEXT, notes TEXT, recurrence TEXT DEFAULT 'none', payment_link TEXT,
+  generated_from TEXT UNIQUE, recurrence_day INTEGER, original_amount REAL, payment_nsu TEXT, created_at TEXT, updated_at TEXT);
 INSERT INTO users VALUES ('u1', 'pessoa@exemplo.com', 'HASH-SECRETO');
-INSERT INTO settings (key, value) VALUES ('whatsapp_auth', 'TOKEN-SECRETO'), ('company', '{"companyName":"Teste","chargeAutoDays":3}');
+INSERT INTO settings (key, value) VALUES ('whatsapp_auth', 'TOKEN-SECRETO'), ('company', '{"companyName":"Teste","expenseAlertDays":3}');
 INSERT INTO integrations VALUES ('i1', 'TOKEN-SECRETO');
 INSERT INTO cofre_futuro VALUES ('TOKEN-SECRETO');
 INSERT INTO clients (id, name, document, phone, whatsapp, email, responsible, payment_day, monthly_amount) VALUES ('00000000-0000-4000-8000-0000000000c1', 'Cliente | Um', '', '', '(92) 99999-0000', 'um@exemplo.com', '', 10, 100.5);

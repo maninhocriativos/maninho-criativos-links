@@ -11,6 +11,8 @@ const SITE = 'Consultas no site e no sistema';
 
 export const LEITURAS = [
   { tool: 'ler.crm.cobrancas', rotulo: 'Ver cobranças', area: CRM, ferramentas: ['crm_listar_cobrancas'] },
+  { tool: 'ler.crm.atrasados', rotulo: 'Ver atrasados com multa e juros', area: CRM, ferramentas: ['crm_listar_atrasados'] },
+  { tool: 'ler.crm.lembretes', rotulo: 'Ver lembretes de cobrança', area: CRM, ferramentas: ['crm_listar_lembretes'] },
   { tool: 'ler.crm.despesas', rotulo: 'Ver despesas e contas a pagar', area: CRM, ferramentas: ['crm_listar_despesas'] },
   { tool: 'ler.crm.resumo', rotulo: 'Ver o resumo financeiro do mês', area: CRM, ferramentas: ['crm_resumo_financeiro'] },
   { tool: 'ler.crm.categorias', rotulo: 'Ver as categorias do Financeiro', area: CRM, ferramentas: ['crm_listar_categorias'] },

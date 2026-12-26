@@ -41,7 +41,7 @@ export function reais(valor) {
 
 const umaLinha = valor => String(valor ?? '').replace(/\s*\r?\n\s*/g, ' ').replace(/\|/g, '\\|');
 
-function tabela(linhas, colunas) {
+export function tabela(linhas, colunas) {
   if (!linhas.length) return '_Nenhum registro._';
   return [
     `| ${colunas.map(c => c[0]).join(' | ')} |`,
@@ -190,7 +190,7 @@ async function resumoFinanceiro(env, args) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) throw new McpError('mes deve estar no formato AAAA-MM', 'campo_invalido');
   const db = crmDb(env);
   const [{ results: lancados }, { results: categorias }, empresa] = await Promise.all([
-    db.prepare('SELECT id, type, description, client_id, client_name, category_id, amount, competence_date, due_date, paid_at, status, recurrence FROM transactions').all(),
+    db.prepare('SELECT id, type, description, client_id, client_name, category_id, amount, competence_date, due_date, paid_at, status, recurrence, recurrence_day, original_amount FROM transactions').all(),
     db.prepare('SELECT id, name FROM categories').all(),
     db.prepare(`SELECT json_extract(value, '$.monthlyMinimum') AS minimo FROM settings WHERE key = 'company' LIMIT 1`).first(),
   ]);
@@ -268,7 +268,7 @@ Os valores do CRM estão em reais, não em centavos. Os orçamentos ficam no ban
 // Lista desligada na tela também some da pesquisa livre.
 const TABELA_DA_LEITURA = {
   'ler.crm.cobrancas': 'transactions', 'ler.crm.despesas': 'transactions', 'ler.crm.resumo': 'transactions',
-  'ler.crm.clientes': 'clients', 'ler.crm.recibos': 'receipts', 'ler.crm.mensagens': 'whatsapp_schedule',
+  'ler.crm.clientes': 'clients', 'ler.crm.recibos': 'receipts', 'ler.crm.mensagens': 'whatsapp_schedule', 'ler.crm.lembretes': 'whatsapp_schedule', 'ler.crm.atrasados': 'transactions',
 };
 
 async function consultarBanco(env, args) {
