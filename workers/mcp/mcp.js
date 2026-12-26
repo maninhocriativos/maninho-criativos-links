@@ -2,12 +2,13 @@
 // e as de proposta, e deixa claro ao modelo que ele nao decide nada sozinho.
 
 import { audit, json, McpError, noStore, TELA_APROVACOES } from './_shared.js';
+import { conferirFerramenta, ferramentasLigadas } from './permissoes.js';
 import { READ_TOOLS } from './tools-read.js';
 import { DECISION_TOOLS, WRITE_TOOLS } from './tools-write.js';
 
 export const PROTOCOL_VERSION = '2025-06-18';
 const SUPPORTED_PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
-const SERVER_VERSION = '2.0.0';
+const SERVER_VERSION = '2.1.0';
 
 export const ALL_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS, ...DECISION_TOOLS];
 const BY_NAME = new Map(ALL_TOOLS.map(tool => [tool.name, tool]));
@@ -37,6 +38,13 @@ SÃO DOIS SISTEMAS, com bancos separados. Não some nem misture os dois:
 Como trabalhar:
 - Pediu para cobrar um cliente: ache o cliente em crm_listar_clientes. Se a cobrança já
   existe, use crm_propor_mensagem_cobranca; se não, crm_propor_lancamento com enviar_em.
+- Despesa ou cobrança nova: veja crm_listar_categorias e sugira a categoria que combina. Se
+  faltar uma, ofereça criar com crm_propor_categoria.
+- "Como está o meu mês", "vai sobrar?", "quanto lucrei": crm_resumo_financeiro. Se ele
+  trouxer um aviso de mês abaixo do mínimo, comece a resposta por ele.
+- Outros recados ao cliente: crm_propor_mensagem. Recibo já emitido: crm_propor_envio_recibo.
+- O proprietário liga e desliga permissões no CRM. Se uma estiver desligada, avise e pare:
+  não busque o mesmo dado nem faça a mesma coisa por outra ferramenta.
 - Mensagem ao cliente é real: a prévia mostrada tem de trazer o número e o texto inteiro.
 - Para o panorama do site e painel, use resumo_geral.
 - Datas de negócio usam o fuso America/Manaus (UTC-4), formato AAAA-MM-DD.
@@ -75,6 +83,7 @@ async function callTool(env, session, params) {
   const name = String(params?.name || '');
   const tool = BY_NAME.get(name);
   if (!tool) throw new McpError(`Ferramenta desconhecida: ${name}`, 'ferramenta_desconhecida');
+  await conferirFerramenta(env, tool);
   const args = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
   const output = await tool.handler(env, args, session);
   await audit(env, 'ferramenta', { tool: name, subject: session?.subject || '' });
@@ -101,7 +110,7 @@ export async function handleRpc(message, env, session) {
   if (method === 'ping') return rpcResult(id, {});
 
   if (method === 'tools/list') {
-    return rpcResult(id, { tools: ALL_TOOLS.map(publicTool) });
+    return rpcResult(id, { tools: (await ferramentasLigadas(env, ALL_TOOLS)).map(publicTool) });
   }
 
   if (method === 'tools/call') {

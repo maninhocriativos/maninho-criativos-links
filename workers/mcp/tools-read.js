@@ -1,6 +1,6 @@
 // Ferramentas de leitura: executam na hora, nunca alteram nada.
 
-import { centsToBRL, manausToday, McpError, validarSelect } from './_shared.js';
+import { centsToBRL, manausToday, McpError, permissoesDesligadas, validarSelect } from './_shared.js';
 import { CRM_READ_TOOLS } from './crm.js';
 import { listActions, getAction } from './approvals.js';
 
@@ -302,8 +302,18 @@ ${lista ? `- Materiais:\n${lista}` : '- Sem materiais cadastrados'}`;
 }
 
 
+// Contas, sessões, códigos e tokens. O Hub inteiro fica fora.
+const TABELAS_COM_SEGREDO = /admin_(users|sessions|login)|mcp_(oauth|sessions|login)|hub_|rate_limits|sqlite_|pragma/i;
+
 async function consultarBanco(env, args) {
   const sql = validarSelect(args.sql);
+  if (TABELAS_COM_SEGREDO.test(sql)) {
+    throw new McpError('Esta tabela guarda senhas, códigos ou tokens e não pode ser consultada.', 'tabela_bloqueada');
+  }
+  const fora = await permissoesDesligadas(env);
+  if (fora.has('ler.site.dados') || (fora.has('ler.crm.orcamentos') && /leads/i.test(sql))) {
+    throw new McpError('O proprietário desligou o acesso a estes dados nas permissões.', 'desligada');
+  }
   const { results } = await env.DB.prepare(`SELECT * FROM (${sql}) LIMIT 200`).all();
   if (!results.length) return '_A consulta não retornou linhas._';
   const colunas = Object.keys(results[0]);

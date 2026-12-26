@@ -51,8 +51,8 @@ async function acharCategoria(env, nome, tipo) {
   const { results } = await crmDb(env).prepare('SELECT id, name FROM categories WHERE type = ? ORDER BY name').bind(tipo).all();
   const achada = results.find(c => c.name.toLowerCase() === nome.toLowerCase());
   return achada || recusa(results.length
-    ? `Não há a categoria "${nome}". As que existem: ${results.map(c => c.name).join(', ')}. Também dá para deixar sem categoria.`
-    : 'O CRM não tem categorias desse tipo. Deixe a categoria em branco.');
+    ? `Não há a categoria "${nome}". As que existem: ${results.map(c => c.name).join(', ')}. Crie a nova com crm_propor_categoria ou deixe sem categoria.`
+    : 'O CRM não tem categorias desse tipo. Crie com crm_propor_categoria ou deixe em branco.');
 }
 
 const registro = (env, action, entity, id, metadata = {}) => crmDb(env).prepare(
@@ -98,12 +98,12 @@ Envio:       ${m.scheduled_at ? `${new Date(m.scheduled_at).toLocaleString('pt-B
 --- mensagem que o cliente recebe ---
 ${m.message.replaceAll('{link}', '[link de pagamento, criado na hora do envio]')}`;
 
-function gravarMensagem(env, m, idDaCobranca, idDaMensagem) {
+function gravarMensagem(env, m, idDaCobranca, idDaMensagem, idDoRecibo = null) {
   const agora = new Date().toISOString();
   return crmDb(env).prepare(
-    `INSERT INTO whatsapp_schedule (id, client_id, client_name, phone, transaction_id, message, scheduled_at, status, created_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'agendado', 'assistente', ?)`
-  ).bind(idDaMensagem, m.client_id, m.client_name, m.phone, idDaCobranca, m.message,
+    `INSERT INTO whatsapp_schedule (id, client_id, client_name, phone, transaction_id, receipt_id, message, scheduled_at, status, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'agendado', 'assistente', ?)`
+  ).bind(idDaMensagem, m.client_id, m.client_name, m.phone, idDaCobranca, idDoRecibo, m.message,
     m.scheduled_at && m.scheduled_at > agora ? m.scheduled_at : agora, agora);
 }
 
@@ -140,6 +140,175 @@ export async function enviarMensagemCrm(env, p) {
     registro(env, 'create', 'whatsapp_schedule', p.mensagem_id),
   ]);
   return `Cobrança por WhatsApp para ${p.mensagem.client_name}: ${cobranca.description}.${fimDaMensagem(p.mensagem)}`;
+}
+
+// ── outras mensagens ──
+
+export async function prepararLivre(env, args) {
+  const cliente = await acharCliente(env, args.cliente_id);
+  const texto = requireText(args.mensagem, 'mensagem', { max: 2000 }).replaceAll('{nome}', () => cliente.name);
+  if (texto.includes('{')) recusa('Aqui só vale {nome}. Para mandar link de pagamento, use crm_propor_mensagem_cobranca');
+  const mensagem = { client_id: cliente.id, client_name: cliente.name, phone: telefoneDe(cliente), message: texto, scheduled_at: quandoEnviar(args.enviar_em) };
+  return {
+    title: `CRM: enviar mensagem a ${cliente.name}`.slice(0, 200),
+    summary: 'Envia uma mensagem de verdade ao cliente.',
+    preview: `Cliente:     ${cliente.name}\n${previaMensagem(mensagem)}`,
+    payload: { mensagem_id: crypto.randomUUID(), mensagem },
+  };
+}
+
+export async function enviarLivreCrm(env, p) {
+  await crmDb(env).batch([gravarMensagem(env, p.mensagem, null, p.mensagem_id), registro(env, 'create', 'whatsapp_schedule', p.mensagem_id)]);
+  return `Mensagem para ${p.mensagem.client_name}.${fimDaMensagem(p.mensagem)}`;
+}
+
+export async function prepararCancelamento(env, args) {
+  const id = requireText(args.id, 'id', { max: 120 });
+  const m = await crmDb(env).prepare('SELECT id, client_name, phone, message, scheduled_at, status FROM whatsapp_schedule WHERE id = ?').bind(id).first();
+  if (!m) recusa('Mensagem não encontrada. Veja crm_listar_mensagens.', 'nao_encontrado');
+  if (m.status !== 'agendado') recusa(`Esta mensagem já está como "${m.status}"`, 'ja_decidida');
+  return {
+    title: `CRM: cancelar a mensagem programada para ${m.client_name || m.phone}`.slice(0, 200),
+    summary: 'A mensagem não será enviada.',
+    preview: `Para:        ${m.client_name || m.phone}\n${previaMensagem(m).replace('que o cliente recebe', 'que deixa de ser enviada')}`,
+    payload: { id, nome: m.client_name || m.phone },
+  };
+}
+
+export async function cancelarMensagemCrm(env, p) {
+  const linha = await crmDb(env).prepare(
+    `UPDATE whatsapp_schedule SET status = 'cancelado', error = 'Cancelada a pedido, pelo assistente.' WHERE id = ? AND status = 'agendado' RETURNING id`
+  ).bind(p.id).first();
+  if (!linha) throw new Error('A mensagem já saiu ou já tinha sido cancelada.');
+  await registro(env, 'cancel', 'whatsapp_schedule', p.id).run();
+  return `Mensagem para ${p.nome} cancelada. Ela não será enviada.`;
+}
+
+export async function prepararEnvioRecibo(env, args) {
+  const recibo = await crmDb(env).prepare('SELECT * FROM receipts WHERE id = ?').bind(idTexto(args.id, 'crm_listar_recibos')).first();
+  if (!recibo) recusa('Recibo não encontrado no CRM', 'nao_encontrado');
+  if (!recibo.has_file) recusa('Este recibo é antigo e não tem o arquivo guardado. O primeiro envio dele precisa ser pela tela Recibos.', 'sem_arquivo');
+  const cliente = await acharCliente(env, recibo.client_id);
+  const texto = requireText(args.mensagem, 'mensagem', { max: 1024, required: false })
+    || `Olá, ${cliente.name}! Segue o recibo do pagamento de *${reais(recibo.amount)}*, referente a ${recibo.service_description}. Obrigado!`;
+  const mensagem = {
+    client_id: cliente.id, client_name: cliente.name, phone: telefoneDe(cliente), scheduled_at: quandoEnviar(args.enviar_em),
+    message: texto.replaceAll('{nome}', () => cliente.name).slice(0, 1024),
+  };
+  return {
+    title: `CRM: enviar o recibo de ${cliente.name} (${reais(recibo.amount)})`.slice(0, 200),
+    summary: 'Envia o recibo em PDF ao cliente, de verdade.',
+    preview: `Recibo:      ${recibo.number}\nServiço:     ${recibo.service_description}\n${previaMensagem(mensagem)}`,
+    payload: { recibo_id: recibo.id, mensagem_id: crypto.randomUUID(), mensagem },
+  };
+}
+
+export async function enviarReciboCrm(env, p) {
+  // Como na tela: um recibo tem no máximo um envio pendente.
+  await crmDb(env).batch([
+    crmDb(env).prepare(
+      `UPDATE whatsapp_schedule SET status = 'cancelado', error = 'Trocada por um envio mais novo do mesmo recibo.' WHERE receipt_id = ? AND status = 'agendado'`
+    ).bind(p.recibo_id),
+    gravarMensagem(env, p.mensagem, null, p.mensagem_id, p.recibo_id),
+    registro(env, 'create', 'whatsapp_schedule', p.mensagem_id),
+  ]);
+  return `Recibo para ${p.mensagem.client_name}.${fimDaMensagem(p.mensagem)}`;
+}
+
+// ── lembretes de vencimento (Configurações → Mensagens) ──
+
+const LEMBRETES = [
+  ['cobrar_clientes', 'chargeAutoEnabled', 'Lembrar os clientes'], ['dias_antes_cliente', 'chargeAutoDays', 'Dias antes, para o cliente'],
+  ['avisar_contas', 'expenseAlertEnabled', 'Avisar das contas a pagar'], ['dias_antes_contas', 'expenseAlertDays', 'Dias antes, para as contas'],
+  ['avisar_mes_apertado', 'budgetAlertEnabled', 'Avisar quando o mês ficar abaixo do mínimo'], ['minimo_do_mes', 'monthlyMinimum', 'Quanto precisa sobrar por mês'],
+  ['whatsapp_aviso', 'expenseAlertPhone', 'WhatsApp que recebe o aviso'],
+];
+
+export async function prepararLembretes(env, args) {
+  const linha = await crmDb(env).prepare(`SELECT value FROM settings WHERE key = 'company' LIMIT 1`).first();
+  if (!linha) recusa('Salve primeiro as configurações da empresa no CRM', 'sem_configuracao');
+  const atual = JSON.parse(linha.value);
+  const mudar = {};
+  for (const [arg, campo] of LEMBRETES) {
+    const v = args[arg];
+    if (v === undefined || v === null || v === '') continue;
+    if (campo.endsWith('Enabled') && typeof v !== 'boolean') recusa(`${arg} deve ser true ou false`);
+    if (campo.endsWith('Days') && !(Number.isInteger(v) && v >= 0 && v <= 15)) recusa(`${arg} vai de 0 a 15`);
+    if (campo === 'monthlyMinimum' && !(typeof v === 'number' && v >= 0 && v <= 10_000_000)) recusa(`${arg} deve ser um valor em reais`);
+    if (campo.endsWith('Phone') && !/^(55)?\d{10,11}$/.test(String(v).replace(/\D/g, ''))) recusa('Confira o WhatsApp do aviso: use DDD e número');
+    if (v !== atual[campo]) mudar[campo] = v;
+  }
+  if (!Object.keys(mudar).length) recusa('Nada mudaria nos lembretes', 'sem_mudanca');
+  const fica = { ...atual, ...mudar };
+  if ((fica.expenseAlertEnabled || fica.budgetAlertEnabled) && !fica.expenseAlertPhone) recusa('Informe o whatsapp_aviso, que recebe os avisos', 'campo_ausente');
+  const ver = v => (v === true ? 'ligado' : v === false || v === undefined || v === null || v === '' ? 'desligado' : String(v));
+  return {
+    title: 'CRM: ajustar os lembretes de vencimento',
+    summary: mudar.chargeAutoEnabled ? 'Os clientes passam a receber lembretes de verdade antes do vencimento.' : 'Muda os lembretes automáticos.',
+    preview: LEMBRETES.filter(([, campo]) => campo in mudar)
+      .map(([, campo, rotulo]) => `${rotulo}: ${ver(mudar[campo])}  (era ${atual[campo] === undefined || atual[campo] === null || atual[campo] === '' ? 'vazio' : ver(atual[campo])})`).join('\n'),
+    payload: { mudar },
+  };
+}
+
+export async function configurarLembretes(env, p) {
+  const campos = LEMBRETES.map(l => l[1]).filter(c => c in p.mudar);
+  // json_set troca só estes campos: o resto das configurações fica como está.
+  const linha = await crmDb(env).prepare(
+    `UPDATE settings SET value = json_set(value, ${campos.map(c => `'$.${c}', json(?)`).join(', ')}), updated_at = datetime('now') WHERE key = 'company' RETURNING key`
+  ).bind(...campos.map(c => JSON.stringify(p.mudar[c]))).first();
+  if (!linha) throw new Error('As configurações da empresa não foram encontradas.');
+  await registro(env, 'update', 'settings', 'company', { campos }).run();
+  return 'Lembretes de vencimento ajustados.';
+}
+
+// ── categorias do Financeiro ──
+
+const COR_PADRAO = { entrada: '#2563eb', saida: '#ea580c' };
+
+export async function prepararCategoria(env, args) {
+  const db = crmDb(env);
+  const atual = veio(args.id) ? await db.prepare('SELECT id, name, type FROM categories WHERE id = ?').bind(idTexto(args.id, 'crm_listar_categorias')).first() : null;
+  if (veio(args.id) && !atual) recusa('Categoria não encontrada. Veja crm_listar_categorias.', 'nao_encontrado');
+  if (args.apagar === true) {
+    if (!atual) recusa('Informe o id da categoria que vai ser apagada', 'campo_ausente');
+    const { usos } = await db.prepare('SELECT COUNT(*) usos FROM transactions WHERE category_id = ?').bind(atual.id).first();
+    return {
+      title: `CRM: apagar a categoria ${atual.name}`, summary: `${usos} lançamento(s) ficam sem categoria. Nenhum é apagado.`,
+      preview: `Apagar:       ${atual.name}\nLançamentos:  ${usos}, que ficam sem categoria`, payload: { id: atual.id, nome: atual.name, apagar: true },
+    };
+  }
+  const type = atual ? atual.type : ({ despesa: 'saida', cobranca: 'entrada' })[oneOf(args.tipo, ['despesa', 'cobranca'], 'tipo')];
+  const nome = requireText(args.nome, 'nome', { max: 60 }).replace(/\s+/g, ' ');
+  if (nome.length < 2) recusa('Dê um nome para a categoria');
+  const { results } = await db.prepare('SELECT id, name FROM categories WHERE type = ?').bind(type).all();
+  if (results.some(c => c.id !== atual?.id && c.name.toLowerCase() === nome.toLowerCase())) recusa(`Já existe a categoria "${nome}"`, 'duplicada');
+  if (atual?.name === nome) recusa('Nada mudaria na categoria', 'sem_mudanca');
+  return {
+    title: atual ? `CRM: renomear a categoria ${atual.name}` : `CRM: criar a categoria ${nome}`, summary: `Categoria de ${NOME_TIPO[type]}.`,
+    preview: [atual ? `Era:   ${atual.name}` : '', `Nome:  ${nome}`, `Tipo:  ${NOME_TIPO[type]}`].filter(Boolean).join('\n'),
+    payload: { id: atual?.id || crypto.randomUUID(), nome, type, nova: !atual },
+  };
+}
+
+export async function salvarCategoriaCrm(env, p) {
+  const db = crmDb(env);
+  if (p.apagar) {
+    await db.batch([
+      db.prepare('UPDATE transactions SET category_id = NULL WHERE category_id = ?').bind(p.id),
+      db.prepare('DELETE FROM categories WHERE id = ?').bind(p.id),
+      registro(env, 'delete', 'category', p.id),
+    ]);
+    return `Categoria "${p.nome}" apagada.`;
+  }
+  // A mesma categoria pode ter sido criada na tela depois da proposta.
+  const livre = 'NOT EXISTS (SELECT 1 FROM categories WHERE type = ? AND lower(name) = lower(?) AND id <> ?)';
+  const feita = p.nova
+    ? await db.prepare(`INSERT INTO categories (id, name, type, color) SELECT ?, ?, ?, ? WHERE ${livre} RETURNING id`).bind(p.id, p.nome, p.type, COR_PADRAO[p.type], p.type, p.nome, p.id).first()
+    : await db.prepare(`UPDATE categories SET name = ? WHERE id = ? AND ${livre} RETURNING id`).bind(p.nome, p.id, p.type, p.nome, p.id).first();
+  if (!feita) throw new Error('A categoria mudou depois da proposta. Veja crm_listar_categorias.');
+  await registro(env, p.nova ? 'create' : 'update', 'category', p.id).run();
+  return `Categoria "${p.nome}" ${p.nova ? 'criada' : 'renomeada'}.`;
 }
 
 // ── lançamentos ──

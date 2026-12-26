@@ -8,7 +8,8 @@
 //
 // Os pedidos de orçamento aparecem no CRM, mas moram na tabela leads do site.
 
-import { manausToday, McpError, oneOf, requireDate, validarSelect } from './_shared.js';
+import { manausToday, McpError, permissoesDesligadas, oneOf, requireDate, validarSelect } from './_shared.js';
+import { doMes, emAberto, porCategoria, preverRepeticoes, resumirMes, somarMeses, vencido } from './financas.js';
 
 // Só estas tabelas podem ser lidas. As outras guardam senhas, tokens, convites,
 // sessões ou conversas. Tabela nova no CRM nasce bloqueada até entrar aqui.
@@ -38,13 +39,14 @@ export function reais(valor) {
     .toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
+const umaLinha = valor => String(valor ?? '').replace(/\s*\r?\n\s*/g, ' ').replace(/\|/g, '\\|');
+
 function tabela(linhas, colunas) {
   if (!linhas.length) return '_Nenhum registro._';
-  const limpo = valor => String(valor ?? '').replace(/\s*\r?\n\s*/g, ' ').replace(/\|/g, '\\|');
   return [
     `| ${colunas.map(c => c[0]).join(' | ')} |`,
     `| ${colunas.map(() => '---').join(' | ')} |`,
-    ...linhas.map(linha => `| ${colunas.map(c => limpo(c[1](linha))).join(' | ')} |`),
+    ...linhas.map(linha => `| ${colunas.map(c => umaLinha(c[1](linha))).join(' | ')} |`),
   ].join('\n');
 }
 
@@ -99,7 +101,7 @@ const listarDespesas = (env, args) => listarLancamentos(env, args, 'saida');
 
 async function listarMensagens(env, args) {
   const { results } = await crmDb(env).prepare(
-    `SELECT client_name, phone, message, scheduled_at, sent_at, status, error FROM whatsapp_schedule
+    `SELECT id, client_name, phone, message, scheduled_at, sent_at, status, error FROM whatsapp_schedule
      ORDER BY created_at DESC LIMIT ?`
   ).bind(limite(args.limite, 20)).all();
   const hora = iso => (iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Manaus', dateStyle: 'short', timeStyle: 'short' }) : '');
@@ -110,6 +112,7 @@ async function listarMensagens(env, args) {
     ['Situação', l => l.status],
     ['Motivo', l => l.error],
     ['Texto', l => String(l.message).slice(0, 160)],
+    ['id', l => l.id],
   ])}`;
 }
 
@@ -182,38 +185,64 @@ async function listarRecibos(env, args) {
 }
 
 async function resumoFinanceiro(env, args) {
-  const hoje = manausToday();
-  const mes = String(args.mes || '').trim() || hoje.slice(0, 7);
+  const hoje = manausToday(), atual = hoje.slice(0, 7);
+  const mes = String(args.mes || '').trim() || atual;
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) throw new McpError('mes deve estar no formato AAAA-MM', 'campo_invalido');
   const db = crmDb(env);
-  const [doMes, aberto] = await Promise.all([
-    db.prepare(
-      `SELECT COALESCE(SUM(CASE WHEN type = 'entrada' THEN amount END), 0) entrou,
-              COALESCE(SUM(CASE WHEN type = 'saida' THEN amount END), 0) saiu
-       FROM transactions WHERE status = 'pago' AND substr(competence_date, 1, 7) = ?`
-    ).bind(mes).first(),
-    db.prepare(
-      `SELECT COUNT(CASE WHEN type = 'entrada' THEN 1 END) receber_n,
-              COALESCE(SUM(CASE WHEN type = 'entrada' THEN amount END), 0) receber,
-              COUNT(CASE WHEN type = 'entrada' AND ${ATRASADA} THEN 1 END) atrasadas_n,
-              COALESCE(SUM(CASE WHEN type = 'entrada' AND ${ATRASADA} THEN amount END), 0) atrasadas,
-              COUNT(CASE WHEN type = 'saida' THEN 1 END) pagar_n,
-              COALESCE(SUM(CASE WHEN type = 'saida' THEN amount END), 0) pagar
-       FROM transactions WHERE ${EM_ABERTO}`
-    ).bind(hoje, hoje).first(),
+  const [{ results: lancados }, { results: categorias }, empresa] = await Promise.all([
+    db.prepare('SELECT id, type, description, client_id, client_name, category_id, amount, competence_date, due_date, paid_at, status, recurrence FROM transactions').all(),
+    db.prepare('SELECT id, name FROM categories').all(),
+    db.prepare(`SELECT json_extract(value, '$.monthlyMinimum') AS minimo FROM settings WHERE key = 'company' LIMIT 1`).first(),
   ]);
-  return `## Resumo financeiro do CRM
-_Banco do CRM. Referência: ${hoje}, horário de Manaus._
+  const { previstas, paradas } = preverRepeticoes(lancados, hoje, mes > atual ? mes : atual);
+  const todos = [...lancados, ...previstas];
+  const r = resumirMes(todos, mes, hoje), anterior = resumirMes(todos, somarMeses(mes, -1), hoje);
+  const nomes = new Map(categorias.map(c => [c.id, c.name]));
+  const grupos = tipo => porCategoria(doMes(todos, mes, hoje), tipo)
+    .map(c => `- ${umaLinha(nomes.get(c.id) || 'Sem categoria')}: ${reais(c.total)}`).join('\n') || '- nada';
+  const vencidos = lancados.filter(t => vencido(t, hoje));
+  const soma = (lista, tipo) => { const l = lista.filter(t => t.type === tipo); return `${l.length}, ${reais(l.reduce((s, t) => s + t.amount, 0))}`; };
+  const abertos = lancados.filter(emAberto), minimo = empresa?.minimo || 0;
+  const avisos = [
+    mes >= atual && r.previsto < minimo ? `- ATENÇÃO: o mês deve fechar em ${reais(r.previsto)}, abaixo do mínimo de ${reais(minimo)}.` : '',
+    paradas.length ? `- ${paradas.length} lançamento(s) que se repetem estão parados e NÃO entram na previsão: ${paradas.map(p => umaLinha(p.lancamento.description)).join('; ')}. O proprietário retoma em Financeiro → Contas futuras.` : '',
+  ].filter(Boolean);
+  return `## Resumo financeiro do CRM: ${mes}
+_Banco do CRM. Hoje: ${hoje}, horário de Manaus. O que foi pago conta no dia do pagamento; o resto, no vencimento._
 
-**Mês de competência ${mes} (só o que está pago)**
-- Entradas: ${reais(doMes.entrou)}
-- Saídas: ${reais(doMes.saiu)}
-- Lucro: ${reais(doMes.entrou - doMes.saiu)}
+- Já entrou: ${reais(r.entrou)}
+- Já saiu: ${reais(r.saiu)}
+- Lucro ${mes >= atual ? 'até agora' : 'do mês'}: ${reais(r.lucro)}
+- Ainda vai entrar: ${reais(r.vaiEntrar)}
+- Ainda vai sair: ${reais(r.vaiSair)}
+- Deve fechar em: ${reais(r.previsto)}
+- Mês anterior (${anterior.mes}) fechou em: ${reais(anterior.lucro)}
+${avisos.length ? `\n**Avisos**\n${avisos.join('\n')}\n` : ''}
+**Saídas por categoria**
+${grupos('saida')}
+
+**Entradas por categoria**
+${grupos('entrada')}
 
 **Em aberto, de todos os meses**
-- A receber: ${aberto.receber_n} cobrança(s), ${reais(aberto.receber)}
-- Dessas, já venceram: ${aberto.atrasadas_n}, ${reais(aberto.atrasadas)}
-- A pagar: ${aberto.pagar_n} conta(s), ${reais(aberto.pagar)}`;
+- A receber: ${soma(abertos, 'entrada')}
+- Dessas, já venceram (fora da previsão): ${soma(vencidos, 'entrada')}
+- A pagar: ${soma(abertos, 'saida')}
+- Dessas, já venceram: ${soma(vencidos, 'saida')}`;
+}
+
+async function listarCategorias(env) {
+  const { results } = await crmDb(env).prepare(
+    `SELECT c.id, c.name, c.type, (SELECT COUNT(*) FROM transactions t WHERE t.category_id = c.id AND t.status <> 'cancelado') usos
+     FROM categories c ORDER BY c.type, c.name`
+  ).all();
+  if (!results.length) return 'O CRM ainda não tem categorias. Dá para criar com crm_propor_categoria.';
+  return `## Categorias do Financeiro (CRM)\n\n${tabela(results, [
+    ['Nome', r => r.name],
+    ['Tipo', r => (r.type === 'entrada' ? 'entrada (cobranças)' : 'saída (despesas)')],
+    ['Lançamentos', r => r.usos],
+    ['id', r => r.id],
+  ])}`;
 }
 
 async function esquemaBanco(env, args) {
@@ -236,6 +265,12 @@ Os valores do CRM estão em reais, não em centavos. Os orçamentos ficam no ban
   return `## ${nome} (CRM)\n\n\`\`\`sql\n${linha.sql}\n\`\`\``;
 }
 
+// Lista desligada na tela também some da pesquisa livre.
+const TABELA_DA_LEITURA = {
+  'ler.crm.cobrancas': 'transactions', 'ler.crm.despesas': 'transactions', 'ler.crm.resumo': 'transactions',
+  'ler.crm.clientes': 'clients', 'ler.crm.recibos': 'receipts', 'ler.crm.mensagens': 'whatsapp_schedule',
+};
+
 async function consultarBanco(env, args) {
   const sql = validarSelect(args.sql);
   const db = crmDb(env);
@@ -249,6 +284,11 @@ async function consultarBanco(env, args) {
   // aspas, crases, colchetes e até apóstrofos. Na dúvida, recusa.
   const cita = nome => new RegExp(`(^|[^a-z0-9_])${nome.replace(/[^a-z0-9_]/gi, '\\$&')}($|[^a-z0-9_])`, 'i').test(sql);
   if (/sqlite_|pragma/i.test(sql) || SEMPRE_BLOQUEADAS.some(cita)) recusar();
+  for (const chave of await permissoesDesligadas(env)) {
+    if (TABELA_DA_LEITURA[chave] && cita(TABELA_DA_LEITURA[chave])) {
+      throw new McpError(`O proprietário desligou o acesso a "${TABELA_DA_LEITURA[chave]}" nas permissões.`, 'desligada');
+    }
+  }
   const { results: existentes } = await db.prepare(
     `SELECT name FROM sqlite_master WHERE type IN ('table', 'view')`
   ).all();
@@ -372,9 +412,16 @@ export const CRM_READ_TOOLS = [
   {
     name: 'crm_resumo_financeiro',
     title: 'CRM: resumo financeiro',
-    description: '[CRM] Entradas, saídas e lucro de um mês no CRM, mais o total a receber, vencido e a pagar. Sem mes, usa o mês atual.',
+    description: '[CRM] Como está o dinheiro em um mês: o que entrou e saiu, lucro, o que ainda vai entrar e sair, quanto deve sobrar, gastos por categoria e avisos. Serve também para meses futuros. Sem mes, usa o mês atual.',
     inputSchema: { type: 'object', properties: { mes: { type: 'string', description: 'AAAA-MM' } } },
     handler: resumoFinanceiro,
+  },
+  {
+    name: 'crm_listar_categorias',
+    title: 'CRM: categorias do Financeiro',
+    description: '[CRM] Categorias de entradas e saídas do Financeiro, com id e quantos lançamentos usam cada uma. Veja antes de lançar para escolher a certa.',
+    inputSchema: { type: 'object', properties: {} },
+    handler: listarCategorias,
   },
   {
     name: 'crm_esquema_banco',

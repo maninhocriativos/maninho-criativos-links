@@ -277,7 +277,13 @@ test('cada ferramenta de escrita tem um executor correspondente', () => {
     crm_propor_mensagem_cobranca: 'crm.mensagem.enviar',
     crm_propor_cliente: 'crm.cliente.salvar',
     crm_propor_orcamento: 'crm.orcamento.atualizar',
+    crm_propor_mensagem: 'crm.mensagem.livre',
+    crm_propor_cancelar_mensagem: 'crm.mensagem.cancelar',
+    crm_propor_envio_recibo: 'crm.recibo.enviar',
+    crm_propor_lembretes: 'crm.lembretes',
+    crm_propor_categoria: 'crm.categoria.salvar',
   };
+  for (const t of WRITE_TOOLS) assert.equal(t.acao, ferramentasDeEscrita[t.name], `${t.name} com a permissão errada`);
   assert.deepEqual(DECISION_TOOLS.map(t => t.name), ['aprovar_acao', 'recusar_acao']);
   assert.deepEqual(WRITE_TOOLS.map(t => t.name).sort(), Object.keys(ferramentasDeEscrita).sort());
   for (const executor of Object.values(ferramentasDeEscrita)) {

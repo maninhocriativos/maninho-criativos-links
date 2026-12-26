@@ -3,7 +3,8 @@
 
 import { McpError } from './_shared.js';
 import { autorizarPedido, lerPedido } from './oauth.js';
-import { approveAndRun, definirPolitica, listActions, listarPoliticas, reject } from './approvals.js';
+import { approveAndRun, listActions, reject } from './approvals.js';
+import { definirPermissao, listarPermissoes } from './permissoes.js';
 
 async function semQuebrar(fn) {
   try { return await fn(); } catch (error) {
@@ -19,8 +20,8 @@ export async function estadoDoPainel(env) {
       `SELECT id, tool, title, summary, preview, created_at, expires_at FROM mcp_actions
        WHERE status = 'pending' AND decided_at IS NULL AND expires_at > datetime('now') ORDER BY created_at DESC LIMIT 50`
     ).all(),
-    listActions(env, { status: 'todas', limit: 40 }),
-    listarPoliticas(env),
+    listActions(env, { status: 'todas', limit: 60 }),
+    listarPermissoes(env),
   ]);
   return {
     pendentes: pendentes.results || [],
@@ -41,7 +42,7 @@ export function decidirNoPainel(env, { id, decisao, quem } = {}) {
 export function permitirNoPainel(env, { tool, mode, quem } = {}) {
   return semQuebrar(async () => {
     if (!quem) throw new McpError('Falta quem está mudando', 'campo_invalido');
-    return definirPolitica(env, String(tool), String(mode), quem);
+    return definirPermissao(env, String(tool), String(mode), quem);
   });
 }
 

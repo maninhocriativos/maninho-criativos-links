@@ -6,22 +6,31 @@
 // hora, pelo mesmo executor, e fica marcada como auto_executed na trilha.
 
 import {
-  centsToBRL, McpError, oneOf, requireCents, requireDate, requireText, TELA_APROVACOES,
+  centsToBRL, McpError, oneOf, permissoesDesligadas, requireCents, requireDate, requireText, TELA_APROVACOES,
 } from './_shared.js';
 import { ACOES, approveAndRun, aprovarNaConversa, politicaDaAcao, propose, reject } from './approvals.js';
 import { FORMAS_PAGAMENTO, prepararBaixa, reais } from './crm.js';
 import {
-  prepararAlteracao, prepararCliente, prepararLancamento, prepararMensagem, prepararOrcamento, prepararProxima,
+  prepararAlteracao, prepararCancelamento, prepararCategoria, prepararCliente, prepararEnvioRecibo, prepararLancamento, prepararLembretes,
+  prepararLivre, prepararMensagem, prepararOrcamento, prepararProxima,
   RECORRENCIAS, SITUACOES_ORCAMENTO,
 } from './crm-escrita.js';
 
 async function registrar(env, session, { tool, title, summary, payload, preview }) {
   const quem = session?.subject || 'assistente';
+  // Criar a cobrança já com mensagem pede as duas permissões: o "direto" de uma
+  // não pode mandar WhatsApp ao cliente sem o aval da outra.
+  const precisa = tool === 'crm.lancamento.criar' && payload.mensagem ? [tool, 'crm.mensagem.enviar'] : [tool];
+  const fora = await permissoesDesligadas(env);
+  if (precisa.some(t => fora.has(t))) {
+    throw new McpError(`O proprietário desligou no CRM a permissão "${ACOES.find(a => a.tool === precisa.find(t => fora.has(t))).rotulo}". Avise-o e não tente por outro caminho.`, 'desligada');
+  }
   const id = await propose(env, { tool, title, summary, payload, preview, requestedBy: quem });
 
   // Se o dono já autorizou previamente este tipo de ação, ela sai na hora.
   // Continua registrada e auditada: muda só quem deu o aval, e quando.
-  if (await politicaDaAcao(env, tool) === 'automatico') {
+  const modos = await Promise.all(precisa.map(t => politicaDaAcao(env, t)));
+  if (modos.every(m => m === 'automatico')) {
     try {
       const { result } = await approveAndRun(env, id, `${quem} (autorização prévia)`, { previamenteAutorizada: true });
       return `## Feito
@@ -462,6 +471,7 @@ const ENVIO = {
 export const WRITE_TOOLS = [
   {
     name: 'propor_cliente',
+    acao: 'cliente.salvar',
     title: 'Propor cadastro/alteração de cliente',
     description: '[Site de links] Monta a proposta de criar ou atualizar um cliente. NÃO grava nada: a alteração só acontece depois que o dono aprovar na tela de aprovações. Informe id para atualizar um cliente existente.',
     inputSchema: {
@@ -485,6 +495,7 @@ export const WRITE_TOOLS = [
   },
   {
     name: 'propor_cobranca',
+    acao: 'cobranca.criar',
     title: 'Propor cobrança',
     description: '[Site de links] Monta a proposta de uma nova cobrança (entrada pendente). NÃO grava nada até o dono aprovar. Valores sempre em centavos inteiros.',
     inputSchema: {
@@ -505,6 +516,7 @@ export const WRITE_TOOLS = [
   },
   {
     name: 'propor_baixa_cobranca',
+    acao: 'cobranca.baixar',
     title: 'Propor baixa de cobrança',
     description: '[Site de links] Monta a proposta de marcar uma cobrança como paga. NÃO grava nada até o dono aprovar.',
     inputSchema: {
@@ -520,6 +532,7 @@ export const WRITE_TOOLS = [
   },
   {
     name: 'propor_despesa',
+    acao: 'despesa.criar',
     title: 'Propor despesa',
     description: '[Site de links] Monta a proposta de uma despesa. Fornecedor é obrigatório. Use escopo household para despesa pessoal. NÃO grava nada até o dono aprovar.',
     inputSchema: {
@@ -542,6 +555,7 @@ export const WRITE_TOOLS = [
   },
   {
     name: 'propor_projeto',
+    acao: 'projeto.salvar',
     title: 'Propor projeto',
     description: '[Site de links] Monta a proposta de criar ou atualizar um projeto de design (inclusive mudar status ou progresso). NÃO grava nada até o dono aprovar.',
     inputSchema: {
@@ -562,6 +576,7 @@ export const WRITE_TOOLS = [
   },
   {
     name: 'propor_produto_papelaria',
+    acao: 'papelaria.salvar',
     title: 'Propor produto de papelaria',
     description: '[Site de links] Monta a proposta de cadastrar ou atualizar um produto de papelaria com seus materiais. Calcula custo, lucro e margem na prévia. NÃO grava nada até o dono aprovar.',
     inputSchema: {
@@ -591,6 +606,7 @@ export const WRITE_TOOLS = [
   },
   {
     name: 'propor_alteracao_codigo',
+    acao: 'codigo.commit',
     title: 'Propor alteração de código',
     description: 'Monta a proposta de um commit no repositório do sistema. Envie o conteúdo COMPLETO de cada arquivo. Leia o arquivo antes com ler_arquivo_codigo. NÃO publica nada até o dono aprovar; a aprovação dispara o CI, que aplica migrations em produção e publica o site.',
     inputSchema: {
@@ -617,6 +633,7 @@ export const WRITE_TOOLS = [
   },
   {
     name: 'propor_deploy',
+    acao: 'deploy.publicar',
     title: 'Propor publicação',
     description: 'Monta a proposta de disparar um deploy na Cloudflare Pages. NÃO publica nada até o dono aprovar.',
     inputSchema: {
@@ -627,6 +644,7 @@ export const WRITE_TOOLS = [
   },
   {
     name: 'crm_propor_baixa_cobranca',
+    acao: 'crm.cobranca.baixar',
     title: 'CRM: propor baixa de cobrança',
     description: '[CRM] Monta a proposta de marcar como paga uma cobrança do CRM. NÃO grava nada até o dono aprovar, e não envia mensagem ao cliente. Pegue o id em crm_listar_cobrancas.',
     inputSchema: {
@@ -642,6 +660,7 @@ export const WRITE_TOOLS = [
   },
   {
     name: 'crm_propor_baixa_despesa',
+    acao: 'crm.despesa.baixar',
     title: 'CRM: propor baixa de despesa',
     description: '[CRM] Monta a proposta de marcar uma despesa do CRM como paga. NÃO grava nada até o dono aprovar. Pegue o id em crm_listar_despesas.',
     inputSchema: {
@@ -657,6 +676,7 @@ export const WRITE_TOOLS = [
   },
   {
     name: 'crm_propor_lancamento',
+    acao: 'crm.lancamento.criar',
     title: 'CRM: propor despesa ou cobrança',
     description: '[CRM] Monta a proposta de uma despesa (conta a pagar) ou de uma cobrança (conta a receber) no Financeiro do CRM. É a ferramenta padrão para cadastrar despesa ou cobrança. Valor em REAIS (1250.50), não em centavos. Para criar a cobrança e já cobrar o cliente no WhatsApp com link de pagamento, informe cliente_id e enviar_em. NÃO grava nada e não envia nada até o dono aprovar.',
     inputSchema: {
@@ -682,6 +702,7 @@ export const WRITE_TOOLS = [
   },
   {
     name: 'crm_propor_alteracao',
+    acao: 'crm.lancamento.alterar',
     title: 'CRM: propor alteração de despesa ou cobrança',
     description: '[CRM] Monta a proposta de alterar uma despesa ou cobrança do CRM, ou de cancelá-la (cancelar: true). Mande só os campos que mudam. Para marcar como paga, use as ferramentas de baixa. NÃO grava nada até o dono aprovar.',
     inputSchema: {
@@ -705,6 +726,7 @@ export const WRITE_TOOLS = [
   },
   {
     name: 'crm_propor_proxima',
+    acao: 'crm.lancamento.criar',
     title: 'CRM: propor a próxima de um lançamento que se repete',
     description: '[CRM] Monta a proposta de gerar a próxima ocorrência de uma cobrança ou despesa recorrente. NÃO grava nada até o dono aprovar.',
     inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'Id do lançamento atual' } }, required: ['id'] },
@@ -712,13 +734,90 @@ export const WRITE_TOOLS = [
   },
   {
     name: 'crm_propor_mensagem_cobranca',
+    acao: 'crm.mensagem.enviar',
     title: 'CRM: propor cobrança pelo WhatsApp',
     description: '[CRM] Monta a proposta de cobrar o cliente no WhatsApp por uma cobrança em aberto, com link de pagamento, agora ou em data marcada. A mensagem é real e vai para o cliente. NÃO grava nada e não envia nada até o dono aprovar. Se a cobrança for paga antes da hora marcada, o CRM não envia.',
     inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'Id da cobrança em crm_listar_cobrancas' }, ...ENVIO }, required: ['id'] },
     handler: proporCrm('crm.mensagem.enviar', prepararMensagem),
   },
   {
+    name: 'crm_propor_mensagem',
+    acao: 'crm.mensagem.livre',
+    title: 'CRM: propor mensagem ao cliente',
+    description: '[CRM] Monta a proposta de mandar uma mensagem de texto qualquer a um cliente pelo WhatsApp, agora ou em data marcada. A mensagem é real. Para cobrar com link de pagamento, use crm_propor_mensagem_cobranca. NÃO grava nada e não envia nada até o dono aprovar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cliente_id: { type: 'string', description: 'Id do cliente em crm_listar_clientes' },
+        mensagem: { type: 'string', description: 'Texto da mensagem. Pode usar {nome}.' },
+        enviar_em: ENVIO.enviar_em,
+      },
+      required: ['cliente_id', 'mensagem'],
+    },
+    handler: proporCrm('crm.mensagem.livre', prepararLivre),
+  },
+  {
+    name: 'crm_propor_cancelar_mensagem',
+    acao: 'crm.mensagem.cancelar',
+    title: 'CRM: propor cancelar mensagem programada',
+    description: '[CRM] Monta a proposta de cancelar uma mensagem de WhatsApp que ainda não saiu. NÃO grava nada até o dono aprovar.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'Id em crm_listar_mensagens' } }, required: ['id'] },
+    handler: proporCrm('crm.mensagem.cancelar', prepararCancelamento),
+  },
+  {
+    name: 'crm_propor_envio_recibo',
+    acao: 'crm.recibo.enviar',
+    title: 'CRM: propor envio de recibo',
+    description: '[CRM] Monta a proposta de mandar ao cliente, pelo WhatsApp, o PDF de um recibo já emitido. O envio é real. Recibo novo é emitido na tela Recibos. NÃO grava nada e não envia nada até o dono aprovar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Id em crm_listar_recibos' },
+        enviar_em: ENVIO.enviar_em,
+        mensagem: { type: 'string', description: 'Texto próprio, se o proprietário pedir. Pode usar {nome}.' },
+      },
+      required: ['id'],
+    },
+    handler: proporCrm('crm.recibo.enviar', prepararEnvioRecibo),
+  },
+  {
+    name: 'crm_propor_lembretes',
+    acao: 'crm.lembretes',
+    title: 'CRM: propor ajuste dos lembretes',
+    description: '[CRM] Monta a proposta de ligar, desligar ou ajustar os lembretes automáticos: o que vai ao cliente antes do vencimento e o aviso de contas a pagar para o proprietário. Mande só o que muda. NÃO grava nada até o dono aprovar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cobrar_clientes: { type: 'boolean' },
+        dias_antes_cliente: { type: 'integer', description: '0 a 15' },
+        avisar_contas: { type: 'boolean' },
+        dias_antes_contas: { type: 'integer', description: '0 a 15' },
+        avisar_mes_apertado: { type: 'boolean', description: 'Avisar uma vez por mês quando a previsão ficar abaixo do mínimo' },
+        minimo_do_mes: { type: 'number', description: 'Quanto precisa sobrar por mês, em reais' },
+        whatsapp_aviso: { type: 'string', description: 'Com DDD. Quem recebe os avisos' },
+      },
+    },
+    handler: proporCrm('crm.lembretes', prepararLembretes),
+  },
+  {
+    name: 'crm_propor_categoria',
+    acao: 'crm.categoria.salvar',
+    title: 'CRM: propor categoria do Financeiro',
+    description: '[CRM] Monta a proposta de criar uma categoria (tipo e nome), renomear (id e nome) ou apagar (id e apagar). Apagar não apaga lançamentos. NÃO grava nada até o dono aprovar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Só para renomear ou apagar, como em crm_listar_categorias' },
+        tipo: { type: 'string', enum: ['despesa', 'cobranca'] },
+        nome: { type: 'string' },
+        apagar: { type: 'boolean' },
+      },
+    },
+    handler: proporCrm('crm.categoria.salvar', prepararCategoria),
+  },
+  {
     name: 'crm_propor_cliente',
+    acao: 'crm.cliente.salvar',
     title: 'CRM: propor cadastro ou alteração de cliente',
     description: '[CRM] Monta a proposta de cadastrar um cliente no CRM ou de alterar um que já existe (com id). Mande só os campos conhecidos ou que mudam. NÃO grava nada até o dono aprovar.',
     inputSchema: {
@@ -742,6 +841,7 @@ export const WRITE_TOOLS = [
   },
   {
     name: 'crm_propor_orcamento',
+    acao: 'crm.orcamento.atualizar',
     title: 'CRM: propor atualização de orçamento',
     description: '[CRM] Monta a proposta de mudar a situação de um pedido de orçamento ou de somar uma anotação interna. NÃO grava nada até o dono aprovar.',
     inputSchema: {

@@ -28,38 +28,39 @@ function d1(schema) {
 
 const CRM = `
 CREATE TABLE users (id TEXT, email TEXT, password_hash TEXT);
-CREATE TABLE settings (key TEXT, value TEXT);
+CREATE TABLE settings (key TEXT, value TEXT, updated_at TEXT);
 CREATE TABLE integrations (id TEXT, secret_fields TEXT);
 CREATE TABLE user_invites (token_hash TEXT);
 CREATE TABLE whatsapp_messages (phone TEXT, body TEXT);
 CREATE TABLE cofre_futuro (segredo TEXT);
-CREATE TABLE whatsapp_schedule (id TEXT PRIMARY KEY, client_id TEXT, client_name TEXT, phone TEXT NOT NULL, transaction_id TEXT,
+CREATE TABLE whatsapp_schedule (id TEXT PRIMARY KEY, client_id TEXT, client_name TEXT, phone TEXT NOT NULL, transaction_id TEXT, receipt_id TEXT,
   message TEXT NOT NULL, scheduled_at TEXT, sent_at TEXT, status TEXT, error TEXT, created_by TEXT, created_at TEXT);
-CREATE TABLE categories (id TEXT, name TEXT, type TEXT);
-INSERT INTO categories VALUES ('cat1', 'Aluguel', 'saida');
+CREATE TABLE categories (id TEXT, name TEXT, type TEXT, color TEXT);
+INSERT INTO categories (id, name, type) VALUES ('cat1', 'Aluguel', 'saida');
 CREATE TABLE audit_logs (id TEXT, user_id TEXT, action TEXT, entity TEXT, entity_id TEXT, metadata TEXT,
   ip_address TEXT, user_agent TEXT, created_at TEXT);
 CREATE TABLE clients (id TEXT, name TEXT, document TEXT, phone TEXT, whatsapp TEXT, email TEXT,
   responsible TEXT, payment_day INTEGER, monthly_amount REAL, address TEXT, notes TEXT, instagram TEXT,
   registered_at TEXT, updated_at TEXT);
 CREATE TABLE receipts (id TEXT, number TEXT, client_name TEXT, service_description TEXT, amount REAL,
-  payment_method TEXT, issued_at TEXT, created_at TEXT);
+  payment_method TEXT, issued_at TEXT, created_at TEXT, client_id TEXT, has_file INTEGER DEFAULT 0);
 CREATE TABLE transactions (id TEXT PRIMARY KEY, type TEXT, category_id TEXT, description TEXT, client_id TEXT,
   client_name TEXT, amount REAL, competence_date TEXT, due_date TEXT, paid_at TEXT, status TEXT,
   payment_method TEXT, notes TEXT, recurrence TEXT DEFAULT 'none', payment_link TEXT, created_at TEXT, updated_at TEXT);
 INSERT INTO users VALUES ('u1', 'pessoa@exemplo.com', 'HASH-SECRETO');
-INSERT INTO settings VALUES ('whatsapp_auth', 'TOKEN-SECRETO');
+INSERT INTO settings (key, value) VALUES ('whatsapp_auth', 'TOKEN-SECRETO'), ('company', '{"companyName":"Teste","chargeAutoDays":3}');
 INSERT INTO integrations VALUES ('i1', 'TOKEN-SECRETO');
 INSERT INTO cofre_futuro VALUES ('TOKEN-SECRETO');
 INSERT INTO clients (id, name, document, phone, whatsapp, email, responsible, payment_day, monthly_amount) VALUES ('00000000-0000-4000-8000-0000000000c1', 'Cliente | Um', '', '', '(92) 99999-0000', 'um@exemplo.com', '', 10, 100.5);
-INSERT INTO receipts VALUES ('r1', '0001', 'Cliente Um', 'Arte', 80, 'pix', '2026-05-01', '2026-05-01');`;
+INSERT INTO receipts (id, number, client_name, service_description, amount, payment_method, issued_at, created_at) VALUES ('r1', '0001', 'Cliente Um', 'Arte', 80, 'pix', '2026-05-01', '2026-05-01');`;
 
 export const id = n => `00000000-0000-4000-8000-00000000000${n}`;
 const SITE = `
 CREATE TABLE mcp_actions (id TEXT PRIMARY KEY, tool TEXT, title TEXT, summary TEXT, payload TEXT, preview TEXT,
   status TEXT DEFAULT 'pending', result TEXT, requested_by TEXT, created_at TEXT DEFAULT (datetime('now')),
   decided_at TEXT, decided_by TEXT, expires_at TEXT, auto_executed INTEGER DEFAULT 0);
-CREATE TABLE mcp_tool_policy (tool TEXT PRIMARY KEY, mode TEXT);
+CREATE TABLE mcp_tool_policy (tool TEXT PRIMARY KEY, mode TEXT, updated_by TEXT, updated_at TEXT);
+CREATE TABLE mcp_tool_blocked (tool TEXT PRIMARY KEY, updated_by TEXT, updated_at TEXT);
 CREATE TABLE mcp_audit (kind TEXT, tool TEXT, detail TEXT, subject TEXT);
 CREATE TABLE leads (id INTEGER, name TEXT, phone TEXT, email TEXT, instagram TEXT, service TEXT, budget TEXT,
   message TEXT, origin TEXT, status TEXT, created_at TEXT, internal_notes TEXT, updated_at TEXT);

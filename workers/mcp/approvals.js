@@ -1,24 +1,32 @@
 // Fila de aprovacao. A IA nunca escreve no sistema: ela registra uma proposta
 // aqui, o dono abre a tela, confere e aprova. So a aprovacao executa.
 
-import { audit, centsToBRL, McpError, TELA_APROVACOES } from './_shared.js';
+import { audit, centsToBRL, McpError, permissoesDesligadas, TELA_APROVACOES } from './_shared.js';
 import { baixarCobrancaCrm, baixarDespesaCrm } from './crm.js';
 import {
-  alterarLancamentoCrm, atualizarOrcamento, criarLancamentoCrm, enviarMensagemCrm, salvarClienteCrm,
+  alterarLancamentoCrm, atualizarOrcamento, cancelarMensagemCrm, configurarLembretes, criarLancamentoCrm, salvarCategoriaCrm,
+  enviarLivreCrm, enviarMensagemCrm, enviarReciboCrm, salvarClienteCrm,
 } from './crm-escrita.js';
 
 const ACTION_TTL_HOURS = 72;
 
 // Ações do assistente, com o rótulo que o dono vê na tela de permissões.
-const DO_CRM = 'CRM (crm.maninhocriativos.com.br)';
+const FINANCEIRO = 'Financeiro do CRM';
+const WHATSAPP = 'WhatsApp e lembretes';
+const CADASTROS = 'Clientes e orçamentos do CRM';
 export const ACOES = [
-  { tool: 'crm.lancamento.criar', rotulo: 'Criar despesa ou cobrança', area: DO_CRM },
-  { tool: 'crm.lancamento.alterar', rotulo: 'Alterar ou cancelar despesa ou cobrança', area: DO_CRM },
-  { tool: 'crm.cobranca.baixar', rotulo: 'Dar baixa em cobrança', area: DO_CRM },
-  { tool: 'crm.despesa.baixar', rotulo: 'Dar baixa em despesa', area: DO_CRM },
-  { tool: 'crm.mensagem.enviar', rotulo: 'Enviar cobrança ao cliente pelo WhatsApp', area: DO_CRM },
-  { tool: 'crm.cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: DO_CRM },
-  { tool: 'crm.orcamento.atualizar', rotulo: 'Atualizar pedido de orçamento', area: DO_CRM },
+  { tool: 'crm.lancamento.criar', rotulo: 'Criar despesa ou cobrança', area: FINANCEIRO },
+  { tool: 'crm.lancamento.alterar', rotulo: 'Alterar ou cancelar despesa ou cobrança', area: FINANCEIRO },
+  { tool: 'crm.cobranca.baixar', rotulo: 'Dar baixa em cobrança', area: FINANCEIRO },
+  { tool: 'crm.despesa.baixar', rotulo: 'Dar baixa em despesa', area: FINANCEIRO },
+  { tool: 'crm.categoria.salvar', rotulo: 'Criar, renomear ou apagar categoria', area: FINANCEIRO },
+  { tool: 'crm.mensagem.enviar', rotulo: 'Enviar cobrança ao cliente', area: WHATSAPP },
+  { tool: 'crm.mensagem.livre', rotulo: 'Enviar outra mensagem ao cliente', area: WHATSAPP },
+  { tool: 'crm.recibo.enviar', rotulo: 'Enviar recibo ao cliente', area: WHATSAPP },
+  { tool: 'crm.mensagem.cancelar', rotulo: 'Cancelar mensagem programada', area: WHATSAPP },
+  { tool: 'crm.lembretes', rotulo: 'Ligar e ajustar os lembretes de vencimento', area: WHATSAPP },
+  { tool: 'crm.cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: CADASTROS },
+  { tool: 'crm.orcamento.atualizar', rotulo: 'Atualizar pedido de orçamento', area: CADASTROS },
   { tool: 'cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: 'Clientes e projetos do site' },
   { tool: 'projeto.salvar', rotulo: 'Criar ou atualizar projeto', area: 'Clientes e projetos do site' },
   { tool: 'cobranca.criar', rotulo: 'Criar cobrança', area: 'Financeiro do site' },
@@ -76,7 +84,7 @@ export async function propose(env, { tool, title, summary = '', payload = {}, pr
 export async function listActions(env, { status = 'pending', limit = 20 } = {}) {
   const where = status === 'todas' ? '1=1' : 'status = ?';
   const statement = status === 'todas'
-    ? env.DB.prepare(`SELECT id, tool, title, summary, status, result, created_at, decided_at, auto_executed FROM mcp_actions WHERE ${where} ORDER BY created_at DESC LIMIT ?`).bind(limit)
+    ? env.DB.prepare(`SELECT id, tool, title, summary, preview, status, result, created_at, decided_at, decided_by, auto_executed FROM mcp_actions WHERE ${where} ORDER BY created_at DESC LIMIT ?`).bind(limit)
     : env.DB.prepare(`SELECT id, tool, title, summary, status, result, created_at, decided_at, auto_executed FROM mcp_actions WHERE ${where} ORDER BY created_at DESC LIMIT ?`).bind(status, limit);
   const { results } = await statement.all();
   return results || [];
@@ -151,6 +159,9 @@ export async function aprovarNaConversa(env, id, subject, fala) {
   if (!action) throw new McpError('Ação não encontrada', 'nao_encontrada');
   if (ACOES.find(a => a.tool === action.tool)?.sensivel) {
     throw new McpError(`Esta ação mexe no site no ar e só pode ser aprovada na tela: ${TELA_APROVACOES}`, 'so_na_tela');
+  }
+  if ((await permissoesDesligadas(env)).has(action.tool)) {
+    throw new McpError('O proprietário desligou esta permissão no CRM depois da proposta. Nada foi alterado.', 'desligada');
   }
   await audit(env, 'aprovada_na_conversa', { tool: action.tool, detail: `${id}: "${fala}"`, subject });
   return { action, ...await approveAndRun(env, id, `${subject} (na conversa)`) };
@@ -349,6 +360,11 @@ export const EXECUTORS = {
   'crm.cobranca.baixar': baixarCobrancaCrm,
   'crm.despesa.baixar': baixarDespesaCrm,
   'crm.mensagem.enviar': enviarMensagemCrm,
+  'crm.mensagem.livre': enviarLivreCrm,
+  'crm.mensagem.cancelar': cancelarMensagemCrm,
+  'crm.recibo.enviar': enviarReciboCrm,
+  'crm.categoria.salvar': salvarCategoriaCrm,
+  'crm.lembretes': configurarLembretes,
   'crm.cliente.salvar': salvarClienteCrm,
   'crm.orcamento.atualizar': atualizarOrcamento,
   'despesa.criar': criarDespesa,

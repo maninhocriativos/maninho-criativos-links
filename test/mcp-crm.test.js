@@ -29,10 +29,10 @@ test('clientes, orçamentos, recibos e resumo vêm do banco certo', async () => 
   assert.match(await usar(env, 'crm_listar_orcamentos', { situacao: 'new' }), /Pessoa Teste/);
   assert.match(await usar(env, 'crm_listar_recibos'), /0001/);
   const resumo = await usar(env, 'crm_resumo_financeiro', { mes: '2026-05' });
-  assert.match(resumo, /Entradas: R\$\s1\.000,00/);
-  assert.match(resumo, /A receber: 3 cobrança\(s\), R\$\s550,30/);
-  assert.match(resumo, /já venceram: 2, R\$\s500,30/);
-  assert.match(resumo, /A pagar: 1 conta\(s\), R\$\s70,00/);
+  assert.match(resumo, /Já entrou: R\$\s1\.000,00/);
+  assert.match(resumo, /A receber: 3, R\$\s550,30/);
+  assert.match(resumo, /já venceram \(fora da previsão\): 2, R\$\s500,30/);
+  assert.match(resumo, /A pagar: 1, R\$\s70,00/);
   await assert.rejects(() => usar(env, 'crm_resumo_financeiro', { mes: '2026-13' }), /AAAA-MM/);
 });
 
@@ -121,7 +121,7 @@ test('a proposta recusa dado errado antes de entrar na fila', async () => {
 
 test('com "pode fazer direto", a baixa sai na hora e fica marcada', async () => {
   const env = ambiente();
-  env.DB.banco.exec("INSERT INTO mcp_tool_policy VALUES ('crm.cobranca.baixar', 'automatico')");
+  env.DB.banco.exec("INSERT INTO mcp_tool_policy (tool, mode) VALUES ('crm.cobranca.baixar', 'automatico')");
   assert.match(await usar(env, 'crm_propor_baixa_cobranca', baixa(1)), /^## Feito/m);
   assert.equal(linhaDe(env, 1).status, 'pago');
   assert.equal(env.DB.banco.prepare('SELECT auto_executed FROM mcp_actions').get().auto_executed, 1);
@@ -216,7 +216,7 @@ test('a página do CRM lista, decide e muda permissões', async () => {
   const a = await propor(env, 1);
   const antes = await estadoDoPainel(env);
   assert.equal(antes.pendentes.length, 1);
-  assert.equal(antes.permissoes.length, ACOES.length);
+  assert.equal(antes.permissoes.filter(p => p.tipo === 'acao').length, ACOES.length);
   assert.ok((await decidirNoPainel(env, { id: a, decisao: 'aprovar' })).erro, 'sem saber quem é, recusa');
   assert.match((await decidirNoPainel(env, { id: a, decisao: 'aprovar', quem: 'dono@exemplo.com' })).resultado, /baixada como paga/);
   assert.match((await decidirNoPainel(env, { id: a, decisao: 'recusar', quem: 'dono@exemplo.com' })).erro, /já está como/);

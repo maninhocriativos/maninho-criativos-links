@@ -132,3 +132,14 @@ export function oneOf(value, options, field, fallback) {
   }
   return result;
 }
+
+// Permissões que o dono desligou na tela. Sem a tabela (migração 0030), nada está desligado.
+export async function permissoesDesligadas(env) {
+  try {
+    const { results } = await env.DB.prepare('SELECT tool FROM mcp_tool_blocked').all();
+    return new Set((results || []).map(l => l.tool));
+  } catch (error) {
+    if (/no such table/i.test(error?.message || '')) return new Set();
+    throw error;
+  }
+}
