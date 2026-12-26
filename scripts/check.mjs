@@ -9,7 +9,10 @@ function walk(dir) {
   });
 }
 
-const files = [...walk('functions'), ...walk('public'), ...walk('workers'), ...walk('site'), ...walk('manitinha'), ...walk('manitinha-links')].filter(f => extname(f) === '.js');
+// Raízes verificadas: o site/painel (functions, public), os Workers e o
+// Maninho Hub, que é um projeto Pages próprio em hub/.
+const roots = ['functions', 'public', 'workers', 'hub/functions', 'hub/public', 'site/functions', 'site/public', 'manitinha/public', 'manitinha-links/public', 'pacote-conector', 'exemplo-crm', 'scripts'].filter(existsSync);
+const files = roots.flatMap(walk).filter(f => ['.js', '.mjs'].includes(extname(f)) && !f.includes('node_modules'));
 let failed = false;
 for (const file of files) {
   const result = spawnSync(process.execPath, ['--check', file], { stdio: 'inherit' });
@@ -23,13 +26,23 @@ for (const file of files) {
     failed = true;
   }
 }
-for (const root of ['public', 'site/public', 'manitinha/public', 'manitinha-links/public']) for (const file of walk(root).filter(f => extname(f) === '.html')) {
-  const source = readFileSync(file, 'utf8');
-  for (const match of source.matchAll(/(?:src|href)="([^"#]+)"/g)) {
-    const ref = match[1];
-    if (/^(?:https?:|mailto:|tel:|\/api\/|\/uploads\/|\/$)/.test(ref)) continue;
-    const local = join(root, ref.split('?')[0].replace(/^\//, ''));
-    if (!existsSync(local)) { console.error(`Missing static reference ${ref} in ${file}`); failed = true; }
+for (const staticRoot of ['public', 'hub/public', 'site/public', 'manitinha/public', 'manitinha-links/public'].filter(existsSync)) {
+  for (const file of walk(staticRoot).filter(f => extname(f) === '.html')) {
+    const source = readFileSync(file, 'utf8');
+    for (const match of source.matchAll(/(?:src|href)="([^"#]+)"/g)) {
+      const ref = match[1];
+      if (/^(?:https?:|mailto:|tel:|\/api\/|\/uploads\/|\/$)/.test(ref)) continue;
+      const local = join(staticRoot, ref.split('?')[0].replace(/^\//, ''));
+      // O Cloudflare Pages serve /privacidade a partir de privacidade.html, e
+      // as rotas internas do Hub (/instagram, /anuncios, /configuracoes) vêm de
+      // funções. Um link sem extensão não é referência quebrada.
+      const comHtml = `${local}.html`;
+      const rotaDeFuncao = existsSync(join(staticRoot, '..', 'functions', `${ref.replace(/^\//, '')}.js`));
+      if (!existsSync(local) && !existsSync(comHtml) && !rotaDeFuncao) {
+        console.error(`Missing static reference ${ref} in ${file}`);
+        failed = true;
+      }
+    }
   }
 }
 if (failed) process.exit(1);

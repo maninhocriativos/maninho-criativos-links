@@ -1,0 +1,19 @@
+# Exemplo das variáveis locais do Maninho Hub — SEM credenciais de verdade.
+# Copie para hub/.dev.vars (que está no .gitignore) e preencha.
+#
+# Chave mestra da criptografia dos segredos: 32 bytes em base64.
+# Gere uma com:  node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+# NUNCA use o App Secret da Meta aqui.
+HUB_ENCRYPTION_KEY="troque-por-32-bytes-em-base64"
+
+# Conta do proprietário, a mesma do painel.
+ADMIN_EMAIL="voce@exemplo.com"
+ADMIN_PASSWORD="sua-senha-do-painel"
+
+# Opcional: App Secret vindo do cofre do servidor em vez do banco.
+# Definido aqui, a tela de Configurações só mostra a origem e o estado.
+# META_APP_SECRET=""
+
+# Opcional: host de envio da Graph API, caso a Meta publique outro
+# para o Login Unificado. Padrão: https://graph.facebook.com
+# HUB_GRAPH_HOST_ENVIO=""

@@ -1,0 +1,21 @@
+name = "maninho-hub"
+compatibility_date = "2026-09-04"
+pages_build_output_dir = "public"
+
+[vars]
+# Origem HTTPS confiavel: as URLs de redirecionamento e de webhook sao montadas
+# a partir daqui, nunca do cabecalho Host.
+PUBLIC_HUB_URL = "https://maninhohub.maninhocriativos.com.br"
+HUB_AMBIENTE = "teste"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "maninho-links-db"
+database_id = "807715b6-58cd-4b3f-894d-1920ff97ff68"
+migrations_dir = "../migrations"
+
+# Mídia do Direct (áudio e imagem). Reaproveita o bucket que já existe, com
+# prefixo próprio: nada de infraestrutura nova só para isto.
+[[r2_buckets]]
+binding = "MIDIA"
+bucket_name = "maninho-criativos-storage"

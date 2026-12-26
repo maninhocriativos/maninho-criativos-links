@@ -4,3 +4,9 @@ dist/
 .env
 .env.local
 *.log
+
+# Variáveis locais do Maninho Hub (wrangler pages dev)
+.dev.vars
+hub/.dev.vars
+exemplo-crm/config.json
+exemplo-crm/dados/

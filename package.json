@@ -17,7 +17,10 @@
     "db:migrate:prod": "wrangler d1 migrations apply maninho-links-db --remote",
     "check": "node scripts/check.mjs",
     "test": "node --test",
-    "mcp:secrets": "node scripts/mcp-secrets.mjs"
+    "mcp:secrets": "node scripts/mcp-secrets.mjs",
+    "dev:hub": "node scripts/hub-dev.mjs",
+    "deploy:hub": "wrangler pages deploy public --cwd hub --project-name=maninho-hub --branch=main",
+    "db:migrate:hub": "wrangler d1 migrations apply maninho-links-db --local --cwd hub --persist-to .wrangler/state"
   },
   "devDependencies": {
     "sharp": "^0.35.4",

@@ -1,0 +1,528 @@
+openapi: 3.1.0
+info:
+  title: Maninho Hub — API de integração (v1)
+  version: "1.0.0"
+  description: |
+    API servidor a servidor para o **backend de um CRM** conectar e operar o
+    Instagram Direct de uma empresa pelo Maninho Hub.
+
+    ## Como autenticar
+
+    Toda rota usa `Authorization: Bearer <credencial da instalação>`. A
+    credencial é opaca, exclusiva por instalação (CRM + empresa + ambiente),
+    emitida no painel do Hub e mostrada **uma única vez**.
+
+    Ela mora no cofre do backend do CRM. **Nunca** vá para o navegador do
+    usuário final.
+
+    ## De onde vem a empresa
+
+    A empresa é derivada **sempre** da credencial validada. A API nunca aceita
+    um identificador de empresa enviado pelo cliente como autorização — por
+    isso nenhuma rota recebe `empresa_id`.
+
+    ## Onde fica o histórico
+
+    O Hub processa, identifica a empresa e **encaminha**. Para empresas com CRM
+    próprio, o texto das mensagens não é guardado no Hub: ele viaja no evento e
+    o histórico mora no banco do CRM. `GET /instagram/conversas/{id}/mensagens`
+    devolve `texto_disponivel: false` nesse caso.
+
+    ## Erros
+
+    Todo erro é `{ "erro": { "codigo": "...", "mensagem": "..." } }`. O código é
+    estável e serve para o CRM tratar; a mensagem é para pessoas, em pt-BR.
+
+servers:
+  - url: https://maninhohub.maninhocriativos.com.br/api/v1
+    description: Produção
+  - url: http://127.0.0.1:8788/api/v1
+    description: Desenvolvimento local
+
+security:
+  - credencialDaInstalacao: []
+
+tags:
+  - name: Conexão
+    description: Fluxo de autorização iniciado no CRM.
+  - name: Perfis
+    description: Contas profissionais do Instagram da empresa.
+  - name: Conversas
+    description: Leitura e resposta.
+  - name: Eventos
+    description: Fila por cursor — é por aqui que a mensagem chega ao CRM.
+
+paths:
+  /instagram/conexoes/iniciar:
+    post:
+      tags: [Conexão]
+      summary: Cria a transação de conexão e devolve o link temporário
+      description: |
+        Chame depois de validar, do lado do CRM, a sessão do gestor, a função
+        dele e o CSRF. Abra `url` no navegador do gestor: o link é de uso único
+        e vale poucos minutos.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [gestor_ref, sessao_ref]
+              properties:
+                gestor_ref:
+                  type: string
+                  maxLength: 120
+                  description: Referência opaca do gestor no CRM. Use um hash, não o e-mail.
+                sessao_ref:
+                  type: string
+                  maxLength: 160
+                  description: Referência opaca da sessão do CRM. Conferida no resgate.
+                retorno_url:
+                  type: string
+                  format: uri
+                  description: Opcional. Se vier, precisa ser exatamente a cadastrada para a instalação.
+      responses:
+        "200":
+          description: Transação criada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  transacao_id: { type: integer }
+                  url: { type: string, format: uri, description: Abra no navegador do gestor. }
+                  expira_em_segundos: { type: integer, example: 600 }
+                  empresa: { $ref: "#/components/schemas/Empresa" }
+                  aviso: { type: string }
+        "400": { $ref: "#/components/responses/Erro" }
+        "401": { $ref: "#/components/responses/NaoAutorizado" }
+        "403": { $ref: "#/components/responses/Proibido" }
+        "503": { $ref: "#/components/responses/Erro" }
+
+  /instagram/conexoes/resgatar:
+    post:
+      tags: [Conexão]
+      summary: Resgata o resultado da autorização, uma única vez
+      description: |
+        O navegador volta à `retorno_url` com `?conexao=ok&ref=…`. Quem troca a
+        referência por dados é o **backend** do CRM, com a mesma credencial,
+        o mesmo `gestor_ref` e o mesmo `sessao_ref` do início.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [referencia, gestor_ref, sessao_ref]
+              properties:
+                referencia: { type: string }
+                gestor_ref: { type: string }
+                sessao_ref: { type: string }
+      responses:
+        "200":
+          description: Perfis elegíveis
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  transacao_id: { type: integer }
+                  empresa: { $ref: "#/components/schemas/Empresa" }
+                  portfolio: { type: string }
+                  perfis:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        ig_user_id: { type: string }
+                        username: { type: string }
+                        disponivel: { type: boolean }
+                        ja_vinculado: { type: boolean }
+                        motivo: { type: string, description: Preenchido quando indisponível, sem revelar a outra empresa. }
+                  troca_de_portfolio:
+                    type: boolean
+                    description: A empresa já tem outro portfólio autorizado. Exige `confirmar_troca` na confirmação.
+                  aviso: { type: string }
+        "409":
+          description: Referência inválida, já usada, expirada ou de outra origem
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Erro" }
+
+  /instagram/conexoes/confirmar:
+    post:
+      tags: [Conexão]
+      summary: Confirma os perfis escolhidos e inscreve no webhook
+      description: |
+        Só aqui o token pendente vira conexão. Cada perfil é inscrito em
+        `messages` individualmente; a falha de um não derruba os outros.
+        O cliente **não** configura webhook no painel da Meta.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [transacao_id, ig_user_ids]
+              properties:
+                transacao_id: { type: integer }
+                ig_user_ids:
+                  type: array
+                  items: { type: string }
+                  description: Só identificadores que vieram no resgate. Nada vem marcado por padrão.
+                confirmar_troca:
+                  type: boolean
+                  default: false
+      responses:
+        "200":
+          description: Perfis vinculados
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  autorizacao_id: { type: integer }
+                  perfis:
+                    type: array
+                    items: { $ref: "#/components/schemas/PerfilConfirmado" }
+                  recusados:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        ig_user_id: { type: string }
+                        motivo: { type: string }
+                  aviso: { type: string }
+        "403":
+          description: "`perfil_nao_autorizado` — algum identificador não pertence a esta transação"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Erro" } } }
+        "409":
+          description: "`troca_requer_confirmacao` ou `perfil_em_outra_empresa`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Erro" } } }
+
+  /instagram/perfis:
+    get:
+      tags: [Perfis]
+      summary: Lista os perfis da empresa autenticada
+      responses:
+        "200":
+          description: Perfis
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  empresa: { $ref: "#/components/schemas/Empresa" }
+                  ambiente: { type: string, enum: [teste, producao] }
+                  perfis:
+                    type: array
+                    items: { $ref: "#/components/schemas/Perfil" }
+
+  /instagram/perfis/{id}/testar:
+    post:
+      tags: [Perfis]
+      summary: Verifica autorização e inscrição — sem enviar mensagem
+      parameters: [{ $ref: "#/components/parameters/IdDoPerfil" }]
+      responses:
+        "200":
+          description: Resultado da verificação
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  autorizacao: { type: string, example: valida }
+                  webhook: { type: string, enum: [assinado, pendente] }
+                  campos: { type: array, items: { type: string } }
+                  resultado: { type: string }
+        "404": { $ref: "#/components/responses/NaoEncontrado" }
+
+  /instagram/perfis/{id}/inscrever:
+    post:
+      tags: [Perfis]
+      summary: Repete a inscrição em `messages` com segurança
+      description: Pode ser chamado quantas vezes for preciso; não duplica nada.
+      parameters: [{ $ref: "#/components/parameters/IdDoPerfil" }]
+      responses:
+        "200":
+          description: Estado da inscrição
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  webhook: { type: string, enum: [assinado, pendente] }
+                  erro: { type: string }
+        "404": { $ref: "#/components/responses/NaoEncontrado" }
+        "503":
+          description: "`webhook_nao_configurado` — falta configurar o webhook do aplicativo no Hub"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Erro" } } }
+
+  /instagram/perfis/{id}:
+    delete:
+      tags: [Perfis]
+      summary: Desconecta apenas este perfil
+      description: |
+        Os demais perfis da mesma autorização continuam funcionando. O token só
+        é eliminado quando este era o último. **O histórico não é apagado.**
+      parameters: [{ $ref: "#/components/parameters/IdDoPerfil" }]
+      responses:
+        "200":
+          description: Desconectado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  token_eliminado: { type: boolean }
+        "404": { $ref: "#/components/responses/NaoEncontrado" }
+
+  /instagram/conversas:
+    get:
+      tags: [Conversas]
+      summary: Lista conversas da empresa, com cursor
+      parameters:
+        - { name: depois_de, in: query, schema: { type: integer, default: 0 }, description: Cursor — id da última conversa vista. }
+        - { name: limite, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+        - { name: perfil_id, in: query, schema: { type: integer }, description: Filtra por perfil. }
+      responses:
+        "200":
+          description: Conversas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  empresa: { $ref: "#/components/schemas/Empresa" }
+                  janela_horas: { type: integer, example: 24 }
+                  historico_no_hub: { type: boolean }
+                  conversas: { type: array, items: { $ref: "#/components/schemas/Conversa" } }
+                  cursor: { type: integer }
+                  tem_mais: { type: boolean }
+
+  /instagram/conversas/{id}/mensagens:
+    get:
+      tags: [Conversas]
+      summary: Lê mensagens da conversa autorizada
+      parameters:
+        - { $ref: "#/components/parameters/IdDaConversa" }
+        - { name: depois_de, in: query, schema: { type: integer, default: 0 } }
+        - { name: limite, in: query, schema: { type: integer, default: 100, maximum: 200 } }
+      responses:
+        "200":
+          description: Mensagens
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  janela: { $ref: "#/components/schemas/Janela" }
+                  texto_disponivel:
+                    type: boolean
+                    description: |
+                      `false` quando a empresa guarda o histórico no próprio CRM:
+                      o campo `texto` vem vazio de propósito.
+                  mensagens: { type: array, items: { $ref: "#/components/schemas/Mensagem" } }
+                  cursor: { type: integer }
+                  tem_mais: { type: boolean }
+        "404": { $ref: "#/components/responses/NaoEncontrado" }
+    post:
+      tags: [Conversas]
+      summary: Responde por texto
+      description: |
+        O Hub determina o perfil remetente e o destinatário **pela conversa** —
+        o CRM não os informa. A janela de resposta da Meta é conferida no
+        servidor.
+      parameters:
+        - { $ref: "#/components/parameters/IdDaConversa" }
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string, maxLength: 120 }
+          description: Repetir a mesma chave não envia de novo; devolve `repetida: true`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [texto]
+              properties:
+                texto: { type: string, maxLength: 1000, description: Até 1.000 bytes em UTF-8. }
+      responses:
+        "200":
+          description: Enviada (ou já havia sido)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  repetida: { type: boolean }
+                  mensagem: { $ref: "#/components/schemas/Mensagem" }
+        "400": { $ref: "#/components/responses/Erro" }
+        "404": { $ref: "#/components/responses/NaoEncontrado" }
+        "409":
+          description: "`fora_da_janela` — a Meta não permite responder agora"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Erro" } } }
+
+  /instagram/eventos:
+    get:
+      tags: [Eventos]
+      summary: Consome a fila de eventos por cursor
+      description: |
+        É por aqui que a mensagem chega ao CRM. Guarde o `cursor` devolvido e
+        mande-o em `depois_de` na próxima chamada. Se o CRM ficar fora do ar,
+        volte com o último cursor: nada se perde dentro da retenção.
+
+        Tipos: `mensagem.recebida`, `mensagem.enviada`, `mensagem.confirmada`,
+        `conexao.confirmada`, `perfil.desconectado`.
+      parameters:
+        - { name: depois_de, in: query, schema: { type: integer, default: 0 } }
+        - { name: limite, in: query, schema: { type: integer, default: 100, maximum: 500 } }
+      responses:
+        "200":
+          description: Eventos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  retencao_dias: { type: integer, example: 7 }
+                  eventos: { type: array, items: { $ref: "#/components/schemas/Evento" } }
+                  cursor: { type: integer }
+                  tem_mais: { type: boolean }
+
+components:
+  securitySchemes:
+    credencialDaInstalacao:
+      type: http
+      scheme: bearer
+      description: Credencial opaca da instalação, emitida no painel do Hub.
+
+  parameters:
+    IdDoPerfil:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer }
+      description: Id do perfil **no Hub** (não o `ig_user_id`).
+    IdDaConversa:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer }
+
+  responses:
+    Erro:
+      description: Requisição inválida
+      content: { application/json: { schema: { $ref: "#/components/schemas/Erro" } } }
+    NaoAutorizado:
+      description: "`credencial_ausente` ou `credencial_invalida`"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Erro" } } }
+    Proibido:
+      description: "`instalacao_suspensa`, `empresa_inativa` ou `ambiente_incorreto`"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Erro" } } }
+    NaoEncontrado:
+      description: |
+        `nao_encontrado`. A mesma resposta para "não existe" e "é de outra
+        empresa": o Hub não confirma a existência de dados alheios.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Erro" } } }
+
+  schemas:
+    Erro:
+      type: object
+      properties:
+        erro:
+          type: object
+          properties:
+            codigo: { type: string, example: credencial_invalida }
+            mensagem: { type: string }
+    Empresa:
+      type: object
+      properties:
+        id: { type: integer }
+        nome: { type: string }
+        slug: { type: string }
+    Perfil:
+      type: object
+      properties:
+        id: { type: integer }
+        ig_user_id: { type: string }
+        username: { type: string }
+        portfolio: { type: string }
+        status:
+          type: string
+          enum: [aguardando_configuracao, autorizado, webhook_pendente, pronto_para_teste, ativo, reconexao_necessaria]
+        status_rotulo: { type: string }
+        webhook: { type: string, enum: [assinado, pendente] }
+        ultima_atividade_em: { type: string, nullable: true }
+        erro: { type: string }
+    PerfilConfirmado:
+      type: object
+      properties:
+        id: { type: integer }
+        ig_user_id: { type: string }
+        username: { type: string }
+        status: { type: string }
+        webhook: { type: string, enum: [assinado, pendente] }
+        erro: { type: string }
+    Contato:
+      type: object
+      properties:
+        participante_id: { type: string, description: IGSID, no escopo daquela conta. }
+        nome: { type: string }
+        arroba: { type: string }
+        username: { type: string }
+        foto: { type: string, description: URL da CDN da Meta. Expira — renove pelo Hub. }
+    Conversa:
+      type: object
+      properties:
+        id: { type: integer }
+        canal: { type: string, example: instagram }
+        perfil: { $ref: "#/components/schemas/Perfil" }
+        contato: { $ref: "#/components/schemas/Contato" }
+        ultima_mensagem_em: { type: string, nullable: true }
+        ultima_entrada_em: { type: string, nullable: true }
+        nao_lidas: { type: integer }
+        pode_responder: { type: boolean }
+        motivo_bloqueio: { type: string }
+    Mensagem:
+      type: object
+      properties:
+        id: { type: integer }
+        direcao: { type: string, enum: [entrada, saida] }
+        mid: { type: string }
+        tipo: { type: string, enum: [texto, anexo_nao_suportado, evento_nao_suportado] }
+        texto: { type: string }
+        aviso: { type: string }
+        status: { type: string, enum: [recebida, enviando, enviada, falhou] }
+        ocorrido_em: { type: string }
+    Janela:
+      type: object
+      properties:
+        permitido: { type: boolean }
+        motivo: { type: string }
+        horas: { type: integer, example: 24 }
+    Evento:
+      type: object
+      properties:
+        id: { type: integer, description: Use como cursor. }
+        tipo: { type: string }
+        conversa_id: { type: integer, nullable: true }
+        conta_id: { type: integer, nullable: true }
+        ocorrido_em: { type: string }
+        dados:
+          type: object
+          description: |
+            Em `mensagem.recebida` e `mensagem.enviada`: `mid`, `tipo`, `texto`,
+            `aviso`, `ocorrido_em`, `participante_id`, `conta` e `midia_tipo`.
+
+            `midia_tipo` e vazio quando nao ha anexo; senao vale `imagem`,
+            `audio`, `video` ou `arquivo`. O arquivo NAO viaja no evento: ele e
+            baixado depois, em tarefa propria, pelo endereco de midia da
+            conversa. Campo aditivo: um consumidor antigo que o ignore segue
+            funcionando.

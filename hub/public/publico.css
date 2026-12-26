@@ -1,0 +1,203 @@
+/* ════════════════════════════════════════
+   Maninho Hub — páginas públicas
+   Política de privacidade, termos de serviço e exclusão de dados.
+   São as URLs que o painel da Meta exige, então precisam abrir sem login,
+   sem JavaScript e lendo bem no celular.
+   ════════════════════════════════════════ */
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+
+:root {
+  --bg:        #07090f;
+  --marinho:   #0b1b33;
+  --superficie:  #10151f;
+  --superficie2: #141b28;
+  --border:    rgba(255,255,255,.09);
+  --border2:   rgba(255,255,255,.16);
+  --text:      #eef2f8;
+  --text2:     #9aa7bc;
+  --text3:     #65738a;
+  --accent:    #0070f3;
+  --accent-h:  #2b8bff;
+  --accent-soft: rgba(0,112,243,.13);
+  --verde:     #16c47f;
+  --ambar:     #f5a623;
+  --radius:    12px;
+  --radius-g:  20px;
+  --font:      'Inter', system-ui, -apple-system, sans-serif;
+}
+
+html { scroll-behavior: smooth; scroll-padding-top: 86px; }
+body {
+  min-height: 100%;
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.68;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--accent-h); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent-h); outline-offset: 3px; border-radius: 6px; }
+
+.pular { position: absolute; left: -999px; top: 8px; z-index: 60; background: var(--accent); color: #fff; padding: 10px 14px; border-radius: 8px; }
+.pular:focus { left: 12px; }
+
+/* ── Barra ── */
+.barra {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  padding: 14px 24px; border-bottom: 1px solid var(--border);
+  background: rgba(7,9,15,.86); backdrop-filter: blur(10px);
+}
+.marca { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -.035em; font-size: 1.02rem; color: var(--text); }
+.marca span { color: var(--accent-h); }
+.barra nav { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.barra nav a {
+  font-size: .84rem; font-weight: 550; color: var(--text2);
+  padding: 6px 11px; border-radius: 999px; border: 1px solid transparent;
+}
+.barra nav a:hover { color: var(--text); background: rgba(255,255,255,.05); text-decoration: none; }
+.barra nav a[aria-current="page"] { color: #fff; background: var(--accent-soft); border-color: rgba(0,112,243,.3); }
+
+/* ── Capa ── */
+.capa {
+  position: relative; overflow: hidden;
+  padding: 54px 24px 46px;
+  background:
+    radial-gradient(900px 420px at 10% 0%, rgba(0,112,243,.2), transparent 62%),
+    linear-gradient(135deg, var(--marinho) 0%, #0a1222 55%, var(--bg) 100%);
+  border-bottom: 1px solid var(--border);
+}
+.capa::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .45;
+  background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
+                    linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+  background-size: 46px 46px;
+  mask-image: radial-gradient(70% 70% at 25% 10%, #000, transparent);
+}
+.capa-conteudo { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; }
+.etiqueta {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: .72rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase;
+  color: var(--accent-h); background: var(--accent-soft);
+  border: 1px solid rgba(0,112,243,.26); border-radius: 999px; padding: 5px 12px; margin-bottom: 16px;
+}
+.capa h1 { font-size: clamp(1.7rem, 1.2rem + 1.8vw, 2.6rem); font-weight: 800; letter-spacing: -.035em; line-height: 1.14; }
+.capa p.chamada { color: var(--text2); margin-top: 14px; max-width: 70ch; font-size: 1.02rem; }
+.capa .datas { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+.data-selo {
+  font-size: .78rem; color: var(--text2); background: rgba(255,255,255,.05);
+  border: 1px solid var(--border2); border-radius: 999px; padding: 5px 12px;
+}
+.data-selo strong { color: var(--text); font-weight: 650; }
+
+/* ── Corpo ── */
+.folha { max-width: 1180px; margin: 0 auto; padding: 38px 24px 70px; display: grid; gap: 38px; grid-template-columns: 250px minmax(0, 1fr); align-items: start; }
+
+.sumario { position: sticky; top: 86px; }
+.sumario p { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--text3); font-weight: 700; margin-bottom: 10px; }
+.sumario ol { list-style: none; counter-reset: s; display: grid; gap: 2px; }
+.sumario li { counter-increment: s; }
+.sumario a {
+  display: block; font-size: .85rem; color: var(--text2); padding: 6px 10px;
+  border-left: 2px solid var(--border); border-radius: 0 7px 7px 0;
+}
+.sumario a::before { content: counter(s) '. '; color: var(--text3); }
+.sumario a:hover { color: var(--text); background: rgba(255,255,255,.04); border-left-color: var(--accent); text-decoration: none; }
+
+.conteudo { min-width: 0; }
+.conteudo h2 {
+  font-size: 1.22rem; font-weight: 750; letter-spacing: -.02em;
+  margin: 40px 0 12px; padding-top: 6px; scroll-margin-top: 90px;
+}
+.conteudo h2:first-of-type { margin-top: 0; }
+.conteudo h3 { font-size: 1rem; font-weight: 700; margin: 22px 0 8px; }
+.conteudo p { margin-bottom: 14px; color: var(--text2); }
+.conteudo p strong, .conteudo li strong { color: var(--text); font-weight: 650; }
+.conteudo ul, .conteudo ol { margin: 0 0 16px 22px; color: var(--text2); }
+.conteudo li { margin-bottom: 8px; }
+.conteudo li::marker { color: var(--text3); }
+code {
+  font-family: ui-monospace, 'Cascadia Code', monospace; font-size: .86em;
+  background: rgba(255,255,255,.06); border: 1px solid var(--border);
+  border-radius: 6px; padding: 1px 6px; color: var(--text);
+}
+
+/* ── Blocos de destaque ── */
+.resumo {
+  background: linear-gradient(135deg, rgba(0,112,243,.12), rgba(0,112,243,.03));
+  border: 1px solid rgba(0,112,243,.26); border-radius: var(--radius-g);
+  padding: 22px 24px; margin-bottom: 34px;
+}
+.resumo strong.titulo { display: block; font-size: .74rem; letter-spacing: .09em; text-transform: uppercase; color: var(--accent-h); margin-bottom: 8px; }
+.resumo p { color: var(--text); margin-bottom: 0; font-size: 1.02rem; }
+
+.nota { border-left: 3px solid var(--ambar); background: rgba(245,166,35,.07); border-radius: 0 var(--radius) var(--radius) 0; padding: 14px 18px; margin: 0 0 18px; }
+.nota p:last-child { margin-bottom: 0; }
+.nota.bom { border-left-color: var(--verde); background: rgba(22,196,127,.07); }
+
+.lista-cartoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.cartao-info { background: var(--superficie); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
+.cartao-info h3 { margin: 0 0 6px; font-size: .95rem; }
+.cartao-info p { font-size: .88rem; margin-bottom: 0; }
+
+.tabela { width: 100%; border-collapse: collapse; font-size: .9rem; margin-bottom: 18px; display: block; overflow-x: auto; }
+.tabela th, .tabela td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.tabela th { color: var(--text3); font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; white-space: nowrap; }
+.tabela td { color: var(--text2); }
+.tabela tr:last-child td { border-bottom: 0; }
+
+.passos-numerados { list-style: none; counter-reset: p; margin: 0 0 20px; display: grid; gap: 12px; }
+.passos-numerados li {
+  counter-increment: p; position: relative; padding: 16px 18px 16px 56px;
+  background: var(--superficie); border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text2); margin: 0;
+}
+.passos-numerados li::before {
+  content: counter(p); position: absolute; left: 17px; top: 15px;
+  width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent-h); font-size: .8rem; font-weight: 750;
+}
+/* Só o título do passo vira bloco. Qualquer destaque no meio do texto continua
+   em linha — senão um caminho de menu com várias palavras em negrito quebra
+   numa linha por palavra. */
+.passos-numerados li > strong:first-child { display: block; color: var(--text); margin-bottom: 3px; }
+.passos-numerados li strong { color: var(--text); font-weight: 650; }
+
+.contato {
+  background: var(--superficie2); border: 1px solid var(--border2); border-radius: var(--radius-g);
+  padding: 24px 26px; margin-top: 38px;
+}
+.contato h2 { margin-top: 0; }
+.contato p:last-child { margin-bottom: 0; }
+
+/* ── Rodapé ── */
+.rodape { border-top: 1px solid var(--border); padding: 30px 24px 44px; background: #05070c; }
+.rodape-conteudo { max-width: 1180px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
+.rodape nav { display: flex; gap: 16px; flex-wrap: wrap; margin-left: auto; }
+.rodape a { font-size: .86rem; color: var(--text2); }
+.rodape a:hover { color: var(--text); }
+.rodape .aviso { font-size: .8rem; color: var(--text3); width: 100%; }
+
+@media (max-width: 980px) {
+  .folha { grid-template-columns: 1fr; gap: 26px; padding-top: 28px; }
+  .sumario { position: static; border-bottom: 1px solid var(--border); padding-bottom: 18px; }
+  .sumario ol { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); display: grid; }
+}
+
+@media (max-width: 640px) {
+  body { font-size: 14.5px; }
+  .barra { padding: 12px 16px; gap: 12px; }
+  .barra nav { margin-left: 0; width: 100%; }
+  .capa { padding: 36px 16px 32px; }
+  .folha { padding: 24px 16px 54px; }
+  .conteudo h2 { font-size: 1.12rem; margin-top: 32px; }
+  .rodape { padding: 24px 16px 36px; }
+  .rodape nav { margin-left: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
