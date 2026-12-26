@@ -54,9 +54,9 @@ export function normalizeInstagram(value) {
   return /^(?=.*[a-z0-9])[a-z0-9._]{1,30}$/.test(user) ? `@${user}` : '';
 }
 
-// Formulários da página da Manitinha: não pedem e-mail nem faixa de orçamento.
+// Formulários das páginas da Manitinha (campanhas e links): não pedem e-mail nem faixa de orçamento.
 // A chave é a origem enviada pela página; o texto é o que aparece no CRM.
-const MANITINHA = 'https://manitinha.maninhocriativos.com.br';
+const MANITINHA = ['https://manitinha.maninhocriativos.com.br', 'https://linksmanitinha.maninhocriativos.com.br'];
 const FORMULARIOS = {
   prompts_acesso: ['Manitinha: conhecer os prompts', 'Coleção Maninho Prompts'],
   prompts_duvida: ['Manitinha: dúvida', 'Dúvida'],
@@ -71,7 +71,7 @@ async function saveRequest(env, request, body) {
   const requestId = text(body.request_id, { max: 60 });
   if (!/^[0-9a-f-]{36}$/i.test(requestId)) throw new HttpError(400, 'Pedido inválido');
   const recusar = (field, error) => json({ error, field }, 400);
-  const daManitinha = request.headers.get('Origin') === MANITINHA;
+  const daManitinha = MANITINHA.includes(request.headers.get('Origin'));
   const formulario = daManitinha && Object.hasOwn(FORMULARIOS, body.origin) ? FORMULARIOS[body.origin] : null;
   if (daManitinha && !formulario) throw new HttpError(400, 'Pedido inválido');
 
@@ -103,8 +103,8 @@ async function saveRequest(env, request, body) {
   return json({ ok: true }, 201);
 }
 
-// O site principal e a página da Manitinha enviam a partir de outro endereço.
-const SITES = ['https://www.maninhocriativos.com.br', MANITINHA];
+// O site principal e as páginas da Manitinha enviam a partir de outro endereço.
+const SITES = ['https://www.maninhocriativos.com.br', ...MANITINHA];
 function liberar(request, response) {
   const origin = request.headers.get('Origin');
   response.headers.set('Vary', 'Origin');

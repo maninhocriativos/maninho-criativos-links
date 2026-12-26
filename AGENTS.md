@@ -229,11 +229,12 @@ Projeto Pages **próprio** (`maninho-manitinha`), em `manitinha/`, no mesmo mode
 
 ## 7.12 Links da Manitinha (`linksmanitinha.maninhocriativos.com.br`)
 
-Projeto Pages **próprio** (`maninho-manitinha-links`), em `manitinha-links/`. Deploy: `npm run deploy:manitinha-links`; o CI **não** publica. Criada em 2026-12-25, sem Figma, a pedido do dono.
+Projeto Pages **próprio** (`maninho-manitinha-links`), em `manitinha-links/`. Deploy: `npm run deploy:manitinha-links`; o CI **não** publica. Refeita em 2026-12-26 a partir da página "Manitinha • Links" do Figma "Maninho-criativos". Guia em `manitinha-links/README.md`.
 
-- Uma foto e seis botões. No computador, a Manitinha fica fixa à esquerda e troca de pose conforme o botão (`data-pose`); no celular cada botão tem a miniatura `rosto-<pose>.webp`.
-- Os botões Contratar, mascote e prompts abrem direto o formulário da página da Manitinha pelos endereços `#contratar`, `#criar-mascote` e `#prompts` (`PELO_LINK` em `manitinha/public/script.js`). Esta página não tem formulário nem envia dados.
-- As fotos são cópias das de `manitinha/public/assets/imagens`. O rosa `#d81b60` é o do vestido dela e só aparece nesta página.
+- Capa, cartões de contato (contratar, campanhas, mascote, prompts, Instagram e Maninho), oito campanhas com galeria de três fotos e chamada final.
+- **Tem formulários próprios** (contratar, mascote e prompts), iguais aos da seção 7.11 e enviados para a mesma `POST /api/leads`. A API aceita os dois endereços da Manitinha (`MANITINHA` em `functions/api/leads.js`). Mudou o formulário ou a galeria em uma página? Mude na outra.
+- As fotos das campanhas são cópias das de `manitinha/public/assets/imagens`.
+- Captura longa do Chrome sem tela esconde a frase à direita da capa; no navegador ela aparece. Confira com captura da janela visível.
 
 ## 7.13 Portfólio (`links.maninhocriativos.com.br/portfolio.html`)
 

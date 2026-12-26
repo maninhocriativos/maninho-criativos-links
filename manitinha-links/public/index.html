@@ -19,66 +19,140 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/assets/icones/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/assets/fontes/montserrat.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=1">
+<link rel="preload" href="/assets/imagens/capa.webp" as="image">
+<link rel="stylesheet" href="/style.css?v=2">
 </head>
 <body>
+<header class="capa" id="topo">
+  <img class="sombra s1" src="/assets/imagens/pose-2.webp" width="506" height="1012" alt="">
+  <img class="sombra s2" src="/assets/imagens/pose-3.webp" width="506" height="1012" alt="">
+  <div class="luz"></div>
+  <p class="letreiro" aria-hidden="true">MANITINHA</p>
+  <button type="button" class="ela" aria-label="Mandar um beijo para a Manitinha"><img src="/assets/imagens/capa.webp" width="1012" height="1124" alt="Manitinha, modelo virtual 3D, de vestido rosa" fetchpriority="high"></button>
+  <div class="apaga"></div>
+  <nav aria-label="Principal"><a class="marca" href="https://links.maninhocriativos.com.br/" target="_blank" rel="noopener" aria-label="Maninho Criativos"><b>maninho</b> criativos</a><a class="perfil" href="https://www.instagram.com/manitinhaa/" target="_blank" rel="noopener"><svg class="insta" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="2.5" width="15" height="15" rx="4.17"/><circle cx="10" cy="10" r="3.67"/><circle class="ponto" cx="14.58" cy="5.5" r=".6"/></svg>@manitinhaa</a></nav>
+  <div class="assinatura" aria-hidden="true"><i></i><svg class="estrela" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0C11 8 12 9 20 10C12 11 11 12 10 20C9 12 8 11 0 10C8 9 9 8 10 0Z"/></svg><i></i></div>
+  <div class="identidade"><p><svg class="estrela" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0C11 8 12 9 20 10C12 11 11 12 10 20C9 12 8 11 0 10C8 9 9 8 10 0Z"/></svg>Modelo virtual&nbsp; 3D<svg class="estrela" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0C11 8 12 9 20 10C12 11 11 12 10 20C9 12 8 11 0 10C8 9 9 8 10 0Z"/></svg></p><h1>Manitinha</h1></div>
+  <div class="historia"><svg class="estrela" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0C11 8 12 9 20 10C12 11 11 12 10 20C9 12 8 11 0 10C8 9 9 8 10 0Z"/></svg><p>Moda, beleza e música.<br>Uma nova história a cada campanha.</p></div>
+  <a class="descer" href="#links"><svg viewBox="0 0 19 19" aria-hidden="true"><path d="M9.5 2.4v13.4M14.25 11.1L9.5 15.8L4.75 11.1"/></svg>Meus links</a>
+</header>
+
 <main>
-  <div class="figura">
-    <button type="button" id="figura" aria-label="Mandar um beijo para a Manitinha">
-      <img class="ativa" data-pose="pose-4" src="/assets/imagens/pose-4.webp" width="506" height="1012" alt="Manitinha, modelo virtual 3D, acenando" fetchpriority="high">
-    </button>
+<section class="links" id="links" aria-label="Meus links">
+  <ul>
+    <li class="revela"><button data-form="publi" type="button" class="link proposta">
+      <img src="/assets/imagens/pose-2.webp" width="506" height="1012" alt=""><span class="veu"></span>
+      <span class="dizer"><span class="categoria"><svg class="estrela" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0C11 8 12 9 20 10C12 11 11 12 10 20C9 12 8 11 0 10C8 9 9 8 10 0Z"/></svg>Publicidade</span><strong><span>Contratar a</span> Manitinha</strong><span class="bt">Pedir proposta</span></span>
+    </button></li>
+    <li class="revela"><a href="#campanhas" class="link campanhas">
+      <img src="/assets/imagens/musica-1.webp" width="506" height="1012" alt=""><span class="veu"></span>
+      <span class="dizer"><span class="categoria"><svg class="estrela" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0C11 8 12 9 20 10C12 11 11 12 10 20C9 12 8 11 0 10C8 9 9 8 10 0Z"/></svg>Portfólio</span><strong><span>Ver as</span> campanhas</strong><span class="bt">Ver 8 ensaios</span></span>
+    </a></li>
+    <li class="revela"><button data-form="mascote" type="button" class="link mascote">
+      <img src="/assets/imagens/heroina-1.webp" width="506" height="1012" alt=""><span class="veu"></span>
+      <span class="dizer"><span class="categoria"><svg class="estrela" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0C11 8 12 9 20 10C12 11 11 12 10 20C9 12 8 11 0 10C8 9 9 8 10 0Z"/></svg>Personagens</span><strong><span>Criar meu</span> mascote 3D</strong><span class="bt">Criar personagem</span></span>
+    </button></li>
+    <li class="revela"><a href="https://www.instagram.com/manitinhaa/" target="_blank" rel="noopener" class="link seguir">
+      <img src="/assets/imagens/pose-3.webp" width="506" height="1012" alt=""><span class="veu"></span>
+      <span class="dizer"><span class="categoria"><svg class="estrela" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0C11 8 12 9 20 10C12 11 11 12 10 20C9 12 8 11 0 10C8 9 9 8 10 0Z"/></svg>Bastidores</span><strong><span>Seguir no</span> Instagram</strong><span class="bt">@manitinhaa</span></span>
+    </a></li>
+    <li class="revela"><button data-form="acesso" type="button" class="link prompts">
+      <img src="/assets/imagens/fitness.webp" width="506" height="1012" alt=""><span class="veu"></span>
+      <span class="dizer"><span class="categoria"><svg class="estrela" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0C11 8 12 9 20 10C12 11 11 12 10 20C9 12 8 11 0 10C8 9 9 8 10 0Z"/></svg>Criação com IA</span><strong><span>Pedir os</span> prompts</strong><span class="bt">Quero acesso</span></span>
+    </button></li>
+    <li class="revela"><a href="https://links.maninhocriativos.com.br/" target="_blank" rel="noopener" class="link estudio">
+      <img src="/assets/imagens/estudio.webp" width="800" height="800" alt=""><span class="veu"></span>
+      <span class="dizer"><span class="categoria"><svg class="estrela" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0C11 8 12 9 20 10C12 11 11 12 10 20C9 12 8 11 0 10C8 9 9 8 10 0Z"/></svg>Estúdio criativo</span><strong><span>Conhecer a</span> Maninho</strong><span class="bt">Visitar estúdio</span></span>
+    </a></li>
+  </ul>
+</section>
+
+<section class="campanhas" id="campanhas">
+  <div class="divisor" aria-hidden="true"><i></i><svg class="estrela" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 0C11 8 12 9 20 10C12 11 11 12 10 20C9 12 8 11 0 10C8 9 9 8 10 0Z"/></svg><i></i></div>
+  <h2>Campanhas</h2>
+  <p>Escolha um ensaio para ver as três poses.</p>
+  <ul>
+    <li class="revela"><button type="button" class="card" data-ensaio="perfumaria" data-titulo="Perfumaria" data-texto="O perfume em três momentos, do primeiro toque à apresentação do frasco.">
+      <span class="moldura"><img src="/assets/imagens/perfumaria.webp" width="506" height="1012" alt="" loading="lazy"></span>
+      <span class="nome">Perfumaria<i aria-hidden="true">+</i></span>
+    </button></li>
+    <li class="revela"><button type="button" class="card" data-ensaio="fitness" data-titulo="Moda fitness" data-texto="Em movimento, na pausa para ajustar o tênis e com uma segunda peça da coleção.">
+      <span class="moldura"><img src="/assets/imagens/fitness.webp" width="506" height="1012" alt="" loading="lazy"></span>
+      <span class="nome">Moda fitness<i aria-hidden="true">+</i></span>
+    </button></li>
+    <li class="revela"><button type="button" class="card" data-ensaio="pele" data-titulo="Cuidados com a pele" data-texto="A textura do creme, o ritual de cuidado e a embalagem em destaque.">
+      <span class="moldura"><img src="/assets/imagens/pele.webp" width="506" height="1012" alt="" loading="lazy"></span>
+      <span class="nome">Cuidados com a pele<i aria-hidden="true">+</i></span>
+    </button></li>
+    <li class="revela"><button type="button" class="card" data-ensaio="praia" data-titulo="Moda praia" data-texto="O biquíni azul-petróleo visto de frente, de meio perfil e de costas sob a luz do fim de tarde.">
+      <span class="moldura"><img src="/assets/imagens/praia-1.webp" width="506" height="1012" alt="" loading="lazy"></span>
+      <span class="nome">Moda praia<i aria-hidden="true">+</i></span>
+    </button></li>
+    <li class="revela"><button type="button" class="card" data-ensaio="lingerie" data-titulo="Lingerie" data-texto="O bordado vinho em três ângulos, do caimento do robe ao fecho do corpete.">
+      <span class="moldura"><img src="/assets/imagens/lingerie-1.webp" width="506" height="1012" alt="" loading="lazy"></span>
+      <span class="nome">Lingerie<i aria-hidden="true">+</i></span>
+    </button></li>
+    <li class="revela"><button type="button" class="card" data-ensaio="acessorios" data-titulo="Acessórios" data-texto="A mesma bolsa no braço, no colo e em primeiro plano, com a alça à mostra.">
+      <span class="moldura"><img src="/assets/imagens/acessorios-1.webp" width="506" height="1012" alt="" loading="lazy"></span>
+      <span class="nome">Acessórios<i aria-hidden="true">+</i></span>
+    </button></li>
+    <li class="revela"><button type="button" class="card" data-ensaio="musica" data-titulo="Música ao vivo" data-texto="Guitarra branca e jaqueta de paetês para três momentos da Manitinha no palco.">
+      <span class="moldura"><img src="/assets/imagens/musica-1.webp" width="506" height="1012" alt="" loading="lazy"></span>
+      <span class="nome">Música ao vivo<i aria-hidden="true">+</i></span>
+    </button></li>
+    <li class="revela"><button type="button" class="card" data-ensaio="heroina" data-titulo="Heroína Maninho" data-texto="Jaqueta azul, saia plissada e botas com detalhes em ciano sobre a cidade.">
+      <span class="moldura"><img src="/assets/imagens/heroina-1.webp" width="506" height="1012" alt="" loading="lazy"></span>
+      <span class="nome">Heroína Maninho<i aria-hidden="true">+</i></span>
+    </button></li>
+  </ul>
+</section>
+
+<section class="sobre">
+  <p class="letreiro" aria-hidden="true">MANITINHA</p>
+  <img class="revela" src="/assets/imagens/acenando.webp" width="506" height="1012" alt="Manitinha acenando" loading="lazy">
+  <div class="conversa revela">
+    <p class="olho">Sobre mim</p>
+    <h2>Oi, sou a <b>Manitinha.</b></h2>
+    <p>Sou a modelo virtual 3D da Maninho Criativos. Posso apresentar seu perfume, vestir sua coleção ou subir ao palco no seu próximo clipe.</p>
+    <p class="forte">O que vamos criar juntos?</p>
+    <button type="button" class="botao" data-form="publi">Contratar a Manitinha</button>
   </div>
-  <div class="conteudo">
-    <header>
-      <h1>Manitinha</h1>
-      <p>Oi! Sou a modelo virtual 3D da Maninho Criativos. Por onde a gente começa?</p>
-    </header>
-    <ul class="links">
-      <li><a class="principal" href="https://manitinha.maninhocriativos.com.br/#contratar" data-pose="pose-2">
-        <img src="/assets/imagens/rosto-pose-2.webp" width="330" height="330" alt="">
-        <span><strong>Contratar a Manitinha</strong><small>Sua marca no TikTok, em Reels, Stories e anúncios</small></span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-      </a></li>
-      <li><a href="https://manitinha.maninhocriativos.com.br/#campanhas" data-pose="musica-1">
-        <img src="/assets/imagens/rosto-musica-1.webp" width="330" height="330" alt="">
-        <span><strong>Ver as campanhas</strong><small>Oito campanhas conceituais, três poses em cada</small></span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-      </a></li>
-      <li><a href="https://manitinha.maninhocriativos.com.br/#criar-mascote" data-pose="heroina-1">
-        <img src="/assets/imagens/rosto-heroina-1.webp" width="330" height="330" alt="">
-        <span><strong>Criar meu mascote</strong><small>Um personagem 3D só da sua marca</small></span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-      </a></li>
-      <li><a href="https://www.instagram.com/manitinhaa/" data-pose="pose-3" target="_blank" rel="noopener">
-        <img src="/assets/imagens/rosto-pose-3.webp" width="330" height="330" alt="">
-        <span><strong>Seguir @manitinhaa</strong><small>Looks, produtos e bastidores no Instagram</small></span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-      </a></li>
-      <li><a href="https://manitinha.maninhocriativos.com.br/#prompts" data-pose="acessorios">
-        <img src="/assets/imagens/rosto-acessorios.webp" width="330" height="330" alt="">
-        <span><strong>Pedir os prompts</strong><small>Textos prontos para criar suas cenas com IA</small></span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-      </a></li>
-      <li><a href="https://links.maninhocriativos.com.br/" data-pose="pose-1">
-        <img src="/assets/imagens/rosto-pose-1.webp" width="330" height="330" alt="">
-        <span><strong>Conhecer a Maninho</strong><small>O estúdio que criou a Manitinha</small></span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-      </a></li>
-    </ul>
-    <section aria-labelledby="t-campanhas">
-      <h2 id="t-campanhas">Já me viu nestas campanhas?</h2>
-      <ul class="fotos" tabindex="0" aria-label="Campanhas da Manitinha">
-        <li><a href="https://manitinha.maninhocriativos.com.br/#campanhas"><img src="/assets/imagens/perfumaria.webp" width="506" height="1012" alt="Manitinha na campanha Perfumaria" loading="lazy"><span>Perfumaria</span></a></li>
-        <li><a href="https://manitinha.maninhocriativos.com.br/#campanhas"><img src="/assets/imagens/musica-1.webp" width="506" height="1012" alt="Manitinha na campanha Música ao vivo" loading="lazy"><span>Música ao vivo</span></a></li>
-        <li><a href="https://manitinha.maninhocriativos.com.br/#campanhas"><img src="/assets/imagens/fitness.webp" width="506" height="1012" alt="Manitinha na campanha Moda fitness" loading="lazy"><span>Moda fitness</span></a></li>
-        <li><a href="https://manitinha.maninhocriativos.com.br/#campanhas"><img src="/assets/imagens/heroina-1.webp" width="506" height="1012" alt="Manitinha na campanha Heroína Maninho" loading="lazy"><span>Heroína Maninho</span></a></li>
-        <li><a href="https://manitinha.maninhocriativos.com.br/#campanhas"><img src="/assets/imagens/pele.webp" width="506" height="1012" alt="Manitinha na campanha Cuidados com a pele" loading="lazy"><span>Cuidados com a pele</span></a></li>
-        <li><a href="https://manitinha.maninhocriativos.com.br/#campanhas"><img src="/assets/imagens/acessorios.webp" width="506" height="1012" alt="Manitinha na campanha Acessórios" loading="lazy"><span>Acessórios</span></a></li>
-      </ul>
-    </section>
-    <footer><a href="https://www.maninhocriativos.com.br/">© 2026 Maninho Criativos</a></footer>
-  </div>
+</section>
 </main>
-<script src="/script.js?v=1" defer></script>
+
+<footer><a class="marca" href="https://links.maninhocriativos.com.br/" target="_blank" rel="noopener" aria-label="Maninho Criativos"><b>maninho</b> criativos</a><a class="perfil" href="https://www.instagram.com/manitinhaa/" target="_blank" rel="noopener"><svg class="insta" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="2.5" width="15" height="15" rx="4.17"/><circle cx="10" cy="10" r="3.67"/><circle class="ponto" cx="14.58" cy="5.5" r=".6"/></svg>@manitinhaa</a><a class="voltar" href="#topo">Voltar ao topo</a></footer>
+
+<dialog class="ensaio" id="ensaio" aria-labelledby="ensaio-titulo">
+  <div class="foto"><img src="/assets/imagens/perfumaria.webp" width="506" height="1012" alt=""></div>
+  <p class="selo"><span class="so-amplo">Manitinha &nbsp;&nbsp; / &nbsp;&nbsp; Portfólio</span><span class="so-celular">Manitinha &nbsp;&nbsp; / &nbsp;&nbsp; <i>01 de 03</i></span></p>
+  <button type="button" class="redondo fechar" aria-label="Fechar"><img src="/assets/icones/fechar.svg" width="20" height="20" alt=""></button>
+  <div class="conceito"><h2 id="ensaio-titulo"></h2><p></p></div>
+  <button type="button" class="redondo anterior" aria-label="Foto anterior"><img src="/assets/icones/anterior.svg" width="20" height="20" alt=""></button>
+  <p class="conta" aria-live="polite"></p>
+  <button type="button" class="redondo proxima" aria-label="Próxima foto"><img src="/assets/icones/proxima.svg" width="20" height="20" alt=""></button>
+  <div class="miniaturas"><button type="button" aria-label="Ver foto 1"><img src="/assets/imagens/perfumaria-1.webp" width="500" height="1001" alt="" loading="lazy"></button><button type="button" aria-label="Ver foto 2"><img src="/assets/imagens/perfumaria-2.webp" width="500" height="1001" alt="" loading="lazy"></button><button type="button" aria-label="Ver foto 3"><img src="/assets/imagens/perfumaria-3.webp" width="500" height="1001" alt="" loading="lazy"></button></div>
+  <button type="button" class="botao" data-form="publi">Contratar a Manitinha</button>
+</dialog>
+
+<dialog class="pedido" id="pedido" aria-labelledby="pedido-titulo">
+  <div class="topo"><p class="selo"></p><button type="button" class="fechar" aria-label="Fechar">×</button></div>
+  <form novalidate>
+    <div class="apresenta"><h2 id="pedido-titulo"></h2><p></p></div>
+    <div class="campos">
+      <label class="campo"><span data-rotulo="name">Nome</span><input type="text" autocomplete="name" maxlength="100" name="name" placeholder="Seu nome completo" required></label>
+      <label class="campo"><span data-rotulo="phone">Telefone com DDD</span><input type="tel" inputmode="tel" autocomplete="tel-national" maxlength="20" name="phone" placeholder="(00) 00000-0000" required></label>
+      <label class="campo"><span data-rotulo="instagram">Perfil do Instagram</span><input type="text" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="100" name="instagram" placeholder="@seuperfil" required></label>
+      <label class="campo"><span data-rotulo="message">Mensagem</span><textarea maxlength="1500" name="message" placeholder="" required></textarea></label>
+    </div>
+    <div class="envio"><p class="alerta" role="alert" hidden></p><button class="enviar">Enviar</button></div>
+  </form>
+  <div class="recebido" hidden>
+    <span class="certo" aria-hidden="true"><svg viewBox="0 0 36 36"><path d="M7 19l8 8L30 10"/></svg></span>
+    <h2 tabindex="-1"></h2><p></p><button type="button" class="enviar">Fechar</button>
+  </div>
+</dialog>
+
+<script src="https://links.maninhocriativos.com.br/telefone.js?v=20261225" defer></script>
+<script src="/script.js?v=2" defer></script>
 </body>
 </html>

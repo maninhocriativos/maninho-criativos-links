@@ -140,6 +140,20 @@ test('Manitinha: quatro formulários sem e-mail nem orçamento, com a mesma conf
   assert.equal((await (await mandar(env, publi, 'https://www.maninhocriativos.com.br')).json()).field, 'email');
 });
 
+test('a página de links da Manitinha envia os mesmos formulários', async () => {
+  const site = 'https://linksmanitinha.maninhocriativos.com.br';
+  const { email, budget, service, ...base } = pedido;
+  const { db, env } = ambiente();
+  const mandar = body => onRequestPost({ env, request: new Request('https://x/api/leads', { method: 'POST', headers: { Origin: site }, body: JSON.stringify(body) }) });
+  const res = await mandar({ ...base, origin: 'manitinha_publi' });
+  assert.equal(res.status, 201);
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), site);
+  assert.equal(db.prepare('SELECT origin FROM leads').get().origin, 'Manitinha: contratar');
+  assert.equal((await mandar({ ...base, origin: 'outra' })).status, 400);
+  const pre = onRequestOptions({ request: new Request('https://x/api/leads', { method: 'OPTIONS', headers: { Origin: site } }) });
+  assert.equal((await pre).headers.get('Access-Control-Allow-Origin'), site);
+});
+
 test('só o site principal pode enviar de outro endereço', async () => {
   const { env } = ambiente();
   const de = (origin, method = 'POST') => {
