@@ -13,6 +13,8 @@
   --id-y:33.2rem;--desce-y:36.6rem;--desce-f:1rem;--desce-i:1.6rem;
   --l-cols:1fr;--l-g:1.6rem;--l-h:21.9rem;--l-p:2.4rem;--l-r:2rem;--l-cat:.9rem;--l-e:1.1rem;--l-tit:2.905rem/3.07rem;--l-bw:16.1rem;--l-bh:4.4rem;--l-bf:1.3rem;
   --c-p:4.5rem;--c-tit:3.71rem/4.2rem;--c-d:.9rem;--c-sub:1.4rem/2rem;--c-cols:2;--c-gx:1.4rem;--c-gy:2.2rem;--c-n:1.3rem/1.5rem;--c-ng:1rem;--c-nh:3.5rem;--c-i:2.6rem;--c-if:1.6rem;--c-r:1.6rem;
+  --v-pt:4.4rem;--v-hg:.7rem;--v-olho:1rem;--v-tit:3.7rem;--v-sub:1.4rem;--v-g:1.8rem;
+  --v-w:27rem;--v-h:48rem;--v-gap:2rem;--v-cap-x:1.6rem;--v-cap-y:2.1rem;--v-cap-o:.8rem;--v-cap-t:1.5rem;
   --b-h:69.4rem;--b-let:7.287rem;--b-ly:5.6rem;--b-w:20.2rem;--b-x:calc(50% - 10.1rem);--b-y:.5rem;--b-tx:2rem;--b-ty:41.2rem;--b-tw:35rem;--b-g:1.2rem;--b-o:1rem/1.4rem;--b-tit:3.1rem/3.5rem;--b-p:1.4rem/2.1rem;--b-f:1.5rem/2rem;--b-bw:35rem;--b-bh:5rem;--b-bf:1.5rem;
 }
 @media (min-width:744px){:root{
@@ -21,6 +23,7 @@
   --capa:46.4rem;--let:12.146rem;--let-y:7.2rem;--ela-w:53.6rem;--ela-y:1.2rem;--som-w:66rem;--som-y:-7.92rem;--s1:-62.16rem;--s2:-4.5rem;
   --id-y:30.9rem;--id-f:1rem/1.4rem;--id-t:3.25rem/3.5rem;--h-y:30rem;--h-w:17.9rem;--h-f:1.4rem/2rem;--h-e:1.7rem;--desce-y:40.1rem;--desce-f:1.2rem;--desce-i:1.9rem;
   --l-cols:1fr 1fr;--l-h:21.6rem;--l-tit:2.87rem/3.03rem;--l-bw:15.8rem;
+  --v-tit:4.8rem;--v-w:27.6rem;--v-h:49.07rem;
   --c-tit:4.8rem/5.4rem;--c-sub:1.6rem/2.4rem;--c-cols:4;
   --b-h:47.8rem;--b-let:14.36rem;--b-ly:2.4rem;--b-w:24.9rem;--b-x:calc(50% - 32.87rem);--b-y:-.6rem;--b-tx:calc(50% - 1.06rem);--b-ty:9.8rem;--b-tw:34.85rem;--b-g:1.5rem;--b-tit:3.33rem/3.8rem;--b-p:1.6rem/2.4rem;--b-f:1.8rem/2.4rem;--b-bw:26.6rem;
 }}
@@ -30,6 +33,7 @@
   --capa:62rem;--let:20.23rem;--let-y:8.3rem;--ela-w:74rem;--som-w:94.2rem;--som-y:-11.3rem;--s1:-97.9rem;--s2:2.77rem;
   --id-y:40.1rem;--id-f:1.2rem/1.6rem;--id-t:5rem/5.4rem;--h-y:40.6rem;--h-w:27.8rem;--h-f:1.9rem/2.7rem;--h-e:2.3rem;--desce-y:55.7rem;
   --l-g:2.2rem;--l-h:30rem;--l-p:3.6rem;--l-r:2.4rem;--l-cat:1.1rem;--l-e:1.5rem;--l-tit:4.19rem/4.42rem;--l-bw:21.7rem;--l-bh:5.4rem;--l-bf:1.6rem;
+  --v-pt:7.9rem;--v-hg:1.1rem;--v-olho:1.2rem;--v-tit:6.4rem;--v-sub:1.7rem;--v-g:2.8rem;--v-w:30.4rem;--v-h:54.04rem;--v-cap-x:1.9rem;--v-cap-y:2.6rem;--v-cap-o:1rem;--v-cap-t:2.2rem;
   --c-p:7.6rem;--c-tit:6.4rem/7.17rem;--c-d:1.3rem;--c-gx:2.4rem;--c-gy:3.2rem;--c-n:1.6rem/1.9rem;--c-ng:1.4rem;--c-nh:3.6rem;--c-i:3.4rem;--c-if:2.2rem;--c-r:2rem;
   --b-h:61.4rem;--b-let:23.93rem;--b-w:31.9rem;--b-x:calc(50% - 46.8rem);--b-tx:calc(50% - 1.6rem);--b-ty:14.1rem;--b-tw:52.67rem;--b-g:2.1rem;--b-o:1.2rem/1.6rem;--b-tit:5.05rem/5.7rem;--b-p:1.9rem/2.9rem;--b-f:2.1rem/2.8rem;--b-bw:28.8rem;--b-bh:6rem;--b-bf:1.7rem;
 }}
@@ -37,6 +41,7 @@
   font-size:min(calc(100vw / 144),12.5px);
   --m:max(13rem,calc((100vw - 118rem) / 2));
   --capa:67.8rem;--let:22.755rem;--let-y:9.2rem;--ela-w:81rem;--ela-y:1.8rem;--som-w:106rem;--som-y:-12.72rem;--s1:-110.16rem;--s2:3.1rem;
+  --v-w:33.5rem;--v-h:59.56rem;
   --id-y:45.9rem;--id-t:5.7rem/6.16rem;--h-y:46.4rem;--desce-y:61.5rem;
   --l-h:33.4rem;--l-p:3.9rem;--l-tit:4.661rem/4.917rem;--l-bw:24.1rem;
   --b-let:26.9rem;--b-x:calc(50% - 50.17rem);--b-tx:calc(50% - 1.77rem);--b-ty:13.8rem;--b-tw:58.41rem;--b-tit:5.5rem/6.2rem;
@@ -183,6 +188,53 @@ footer .perfil,.voltar{height:4.4rem}
   .perfil:hover,.voltar:hover{color:#fff}
 }
 
+
+/* ---------- 03 • Vídeos verticais ---------- */
+/* As capas são 9:16. O vídeo NÃO fica no servidor: cada card aponta para um
+   arquivo no Drive, e o player só carrega depois do clique (script.js). */
+.videos{
+  position:relative;padding:var(--v-pt) var(--m) 0;
+  background:radial-gradient(66% 51% at 56% 56%,rgba(21,86,186,.39),rgba(21,86,186,0) 70%),var(--azul);
+}
+.videos .cabeca{display:flex;flex-direction:column;align-items:center;gap:var(--v-hg);line-height:1.3;text-align:center}
+.videos .olho{color:var(--ciano);font-size:var(--v-olho);font-weight:700;letter-spacing:.19em}
+.videos h2{color:#f5fbff;font-size:var(--v-tit);font-weight:800;letter-spacing:-.05em}
+.videos .sub{color:#c2d6f3;font-size:var(--v-sub);font-weight:500;letter-spacing:-.012em}
+
+.carrossel{display:flex;flex-direction:column;gap:1.8rem;margin-top:var(--v-g)}
+/* O trilho desliza por transform: nada de scroll, para a posição não brigar com o gesto. */
+.mostruario{overflow:clip;height:var(--v-h)}
+.trilho{display:flex;gap:var(--v-gap);list-style:none;will-change:transform;transition:transform .5s cubic-bezier(.22,.61,.36,1)}
+.trilho.arrasta{transition:none}
+.capa-video{
+  position:relative;flex:0 0 auto;width:var(--v-w);height:var(--v-h);
+  display:block;overflow:clip;border:1px solid #9ecfff59;border-radius:2rem;cursor:pointer;
+  background:radial-gradient(94% 84% at 50% 38%,var(--brilho,rgba(36,137,178,.98)),rgba(36,137,178,0) 72%),#071939;
+  padding:0;color:inherit;font:inherit;text-align:left;
+}
+.capa-video>img{position:absolute;top:-.2%;left:-11.8%;width:123%;height:auto;display:block}
+.capa-video .veu{position:absolute;inset:-1px;background:linear-gradient(180deg,#06163400 0,#06163400 58%,#020d24fa 100%)}
+.capa-video .legenda{position:absolute;left:var(--v-cap-x);bottom:var(--v-cap-y);display:flex;flex-direction:column;gap:.3rem;line-height:1.3}
+.capa-video .legenda b{color:var(--ciano);font-size:var(--v-cap-o);font-weight:700;letter-spacing:.14em}
+.capa-video .legenda strong{color:#f5fbff;font-size:var(--v-cap-t);font-weight:700;letter-spacing:-.012em}
+
+/* Play: a onda pulsa a cada 2,06 s, como pede o desenho. */
+.play{position:absolute;left:50%;top:50%;translate:-50% -50%;width:7.6rem;height:7.6rem;display:grid;place-items:center;pointer-events:none}
+.play i{position:absolute;width:5.8rem;height:5.8rem;border:1px solid #f5fbffb8;border-radius:50%;background:#64e4ff12;animation:pulso 2.06s ease-out infinite}
+.play span{position:relative;width:4.8rem;height:4.8rem;display:grid;place-items:center;border:1px solid #f5fbffd9;border-radius:50%;background:#04132cc9}
+.play img{width:2.1rem;height:2.1rem}
+@keyframes pulso{0%{scale:1;opacity:.85}70%{scale:1.45;opacity:0}100%{scale:1.45;opacity:0}}
+
+.navega{display:flex;align-items:center;justify-content:center;gap:2.2rem;height:5rem}
+.seta{width:4.8rem;height:4.8rem;display:grid;place-items:center;border:1px solid #64e4ff8c;border-radius:50%;cursor:pointer}
+.seta img{width:2.2rem;height:2.2rem}
+.seta.voltar{background:#103763}
+.seta.avancar{background:var(--ciano)}
+.seta[disabled]{opacity:.45;cursor:default}
+.posicao{display:flex;align-items:center;justify-content:center;gap:.6rem;height:4.8rem}
+.posicao button{width:.7rem;height:.7rem;border:0;border-radius:.4rem;background:#54719c;cursor:pointer;padding:0;transition:width .3s,background .3s}
+.posicao button[aria-selected="true"]{width:2.8rem;background:var(--ciano)}
+
 /* ---------- Janelas (px: não acompanham a escala da página) ---------- */
 dialog{position:fixed;inset:0;margin:auto;color:var(--claro);border-radius:26px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain}
 dialog::backdrop{background:rgba(2,8,22,.78)}
@@ -272,6 +324,23 @@ dialog .selo{font-weight:700;letter-spacing:.13em;text-transform:uppercase;color
 .topo .selo{color:#56d7ff}
 .ensaio .botao{background:linear-gradient(90deg,#63e0ff,#2ea9ff);color:#051633}
 .ensaio h2,.pedido h2{font-weight:700}
+
+
+/* Player do vídeo. O arquivo mora no Google Drive: o iframe só é criado depois
+   do clique (ver script.js) e é removido ao fechar, o que para a reprodução. */
+.player{width:min(340px,calc(100vw - 24px));border:1px solid #91c4ff3d;padding:12px 12px 20px;background:radial-gradient(92% 85% at 84% 3%,rgba(17,92,220,.32),rgba(17,92,220,.109) 50%,transparent),#061633;box-shadow:0 9px 48px #01081b59}
+.player .moldura{position:relative;aspect-ratio:9/16;max-height:calc(100dvh - 150px);border-radius:16px;overflow:hidden;background:#04101f}
+.player .poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.player .palco{position:absolute;inset:0}
+.player .palco iframe,.player .palco video{width:100%;height:100%;border:0;display:block;background:#000}
+.player .aviso{position:absolute;inset:auto 0 0;display:flex;flex-direction:column;align-items:center;gap:10px;padding:18px 16px 20px;background:linear-gradient(180deg,#06163400,#020d24f2 45%)}
+.player .marca-aviso{font-size:11px;line-height:16px;font-weight:700;letter-spacing:.14em;color:var(--ciano);text-transform:uppercase}
+.player .aviso .detalhe{font-size:13px;line-height:19px;color:#c2d6f3;text-align:center}
+.player .aviso .botao{margin-top:2px}
+.player .fechar{position:absolute;top:10px;right:10px;z-index:2}
+.player .legenda-player{display:flex;flex-direction:column;align-items:center;gap:3px;padding-top:14px;text-align:center}
+.player .legenda-player .olho{font-size:10px;line-height:15px;font-weight:700;letter-spacing:.14em;color:var(--ciano)}
+.player .legenda-player h2{font-size:21px;line-height:27px;font-weight:700;letter-spacing:-.03em}
 
 /* ---------- Página não encontrada ---------- */
 .erro main{min-height:100svh;display:grid;place-content:center;justify-items:center;gap:1.6rem;padding:2rem;text-align:center}

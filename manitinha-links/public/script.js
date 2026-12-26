@@ -97,6 +97,176 @@
     });
   }
 
+
+
+  /* ---------- Vídeos verticais ---------- */
+  /* O vídeo é gravado, posto no Drive e importado UMA vez para o nosso bucket
+     (painel → importar vídeo da Manitinha). Depois disso o Drive sai do caminho:
+     aqui entra o endereço do nosso arquivo, `/video/<nome>.mp4`, e o player é o
+     do navegador, com os controles da página.
+     Enquanto `video` estiver vazio, a capa abre com "Vídeo em breve".
+     Colar um link do Drive também funciona, como alternativa: aí o player é o do
+     Google, dentro de um iframe, e os controles passam a ser dele. */
+  const VIDEOS = [
+    { capa: 'video-sol', titulo: 'Sol de verão', brilho: 'rgba(36,137,178,.98)', video: '',
+      alt: 'Manitinha de biquíni laranja, com chapéu de palha na mão' },
+    { capa: 'video-jade', titulo: 'Verde jade', brilho: 'rgba(27,102,223,.98)', video: '',
+      alt: 'Manitinha de maiô verde, com a mão na cintura' },
+    { capa: 'video-renda', titulo: 'Renda branca', brilho: 'rgba(105,104,170,.98)', video: '',
+      alt: 'Manitinha de corpete de renda branca' },
+    { capa: 'video-palco', titulo: 'No palco', brilho: 'rgba(103,54,179,.98)', video: '',
+      alt: 'Manitinha de jaqueta azul de paetês, no palco' },
+  ];
+
+  const trilho = $('#trilho-videos');
+  if (trilho) {
+    const mostruario = $('.mostruario');
+    const posicao = $('#posicao-videos');
+    const player = $('#player');
+    const palco = $('#player-palco');
+    const aviso = $('#player-aviso');
+    const detalhe = $('.detalhe', aviso);
+    const tentar = $('.tentar', aviso);
+    const poster = $('.poster', player);
+
+    /* Aceita o link de compartilhamento do Drive em qualquer das formas usuais.
+       Devolve null quando não reconhece: aí vale o aviso, nunca um iframe quebrado. */
+    function idDoDrive(link) {
+      const m = String(link).match(/\/file\/d\/([\w-]{10,})/) || String(link).match(/[?&]id=([\w-]{10,})/);
+      return m ? m[1] : null;
+    }
+    // Nosso próprio arquivo: /video/<nome>.mp4, servido do R2 por functions/video.
+    // Também aceita endereço absoluto, caso um dia saia deste domínio.
+    const arquivoDireto = link => /^(\/|https?:\/\/[^\s]+)[^\s]*\.(mp4|webm|mov)(\?|#|$)/i.test(link);
+
+    trilho.innerHTML = '';
+    posicao.innerHTML = '';
+    VIDEOS.forEach((v, i) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<button type="button" class="capa-video" style="--brilho:${v.brilho}" data-i="${i}">
+        <img src="/assets/imagens/${v.capa}.webp" width="512" height="1024" alt="${v.alt}" loading="lazy">
+        <span class="veu"></span>
+        <span class="play" aria-hidden="true"><i></i><span><img src="/assets/icones/play.svg" width="21" height="21" alt=""></span></span>
+        <span class="legenda"><b>${dois(i + 1)} &nbsp;/&nbsp; LIFESTYLE</b><strong>${v.titulo}</strong></span>
+      </button>`;
+      trilho.append(li);
+      const ponto = document.createElement('button');
+      ponto.type = 'button';
+      ponto.role = 'tab';
+      ponto.setAttribute('aria-label', `Ver ${v.titulo}`);
+      ponto.addEventListener('click', () => ir(i));
+      posicao.append(ponto);
+    });
+
+    const cards = $$('.capa-video', trilho);
+    let atual = 0;
+
+    const passo = () => {
+      const a = cards[0].getBoundingClientRect().width;
+      const b = cards[1] ? cards[1].getBoundingClientRect().left - cards[0].getBoundingClientRect().left : a;
+      return b || a;
+    };
+    const limite = () => Math.max(0, trilho.scrollWidth - mostruario.clientWidth);
+
+    function ir(i, arrastando) {
+      atual = (i + VIDEOS.length) % VIDEOS.length;
+      const x = Math.min(atual * passo(), limite());
+      trilho.classList.toggle('arrasta', !!arrastando);
+      trilho.style.transform = `translateX(${-x}px)`;
+      $$('button', posicao).forEach((p, n) => p.setAttribute('aria-selected', String(n === atual)));
+      // Capa fora do campo de visão não recebe foco pelo Tab.
+      cards.forEach((c, n) => {
+        const r = c.getBoundingClientRect(), m = mostruario.getBoundingClientRect();
+        c.tabIndex = r.right > m.left + 1 && r.left < m.right - 1 ? 0 : -1;
+      });
+    }
+
+    $('.seta.voltar').addEventListener('click', () => ir(atual - 1));
+    $('.seta.avancar').addEventListener('click', () => ir(atual + 1));
+    addEventListener('resize', () => ir(atual));
+
+    // Gesto lateral: só assume o arrasto depois de passar dos 8 px na horizontal,
+    // senão a rolagem vertical da página fica presa.
+    let x0 = null, y0 = null, arrastou = false;
+    mostruario.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; arrastou = false; });
+    mostruario.addEventListener('pointermove', e => {
+      if (x0 === null) return;
+      const dx = e.clientX - x0;
+      if (!arrastou && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(e.clientY - y0)) arrastou = true;
+    });
+    const soltar = e => {
+      if (x0 === null) return;
+      const dx = e.clientX - x0;
+      x0 = null;
+      if (arrastou) ir(atual + (dx < 0 ? 1 : -1));
+    };
+    mostruario.addEventListener('pointerup', soltar);
+    mostruario.addEventListener('pointercancel', () => { x0 = null; });
+
+    /* ---------- Abrir o player ---------- */
+    let espera = null;
+    function limpar() {
+      clearTimeout(espera);
+      palco.replaceChildren();          // remover o iframe é o que para a reprodução
+      aviso.hidden = true;
+      tentar.hidden = true;
+    }
+    function naoDeu(texto, podeTentar, i) {
+      aviso.hidden = false;
+      detalhe.textContent = texto;
+      tentar.hidden = !podeTentar;
+      if (podeTentar) tentar.onclick = () => tocar(i);
+    }
+    function tocar(i) {
+      const v = VIDEOS[i];
+      limpar();
+      if (!v.video) {
+        naoDeu('Estamos gravando. Volte em breve para assistir.', false, i);
+        return;
+      }
+      if (arquivoDireto(v.video)) {
+        const el = document.createElement('video');
+        el.src = v.video;
+        el.controls = el.autoplay = el.playsInline = true;
+        el.addEventListener('error', () => naoDeu('O vídeo não carregou.', true, i));
+        palco.append(el);
+        return;
+      }
+      const id = idDoDrive(v.video);
+      if (!id) {
+        naoDeu('O endereço do vídeo não foi reconhecido.', false, i);
+        return;
+      }
+      const quadro = document.createElement('iframe');
+      quadro.src = `https://drive.google.com/file/d/${id}/preview`;
+      quadro.title = `Vídeo: ${v.titulo}`;
+      quadro.allow = 'autoplay; fullscreen';
+      quadro.allowFullscreen = true;
+      // O iframe de outro domínio não avisa quando falha: se não carregar a tempo,
+      // a capa continua e oferecemos nova tentativa.
+      espera = setTimeout(() => naoDeu('O vídeo está demorando. Tente de novo.', true, i), 12000);
+      quadro.addEventListener('load', () => clearTimeout(espera));
+      palco.append(quadro);
+    }
+
+    trilho.addEventListener('click', e => {
+      const botao = e.target.closest('.capa-video');
+      if (!botao || arrastou) return;
+      const i = Number(botao.dataset.i);
+      const v = VIDEOS[i];
+      poster.src = `/assets/imagens/${v.capa}.webp`;
+      poster.alt = v.alt;
+      $('#player-olho').textContent = `${dois(i + 1)} / LIFESTYLE`;
+      $('#player-titulo').textContent = v.titulo;
+      tocar(i);
+      abrir(player, botao);
+    });
+    player.addEventListener('close', limpar);
+    $('.fechar', player).addEventListener('click', () => player.close());
+
+    ir(0);
+  }
+
   /* ---------- Ensaio: três fotos por campanha ---------- */
   const ensaio = $('#ensaio'), foto = $('.foto img', ensaio), minis = $$('.miniaturas button', ensaio);
   let campanha = null, atual = 0;
