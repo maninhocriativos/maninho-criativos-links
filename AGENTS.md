@@ -234,7 +234,7 @@ Projeto Pages **próprio** (`maninho-manitinha-links`), em `manitinha-links/`. D
 - Capa, cartões de contato (contratar, campanhas, mascote, prompts, Instagram e Maninho), oito campanhas com galeria de três fotos e chamada final.
 - **Tem formulários próprios** (contratar, mascote e prompts), iguais aos da seção 7.11 e enviados para a mesma `POST /api/leads`. A API aceita os dois endereços da Manitinha (`MANITINHA` em `functions/api/leads.js`). Mudou o formulário ou a galeria em uma página? Mude na outra.
 - As fotos das campanhas são cópias das de `manitinha/public/assets/imagens`.
-- **Capa:** `capa-3.webp` é o recorte enviado pelo dono em 2026-12-26, sem retoque. A máscara do Figma deixava sobra azul em volta do cabelo: não volte a usar.
+- **Capa:** `capa-3.webp` é o recorte enviado pelo dono em 2026-12-26, sem retoque. `oi.webp` é a mesma imagem, de corpo inteiro, em "Oi, sou a Manitinha". A máscara do Figma deixava sobra azul em volta do cabelo: não volte a usar.
 - **Movimento:** a entrada espera a foto (classe `espera`) e vem em camadas. A paralaxe da rolagem usa `transform`; a entrada e o mouse usam `translate`, para não brigarem.
 - Captura longa do Chrome sem tela esconde a frase à direita da capa; no navegador ela aparece. Confira com captura da janela visível.
 
