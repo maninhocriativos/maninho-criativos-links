@@ -324,6 +324,9 @@ O CRM passou a aceitar cliente de qualquer lugar, e o formulário público tamb�
 - **"Se tem 10 ou 11 dígitos, põe 55" foi removido.** Isso transformava número dos Estados Unidos (`+1` e mais 10 = 11 dígitos) em brasileiro. **Não traga de volta.** Quem tem valor do banco usa `lerGuardado`; quem recebe os dois usa `lerTelefone`.
 - **`leads.js` aceita qualquer país.** Sem `+` continua sendo Brasil, conferido de verdade (DDD que existe, celular ou fixo, antispam); com `+` vale a E.164. `public/telefone.js` faz o mesmo na tela, e há teste comparando as duas regras.
 - **O painel antigo (`public/admin-ux.js`) ficou como estava**, só Brasil: ele tem banco de clientes próprio e é legado. O CRM é o centro.
+- **Validar não é normalizar, e foi esse o erro.** O conector (`crm-escrita.js`) conferia o telefone do cliente e gravava o **texto cru**: o cadastro ficava com a máscara e sem código de país, e a conversa do WhatsApp não casava com o cliente. Agora `prepararCliente` e `prepararLembretes` chamam `normalizarTelefone` antes de gravar. No CRM a trava de verdade ficou no `clientSchema`, que normaliza na entrada — assim tela, API e importação ficam cobertas de uma vez.
+  - O **nono dígito nunca foi o problema**: `chaveTelefone` já cuidava dele. Quando a conversa não casar com o cliente, vá ao banco olhar o FORMATO do que está gravado antes de culpar o pareamento.
+  - **Este repositório é público: nunca escreva telefone, e-mail ou documento de cliente real aqui**, nem como exemplo de problema.
 - Testes: `test/leads.test.js` aqui e `tests/telefone.test.mjs` no CRM.
 
 ## 7.10 Senha única, logotipo e tema do CRM
