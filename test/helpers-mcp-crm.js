@@ -43,7 +43,9 @@ CREATE TABLE clients (id TEXT, name TEXT, document TEXT, phone TEXT, whatsapp TE
   responsible TEXT, payment_day INTEGER, monthly_amount REAL, address TEXT, notes TEXT, instagram TEXT,
   billing_auto INTEGER NOT NULL DEFAULT 0, late_fee_percent REAL, late_interest_percent REAL, registered_at TEXT, updated_at TEXT);
 CREATE TABLE receipts (id TEXT, number TEXT, client_name TEXT, service_description TEXT, amount REAL,
-  payment_method TEXT, issued_at TEXT, created_at TEXT, client_id TEXT, has_file INTEGER DEFAULT 0);
+  payment_method TEXT, issued_at TEXT, created_at TEXT, client_id TEXT, has_file INTEGER DEFAULT 0,
+  transaction_id TEXT, notes TEXT, responsible_name TEXT, snapshot TEXT, signature_id TEXT);
+CREATE TABLE signatures (id TEXT PRIMARY KEY, alpha TEXT, created_by TEXT, created_at TEXT, removed_at TEXT);
 CREATE TABLE transactions (id TEXT PRIMARY KEY, type TEXT, category_id TEXT, description TEXT, client_id TEXT,
   client_name TEXT, amount REAL, competence_date TEXT, due_date TEXT, paid_at TEXT, status TEXT,
   payment_method TEXT, notes TEXT, recurrence TEXT DEFAULT 'none', payment_link TEXT,

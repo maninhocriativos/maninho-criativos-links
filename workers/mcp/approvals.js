@@ -6,7 +6,7 @@ import { mudarAutomaticaCrm } from './crm-cobranca.js';
 import { baixarCobrancaCrm, baixarDespesaCrm } from './crm.js';
 import {
   alterarLancamentoCrm, atualizarOrcamento, cancelarMensagemCrm, configurarLembretes, criarLancamentoCrm, salvarCategoriaCrm,
-  enviarLivreCrm, enviarMensagemCrm, enviarReciboCrm, salvarClienteCrm,
+  enviarLivreCrm, enviarMensagemCrm, criarReciboCrm, enviarReciboCrm, salvarClienteCrm,
 } from './crm-escrita.js';
 
 const ACTION_TTL_HOURS = 72;
@@ -21,6 +21,7 @@ export const ACOES = [
   { tool: 'crm.cobranca.baixar', rotulo: 'Dar baixa em cobrança', area: FINANCEIRO },
   { tool: 'crm.despesa.baixar', rotulo: 'Dar baixa em despesa', area: FINANCEIRO },
   { tool: 'crm.categoria.salvar', rotulo: 'Criar, renomear ou apagar categoria', area: FINANCEIRO },
+  { tool: 'crm.recibo.criar', rotulo: 'Emitir recibo', area: FINANCEIRO },
   { tool: 'crm.mensagem.enviar', rotulo: 'Enviar cobrança ao cliente', area: WHATSAPP },
   { tool: 'crm.mensagem.livre', rotulo: 'Enviar outra mensagem ao cliente', area: WHATSAPP },
   { tool: 'crm.recibo.enviar', rotulo: 'Enviar recibo ao cliente', area: WHATSAPP },
@@ -90,6 +91,20 @@ export async function listActions(env, { status = 'pending', limit = 20 } = {}) 
     : env.DB.prepare(`SELECT id, tool, title, summary, status, result, created_at, decided_at, auto_executed FROM mcp_actions WHERE ${where} ORDER BY created_at DESC LIMIT ?`).bind(status, limit);
   const { results } = await statement.all();
   return results || [];
+}
+
+// Histórico da tela do CRM, uma página por vez.
+export async function historicoPaginado(env, { pagina = 1, situacao = null, porPagina = 9 } = {}) {
+  const tamanho = Math.min(50, Math.max(1, Math.trunc(porPagina) || 9));
+  const { results: grupos } = await env.DB.prepare(`SELECT status, COUNT(*) AS n FROM mcp_actions WHERE status <> 'pending' GROUP BY status`).all();
+  const contagem = Object.fromEntries((grupos || []).map(g => [g.status, g.n]));
+  const total = situacao ? contagem[situacao] || 0 : Object.values(contagem).reduce((s, n) => s + n, 0);
+  const atual = Math.min(Math.max(1, Math.trunc(pagina) || 1), Math.max(1, Math.ceil(total / tamanho)));
+  const { results } = await env.DB.prepare(
+    `SELECT id, tool, title, summary, preview, status, result, created_at, decided_at, decided_by, auto_executed FROM mcp_actions
+     WHERE status <> 'pending' AND (?1 IS NULL OR status = ?1) ORDER BY COALESCE(decided_at, created_at) DESC, id LIMIT ?2 OFFSET ?3`
+  ).bind(situacao || null, tamanho, (atual - 1) * tamanho).all();
+  return { historico: results || [], contagem, pagina: atual };
 }
 
 export async function getAction(env, id) {
@@ -364,6 +379,7 @@ export const EXECUTORS = {
   'crm.mensagem.enviar': enviarMensagemCrm,
   'crm.mensagem.livre': enviarLivreCrm,
   'crm.mensagem.cancelar': cancelarMensagemCrm,
+  'crm.recibo.criar': criarReciboCrm,
   'crm.recibo.enviar': enviarReciboCrm,
   'crm.categoria.salvar': salvarCategoriaCrm,
   'crm.cobranca.automatica': mudarAutomaticaCrm,

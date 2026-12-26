@@ -141,7 +141,7 @@ async function route(request, env) {
 // Chamada pelo CRM (binding ASSISTENTE, entrypoint Painel). Quem confere o login
 // e se a pessoa e administradora e o CRM, antes de chamar.
 export class Painel extends WorkerEntrypoint {
-  estado() { return estadoDoPainel(this.env); }
+  estado(pedido) { return estadoDoPainel(this.env, pedido); }
   decidir(pedido) { return decidirNoPainel(this.env, pedido); }
   permitir(pedido) { return permitirNoPainel(this.env, pedido); }
   pedidoDeConexao(params) { return verConexao(this.env, params); }

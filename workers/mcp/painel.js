@@ -3,7 +3,7 @@
 
 import { McpError } from './_shared.js';
 import { autorizarPedido, lerPedido } from './oauth.js';
-import { approveAndRun, listActions, reject } from './approvals.js';
+import { approveAndRun, historicoPaginado, reject } from './approvals.js';
 import { definirPermissao, listarPermissoes } from './permissoes.js';
 
 async function semQuebrar(fn) {
@@ -14,18 +14,18 @@ async function semQuebrar(fn) {
   }
 }
 
-export async function estadoDoPainel(env) {
+export async function estadoDoPainel(env, pedido) {
   const [pendentes, acoes, permissoes] = await Promise.all([
     env.DB.prepare(
       `SELECT id, tool, title, summary, preview, created_at, expires_at FROM mcp_actions
        WHERE status = 'pending' AND decided_at IS NULL AND expires_at > datetime('now') ORDER BY created_at DESC LIMIT 50`
     ).all(),
-    listActions(env, { status: 'todas', limit: 60 }),
+    historicoPaginado(env, pedido ?? { porPagina: 50 }),
     listarPermissoes(env),
   ]);
   return {
     pendentes: pendentes.results || [],
-    historico: acoes.filter(a => a.status !== 'pending'),
+    ...acoes,
     permissoes,
   };
 }

@@ -279,7 +279,7 @@ test('cada ferramenta de escrita tem um executor correspondente', () => {
     crm_propor_orcamento: 'crm.orcamento.atualizar',
     crm_propor_mensagem: 'crm.mensagem.livre',
     crm_propor_cancelar_mensagem: 'crm.mensagem.cancelar',
-    crm_propor_envio_recibo: 'crm.recibo.enviar',
+    crm_propor_recibo: 'crm.recibo.criar', crm_propor_envio_recibo: 'crm.recibo.enviar',
     crm_propor_lembretes: 'crm.lembretes',
     crm_propor_cobranca_automatica: 'crm.cobranca.automatica',
     crm_propor_categoria: 'crm.categoria.salvar',

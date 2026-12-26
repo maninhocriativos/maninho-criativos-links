@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { documentoValido } from '../workers/mcp/crm-escrita.js';
+import { approveAndRun } from '../workers/mcp/approvals.js';
+import { estadoDoPainel } from '../workers/mcp/painel.js';
 import { proximaData } from '../workers/mcp/financas.js';
 import { ambiente, id, linhaDe, ultima, usar } from './helpers-mcp-crm.js';
 
@@ -152,4 +154,63 @@ test('orçamento: muda a situação e soma a anotação', async () => {
   }
   const lead = env.DB.banco.prepare('SELECT status, internal_notes FROM leads WHERE id = 1').get();
   assert.deepEqual({ ...lead }, { status: 'negotiation', internal_notes: 'Ligar amanhã\nJá liguei' });
+});
+
+const CLIENTE = '00000000-0000-4000-8000-0000000000c1';
+const doBanco = (env, sql) => env.CRM_DB.banco.prepare(sql).all().map(l => ({ ...l }));
+
+test('recibo: puxa da cobrança, usa a assinatura salva e grava junto com o envio', async () => {
+  const env = ambiente();
+  env.CRM_DB.banco.exec("INSERT INTO signatures VALUES ('velha', 'x', '', '2026-01-01', '2026-02-01'), ('atual', 'ASSINATURA-SECRETA', '', '2026-02-01', NULL)");
+  const texto = await usar(env, 'crm_propor_recibo', { cobranca_id: id(4), forma_pagamento: 'pix', data: '2026-05-01', enviar_em: '2099-01-05 09:00' }).catch(e => e.message);
+  assert.match(texto, /longe demais/);
+  const amanha = new Date(Date.now() + 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Manaus' });
+  const previa = await usar(env, 'crm_propor_recibo', { cobranca_id: id(4), forma_pagamento: 'pix', data: '2026-05-01', enviar_em: `${amanha} 09:00` });
+  assert.match(previa, /R\$\s1\.000,00/);
+  assert.match(previa, /a salva em Recibos/);
+  assert.match(previa, /5592999990000/);
+  assert.doesNotMatch(previa, /ASSINATURA-SECRETA/);
+  assert.equal(doBanco(env, 'SELECT * FROM receipts').length, 1, 'propor não grava');
+  await approveAndRun(env, ultima(env).id, 'dono');
+  const [r] = doBanco(env, "SELECT * FROM receipts WHERE signature_id = 'atual'");
+  assert.deepEqual([r.client_name, r.amount, r.transaction_id, r.has_file, r.service_description], ['Cliente | Um', 1000, id(4), 1, 'Lançamento 4']);
+  assert.match(r.number, /^REC-\d{4}-[0-9A-F]{8}$/);
+  assert.equal(JSON.parse(r.snapshot).empresa.companyName, 'Teste');
+  const [m] = doBanco(env, 'SELECT * FROM whatsapp_schedule');
+  assert.deepEqual([m.receipt_id, m.transaction_id, m.status, m.scheduled_at], [r.id, null, 'agendado', `${amanha}T13:00:00.000Z`]);
+});
+
+test('recibo: avisa o que falta e recusa despesa, cancelada e dado incompleto', async () => {
+  const env = ambiente();
+  const previa = await usar(env, 'crm_propor_recibo', { cobranca_id: id(1), forma_pagamento: 'pix' });
+  assert.match(previa, /não há assinatura salva/);
+  assert.match(previa, /ainda não está paga/);
+  assert.match(previa, /não envia, só emite/);
+  for (const [args, erro] of [
+    [{ cobranca_id: id(5), forma_pagamento: 'pix' }, /não de despesa/], [{ cobranca_id: id(6), forma_pagamento: 'pix' }, /cancelada/],
+    [{ servico: 'Arte', valor: 10, forma_pagamento: 'pix' }, /cliente_id/], [{ cliente_id: CLIENTE, servico: 'Arte', valor: 10 }, /forma_pagamento/],
+    [{ cliente_id: CLIENTE, servico: 'Arte', forma_pagamento: 'pix' }, /valor/],
+  ]) await assert.rejects(() => usar(env, 'crm_propor_recibo', args), erro);
+});
+
+test('recibo com envio não sai direto só com a permissão de emitir', async () => {
+  const env = ambiente();
+  env.DB.banco.exec("INSERT INTO mcp_tool_policy (tool, mode) VALUES ('crm.recibo.criar', 'automatico')");
+  const args = { cliente_id: CLIENTE, servico: 'Arte', valor: 10, forma_pagamento: 'pix' };
+  assert.match(await usar(env, 'crm_propor_recibo', args), /^## Feito/);
+  assert.match(await usar(env, 'crm_propor_recibo', { ...args, enviar_em: 'agora' }), /^## Proposta registrada/);
+  assert.equal(doBanco(env, 'SELECT * FROM whatsapp_schedule').length, 0);
+});
+
+test('histórico vem em páginas, com a contagem de cada situação', async () => {
+  const env = ambiente();
+  const por = env.DB.banco.prepare("INSERT INTO mcp_actions (id, tool, title, status, created_at, decided_at) VALUES (?, 'x', ?, ?, ?, ?)");
+  for (let n = 1; n <= 21; n += 1) { const dia = `2026-12-${String(n).padStart(2, '0')}`; por.run(`a${n}`, `T${n}`, n % 7 ? 'executed' : 'rejected', dia, dia); }
+  por.run('p', 'espera', 'pending', '2026-12-30', null);
+  const um = await estadoDoPainel(env, { pagina: 1, situacao: null, porPagina: 9 });
+  assert.deepEqual([um.historico.length, um.historico[0].title, um.pagina], [9, 'T21', 1]);
+  assert.deepEqual(um.contagem, { executed: 18, rejected: 3 });
+  assert.equal((await estadoDoPainel(env, { pagina: 3, situacao: null, porPagina: 9 })).historico.length, 3);
+  const alem = await estadoDoPainel(env, { pagina: 99, situacao: 'rejected', porPagina: 9 });
+  assert.deepEqual([alem.pagina, alem.historico.map(h => h.title)], [1, ['T21', 'T14', 'T7']]);
 });

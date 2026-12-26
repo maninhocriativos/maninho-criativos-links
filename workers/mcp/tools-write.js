@@ -13,15 +13,16 @@ import { prepararAutomatica } from './crm-cobranca.js';
 import { FORMAS_PAGAMENTO, prepararBaixa, reais } from './crm.js';
 import {
   prepararAlteracao, prepararCancelamento, prepararCategoria, prepararCliente, prepararEnvioRecibo, prepararLancamento, prepararLembretes,
-  prepararLivre, prepararMensagem, prepararOrcamento, prepararProxima,
+  prepararLivre, prepararMensagem, prepararOrcamento, prepararProxima, prepararRecibo,
   RECORRENCIAS, SITUACOES_ORCAMENTO,
 } from './crm-escrita.js';
 
 async function registrar(env, session, { tool, title, summary, payload, preview }) {
   const quem = session?.subject || 'assistente';
-  // Criar a cobrança já com mensagem pede as duas permissões: o "direto" de uma
+  // Criar a cobrança ou o recibo já com mensagem pede as duas permissões: o "direto" de uma
   // não pode mandar WhatsApp ao cliente sem o aval da outra.
-  const precisa = tool === 'crm.lancamento.criar' && payload.mensagem ? [tool, 'crm.mensagem.enviar'] : [tool];
+  const envia = { 'crm.lancamento.criar': 'crm.mensagem.enviar', 'crm.recibo.criar': 'crm.recibo.enviar' }[tool];
+  const precisa = envia && payload.mensagem ? [tool, envia] : [tool];
   const fora = await permissoesDesligadas(env);
   if (precisa.some(t => fora.has(t))) {
     throw new McpError(`O proprietário desligou no CRM a permissão "${ACOES.find(a => a.tool === precisa.find(t => fora.has(t))).rotulo}". Avise-o e não tente por outro caminho.`, 'desligada');
@@ -766,10 +767,31 @@ export const WRITE_TOOLS = [
     handler: proporCrm('crm.mensagem.cancelar', prepararCancelamento),
   },
   {
+    name: 'crm_propor_recibo',
+    acao: 'crm.recibo.criar',
+    title: 'CRM: propor recibo novo',
+    description: '[CRM] Monta a proposta de emitir um recibo no CRM, já com a assinatura salva do proprietário. Com enviar_em, o PDF também vai para o WhatsApp do cliente, agora ou em data marcada, de verdade. Com cobranca_id, o que faltar (cliente, serviço, valor e forma) vem da cobrança. Valor em REAIS. NÃO grava nada e não envia nada até o dono aprovar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cobranca_id: { type: 'string', description: 'Id em crm_listar_cobrancas, se o recibo é de uma cobrança do CRM' },
+        cliente_id: { type: 'string', description: 'Id em crm_listar_clientes. Dispensável com cobranca_id' },
+        servico: { type: 'string', description: 'O que foi pago' },
+        valor: { type: 'number', description: 'Em reais, ex.: 1250.50' },
+        forma_pagamento: { type: 'string', enum: FORMAS_PAGAMENTO },
+        data: { type: 'string', description: 'Data do recibo, AAAA-MM-DD. Padrão: hoje' },
+        observacoes: { type: 'string', description: 'Sai impressa no recibo' },
+        enviar_em: ENVIO.enviar_em,
+        mensagem: { type: 'string', description: 'Texto próprio que acompanha o PDF, se o proprietário pedir. Pode usar {nome}.' },
+      },
+    },
+    handler: proporCrm('crm.recibo.criar', prepararRecibo),
+  },
+  {
     name: 'crm_propor_envio_recibo',
     acao: 'crm.recibo.enviar',
     title: 'CRM: propor envio de recibo',
-    description: '[CRM] Monta a proposta de mandar ao cliente, pelo WhatsApp, o PDF de um recibo já emitido. O envio é real. Recibo novo é emitido na tela Recibos. NÃO grava nada e não envia nada até o dono aprovar.',
+    description: '[CRM] Monta a proposta de mandar ao cliente, pelo WhatsApp, o PDF de um recibo já emitido. O envio é real. Para emitir um recibo novo, use crm_propor_recibo. NÃO grava nada e não envia nada até o dono aprovar.',
     inputSchema: {
       type: 'object',
       properties: {

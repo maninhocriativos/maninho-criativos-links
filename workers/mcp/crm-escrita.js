@@ -210,6 +210,78 @@ export async function prepararEnvioRecibo(env, args) {
   };
 }
 
+// ── recibo novo ──
+
+const EMPRESA_NO_RECIBO = ['companyName', 'document', 'phone', 'email', 'address', 'city', 'website', 'receiptDefaultText'];
+const PADRAO_EMPRESA = { companyName: 'Maninhos Criativos', document: null, phone: null, email: null, address: null, receiptDefaultText: 'Recebemos o valor descrito pelos serviços/produtos prestados.' };
+
+export async function prepararRecibo(env, args) {
+  const db = crmDb(env);
+  const hoje = manausToday();
+  const lancamento = veio(args.cobranca_id) ? await acharLancamento(env, args.cobranca_id) : null;
+  if (lancamento && lancamento.type !== 'entrada') recusa('Recibo é de cobrança, não de despesa');
+  if (lancamento?.status === 'cancelado') recusa('Esta cobrança está cancelada', 'ja_decidida');
+  const cliente = await acharCliente(env, veio(args.cliente_id) ? args.cliente_id : lancamento?.client_id || recusa('Informe o cliente_id ou a cobranca_id', 'campo_ausente'));
+  if (lancamento?.client_id && lancamento.client_id !== cliente.id) recusa('Esta cobrança é de outro cliente');
+  const servico = requireText(veio(args.servico) ? args.servico : lancamento?.description, 'servico', { max: 500 });
+  if (servico.length < 2) recusa('servico está curto demais');
+  const forma = veio(args.forma_pagamento) ? args.forma_pagamento : lancamento?.payment_method;
+  if (!forma) recusa('Informe a forma_pagamento', 'campo_ausente');
+  const [config, assinatura, repetido] = await Promise.all([
+    db.prepare(`SELECT value FROM settings WHERE key = 'company' LIMIT 1`).first(),
+    db.prepare('SELECT id FROM signatures WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 1').first(),
+    lancamento ? db.prepare('SELECT number FROM receipts WHERE transaction_id = ? LIMIT 1').bind(lancamento.id).first() : null,
+  ]);
+  const salva = config ? JSON.parse(config.value) : {};
+  const empresa = Object.fromEntries(EMPRESA_NO_RECIBO.map(c => [c, salva[c] ?? PADRAO_EMPRESA[c] ?? null]));
+  const recibo = {
+    id: crypto.randomUUID(), number: `REC-${hoje.slice(0, 4)}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+    client_id: cliente.id, client_name: cliente.name, transaction_id: lancamento?.id || null, service_description: servico,
+    amount: valorEmReais(veio(args.valor) ? args.valor : lancamento?.amount), payment_method: oneOf(forma, FORMAS_PAGAMENTO, 'forma_pagamento'),
+    issued_at: veio(args.data) ? dataReal(args.data, 'data') : hoje,
+    notes: requireText(args.observacoes, 'observacoes', { max: 500, required: false }) || null, responsible_name: null, has_file: 1,
+    // Os dados do dia ficam no recibo: mudar o cadastro depois não muda o que foi emitido.
+    snapshot: JSON.stringify({ empresa, documento: cliente.document || null }), signature_id: assinatura?.id || null,
+  };
+  let mensagem = null;
+  if (veio(args.enviar_em)) {
+    const texto = requireText(args.mensagem, 'mensagem', { max: 1024, required: false })
+      || `Olá, ${cliente.name}! Segue o recibo do pagamento de *${reais(recibo.amount)}*, referente a ${servico}. Obrigado!`;
+    mensagem = {
+      client_id: cliente.id, client_name: cliente.name, phone: telefoneDe(cliente), scheduled_at: quandoEnviar(args.enviar_em),
+      message: texto.replaceAll('{nome}', () => cliente.name).slice(0, 1024),
+    };
+  }
+  return {
+    title: `CRM: emitir recibo de ${reais(recibo.amount)} para ${cliente.name}`.slice(0, 200),
+    summary: `Emite o recibo no CRM${mensagem ? ' e envia o PDF de verdade ao cliente' : ''}.`,
+    preview: [
+      `Cliente:     ${cliente.name}`, `Serviço:     ${servico}`, `Valor:       ${reais(recibo.amount)}`, `Forma:       ${recibo.payment_method}`,
+      `Data:        ${dataBr(recibo.issued_at)}`, `Assinatura:  ${assinatura ? 'a salva em Recibos' : 'nenhuma'}`,
+      recibo.notes ? `Observações: ${recibo.notes}` : '',
+      assinatura ? '' : 'ATENÇÃO:     não há assinatura salva; o recibo sai sem ela. Dá para salvar em Recibos, Minha assinatura',
+      lancamento && lancamento.status !== 'pago' ? 'ATENÇÃO:     esta cobrança ainda não está paga no CRM' : '',
+      repetido ? `ATENÇÃO:     esta cobrança já tem o recibo ${repetido.number}` : '',
+      mensagem ? previaMensagem(mensagem) : 'Envio:       não envia, só emite',
+    ].filter(Boolean).join('\n'),
+    payload: { recibo, mensagem, mensagem_id: mensagem && crypto.randomUUID() },
+  };
+}
+
+const COLUNAS_RECIBO = ['id', 'number', 'client_id', 'client_name', 'transaction_id', 'service_description', 'amount', 'payment_method',
+  'issued_at', 'notes', 'responsible_name', 'has_file', 'snapshot', 'signature_id'];
+
+export async function criarReciboCrm(env, { recibo, mensagem, mensagem_id: mensagemId }) {
+  const db = crmDb(env);
+  await db.batch([
+    db.prepare(`INSERT INTO receipts (${COLUNAS_RECIBO.join(', ')}, created_at) VALUES (${COLUNAS_RECIBO.map(() => '?').join(', ')}, datetime('now'))`)
+      .bind(...COLUNAS_RECIBO.map(c => recibo[c] ?? null)),
+    registro(env, 'generate', 'receipt', recibo.id),
+    ...(mensagem ? [gravarMensagem(env, mensagem, null, mensagemId, recibo.id)] : []),
+  ]);
+  return `Recibo ${recibo.number} emitido para ${recibo.client_name}: ${recibo.service_description}, ${reais(recibo.amount)} (id ${recibo.id}). Ele está em Recibos, no CRM.${mensagem ? fimDaMensagem(mensagem) : ''}`;
+}
+
 export async function enviarReciboCrm(env, p) {
   // Como na tela: um recibo tem no máximo um envio pendente.
   await crmDb(env).batch([

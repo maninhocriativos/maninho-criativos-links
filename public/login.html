@@ -233,28 +233,6 @@
       </form>
       <button type="button" id="forgot-link" onclick="showReset()" style="margin-top:14px;background:transparent;border:0;color:#9fc3ff;cursor:pointer;font:inherit">Esqueci minha senha</button>
 
-      <form class="form" id="reset-form" hidden onsubmit="doReset(event)">
-        <div class="field" id="reset-email-field">
-          <label for="reset-email">E-mail da sua conta</label>
-          <div class="field-wrap"><input id="reset-email" type="email" placeholder="seu@email.com" autocomplete="username" required /></div>
-        </div>
-        <div class="field" id="reset-code-field" hidden>
-          <label for="reset-code">Código recebido por e-mail</label>
-          <div class="field-wrap"><input id="reset-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" autocomplete="one-time-code" /></div>
-        </div>
-        <div class="field" id="reset-password-field" hidden>
-          <label for="reset-password">Nova senha</label>
-          <div class="field-wrap"><input id="reset-password" type="password" placeholder="Mínimo de 10 caracteres" autocomplete="new-password" minlength="10" /></div>
-        </div>
-        <div class="field" id="reset-confirm-field" hidden>
-          <label for="reset-confirm">Repita a nova senha</label>
-          <div class="field-wrap"><input id="reset-confirm" type="password" placeholder="Repita a nova senha" autocomplete="new-password" minlength="10" /></div>
-        </div>
-        <div class="error-box" id="reset-error" role="alert" aria-live="assertive"><span id="reset-error-msg"></span></div>
-        <div class="success-box" id="reset-success"></div>
-        <button type="submit" class="btn-login" id="reset-submit"><span class="btn-text">Enviar código</span><div class="spinner"></div></button>
-      </form>
-      <button type="button" id="reset-back" hidden onclick="showLogin()" style="margin-top:14px;background:transparent;border:0;color:#9fc3ff;cursor:pointer;font:inherit">Voltar para o login</button>
 
       <div class="auth-switch" id="login-switch">Ainda não tem acesso? <button type="button" onclick="showRegistration()">Criar novo acesso</button></div>
 
@@ -307,32 +285,13 @@
       button.setAttribute('aria-pressed', String(inp.type === 'text'));
     }
 
-    let resetChallengeId = null;
-
+    // A recuperação é no CRM: um link por e-mail, sem código, e vale para todos os sistemas.
     function showReset() {
-      resetChallengeId = null;
-      document.getElementById('login-form').hidden = true;
-      document.getElementById('forgot-link').hidden = true;
-      document.getElementById('login-switch').hidden = true;
-      document.getElementById('reset-form').hidden = false;
-      document.getElementById('reset-back').hidden = false;
-      document.getElementById('reset-email-field').hidden = false;
-      ['reset-code-field','reset-password-field','reset-confirm-field'].forEach(id => { document.getElementById(id).hidden = true; });
-      ['reset-code','reset-password','reset-confirm'].forEach(id => { document.getElementById(id).required = false; document.getElementById(id).value = ''; });
-      document.getElementById('reset-email').disabled = false;
-      document.getElementById('reset-error').classList.remove('show');
-      document.getElementById('reset-success').classList.remove('show');
-      document.querySelector('#reset-submit .btn-text').textContent = 'Enviar código';
-      document.querySelector('.card-title').textContent = 'Redefinir senha';
-      document.querySelector('.card-sub').textContent = 'Enviaremos um código para o seu e-mail';
-      document.getElementById('reset-email').focus();
+      window.location.assign('https://crm.maninhocriativos.com.br/redefinir-senha');
     }
 
     function showLogin() {
-      resetChallengeId = null;
-      document.getElementById('reset-form').hidden = true;
       document.getElementById('registration-form').hidden = true;
-      document.getElementById('reset-back').hidden = true;
       document.getElementById('login-form').hidden = false;
       document.getElementById('forgot-link').hidden = false;
       document.getElementById('login-switch').hidden = false;
@@ -342,61 +301,7 @@
       document.getElementById('inp-email').focus();
     }
 
-    // O CRM manda para cá quem esqueceu a senha.
     if (new URLSearchParams(location.search).has('recuperar')) showReset();
-
-    async function doReset(e) {
-      e.preventDefault();
-      const botao = document.getElementById('reset-submit');
-      if (botao.disabled) return;
-      const erro = document.getElementById('reset-error');
-      const erroMsg = document.getElementById('reset-error-msg');
-      const sucesso = document.getElementById('reset-success');
-      erro.classList.remove('show');
-      botao.classList.add('loading');
-      botao.disabled = true;
-      try {
-        if (!resetChallengeId) {
-          const res = await fetch('/api/admin/password-reset', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: document.getElementById('reset-email').value.trim() })
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(data.error || 'Não foi possível enviar o código');
-          sucesso.textContent = data.mensagem || 'Se este e-mail tiver acesso, o código chega em instantes.';
-          sucesso.classList.add('show');
-          if (data.challenge_id) {
-            resetChallengeId = data.challenge_id;
-            document.getElementById('reset-email').disabled = true;
-            ['reset-code-field','reset-password-field','reset-confirm-field'].forEach(id => { document.getElementById(id).hidden = false; });
-            ['reset-code','reset-password','reset-confirm'].forEach(id => { document.getElementById(id).required = true; });
-            document.querySelector('#reset-submit .btn-text').textContent = 'Salvar nova senha';
-            document.getElementById('reset-code').focus();
-          }
-        } else {
-          const senha = document.getElementById('reset-password').value;
-          const senha2 = document.getElementById('reset-confirm').value;
-          if (senha !== senha2) throw new Error('As duas senhas não são iguais');
-          const res = await fetch('/api/admin/password-reset/confirm', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              challenge_id: resetChallengeId,
-              code: document.getElementById('reset-code').value.trim(),
-              senha, senha_confirmacao: senha2
-            })
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(data.error || 'Não foi possível trocar a senha');
-          window.location.replace('/admin.html');
-          return;
-        }
-      } catch (problema) {
-        erroMsg.textContent = problema.message || 'Erro de conexão. Tente novamente.';
-        erro.classList.add('show');
-      }
-      botao.classList.remove('loading');
-      botao.disabled = false;
-    }
 
     function showRegistration() {
       registrationChallengeId = null;
