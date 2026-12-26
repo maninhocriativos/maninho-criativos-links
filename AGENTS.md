@@ -186,6 +186,7 @@ Refeita em 2026-12-25 a partir da página "Links" do mesmo Figma do site princip
 
 - **`1rem = 10px do design`**, como no site principal; as medidas de cada faixa ficam nas variáveis do topo do `style.css`.
 - **Links e redes são fixos no HTML.** As abas "Links" e "Perfil" do painel não alteram mais esta página.
+- **Cartões:** site, portfólio, orçamento, CRM, ensaios e Manitinha, alternando o lado com a classe `esq`. Arte 990x660 com fundo preto, que some na mistura `screen`.
 - **Ensaios:** a galeria de 48 fotos saiu da página e virou `public/ensaios.html`; `/#ensaio` redireciona para lá.
 - **Formulário "Conte sua ideia":** qualquer botão com `data-abrir` (origem) e `data-servico` abre a janela criada por `formulario.js` + `formulario.css` (+ `telefone.js`). O **mesmo** formulário vale para a página de links, o portfólio e o site principal: o www carrega esses arquivos de `links.` e envia para lá (CORS em `leads.js`, CSP em `site/public/_headers`). Mudou um deles? Aumente o `?v=` nos quatro HTML. Não abre WhatsApp nem mostra o telefone da equipe.
 - **`POST /api/leads`**: a página de links manda `request_id` e **todos** os campos são obrigatórios e conferidos no servidor (nome e sobrenome, telefone, e-mail, Instagram, faixa de orçamento e mensagem); a recusa volta com `field`. Telefone só brasileiro, com DDD existente, sem números repetidos ou em sequência; e-mail tem o domínio conferido no DNS (se a consulta falhar, passa). Repetir o `request_id` atualiza a linha. Sem `request_id` nada entra.
@@ -210,7 +211,8 @@ Projeto Pages **próprio** (`maninho-manitinha`), em `manitinha/`, no mesmo mode
 - **Quatro formulários** (contratar, mascote, prompts e dúvida), com nome, telefone, Instagram e mensagem. Vão para `POST /api/leads`; só pedidos vindos deste endereço dispensam e-mail e orçamento. No CRM a origem aparece como "Manitinha: ...". Nenhum botão abre o WhatsApp (orientação do design).
 - Pedido aberto a partir de um ensaio leva a campanha e a foto no começo da mensagem.
 - **`--ab-x` e outras medidas usadas em `calc()` precisam de unidade** (`0rem`, não `0`): sem ela a conta inteira é ignorada.
-- `prompts.maninhocriativos.com.br` é um app do Lovable, fora deste repositório.
+- **Animações:** fim do `style.css` + `animacoes.js` (entrada, cartões que inclinam, corações no celular, pose que muda ao clicar no mascote). Só transformações e opacidade; pausam fora da tela e somem com `prefers-reduced-motion`. `overflow:hidden` na foto da abertura é necessário para o movimento do mouse.
+- **O Lovable saiu do domínio em 2026-12-25**, a pedido do dono: `prompts.` e `portfolio.` não existem mais. Não recriar. O portfólio oficial é `links.maninhocriativos.com.br/portfolio.html`.
 
 ## 8. Pendências / dívidas conhecidas
 
