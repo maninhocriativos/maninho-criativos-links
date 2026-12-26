@@ -39,6 +39,7 @@ npm run db:migrate:prod     # migrations no D1 remoto
 npm run deploy              # deploy manual do Pages (normalmente o CI faz isso)
 npm run deploy:billing      # deploy do Worker de cobranças (NÃO é feito pelo CI)
 npm run deploy:proposta     # deploy da proposta comercial (projeto Pages separado; NÃO é feito pelo CI)
+npm run deploy:manitinha    # deploy da página da Manitinha (NÃO é feito pelo CI)
 npm run deploy:mcp          # deploy do Worker do servidor MCP (NÃO é feito pelo CI)
 ```
 
@@ -201,6 +202,15 @@ Refeita em 2026-12-25 a partir da página "Links" do mesmo Figma do site princip
 - Quem está ativo no painel e entra no CRM pela primeira vez ganha conta lá. O login do CRM usa a tabela `rate_limits` do painel (10 tentativas em 15 min).
 - **Logotipo:** `public/assets/logo.svg` (letras brancas, em curvas, sem depender de fonte). Há cópias em `hub/public/logo.svg`, no CRM (`apps/web/public/logo.svg` e `logo-azul.svg` para fundo claro) e embutida em `workers/mcp/ui.js` (a CSP de lá não carrega imagem). Trocou um? Troque todos.
 - **Tema do CRM:** cores em variáveis no `globals.css` (`:root` claro, `.dark` escuro); a escolha fica em `localStorage.tema`. `text-ink` é texto e `bg-ink` é o azul da marca; `bg-white` é a superfície do tema. O recibo (`#recibo-doc`) usa cores próprias e continua branco para imprimir.
+
+## 7.11 Página da Manitinha (`manitinha.maninhocriativos.com.br`)
+
+Projeto Pages **próprio** (`maninho-manitinha`), em `manitinha/`, no mesmo modelo do site principal. Deploy: `npm run deploy:manitinha`; o CI **não** publica. Criada em 2026-12-25 a partir da página "Manitinha • Campanhas e mascotes 3D" do Figma. Guia em `manitinha/README.md`.
+
+- **Quatro formulários** (contratar, mascote, prompts e dúvida), com nome, telefone, Instagram e mensagem. Vão para `POST /api/leads`; só pedidos vindos deste endereço dispensam e-mail e orçamento. No CRM a origem aparece como "Manitinha: ...". Nenhum botão abre o WhatsApp (orientação do design).
+- Pedido aberto a partir de um ensaio leva a campanha e a foto no começo da mensagem.
+- **`--ab-x` e outras medidas usadas em `calc()` precisam de unidade** (`0rem`, não `0`): sem ela a conta inteira é ignorada.
+- `prompts.maninhocriativos.com.br` é um app do Lovable, fora deste repositório.
 
 ## 8. Pendências / dívidas conhecidas
 
