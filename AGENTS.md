@@ -3,7 +3,9 @@
 Leia este arquivo inteiro antes de mexer no código. Ele resume o que existe, como rodar, como publicar e o que ainda está pendente.
 Detalhes históricos do sistema (versão inicial, tabelas antigas) estão em [SISTEMA.md](SISTEMA.md). Se algo aqui conflitar com o código, **o código vale mais**: corrija este arquivo.
 
-_Última atualização: 2026-12-19. Estado: recibos avulsos e cadastro de usuários/migração 0017 publicados; **produtos de papelaria com a migração 0018 aplicada no banco mas o código ainda NÃO publicado** (ver pendência 9); servidor MCP (`maninho-mcp`) implementado e testado. Site de links + admin no Pages `maninho-criativos-links`, Worker `maninho-cobrancas` no ar, proposta em `proposta.maninhocriativos.com.br` (Pages `maninho-proposta`)._
+_Última atualização: 2026-12-26. Estado: caixa do WhatsApp no conector MCP (ler conversas e responder) **publicada** (`maninho-mcp`, versão `644151d9`); checkout da InfinitePay sem a etapa de endereço **publicado** (migração `0010` aplicada no D1 remoto do CRM e Pages `maninhos-gestor` republicado). Confirmado no banco que a conta InfinitePay **tem chave de API** (`payment_links.expires = 1`), então a opção vale. Falta só o dono trocar a foto do perfil na InfinitePay (ver pendência 13)._
+
+_Anterior: 2026-12-24. Estado: recibos avulsos e cadastro de usuários/migração 0017 publicados; **produtos de papelaria com a migração 0018 aplicada no banco mas o código ainda NÃO publicado** (ver pendência 9); servidor MCP (`maninho-mcp`) implementado e testado; **Maninho Hub no ar em `maninhohub.maninhocriativos.com.br` (Pages `maninho-hub`, migração 0022 aplicada no D1 remoto), mas o código ainda NÃO está commitado** (ver seção 7.3 e pendência 12). Site de links + admin no Pages `maninho-criativos-links`, Worker `maninho-cobrancas` no ar, proposta em `proposta.maninhocriativos.com.br` (Pages `maninho-proposta`)._
 
 ## 1. O que é
 
@@ -41,7 +43,10 @@ npm run deploy:billing      # deploy do Worker de cobranças (NÃO é feito pelo
 npm run deploy:proposta     # deploy da proposta comercial (projeto Pages separado; NÃO é feito pelo CI)
 npm run deploy:manitinha    # deploy da página da Manitinha (NÃO é feito pelo CI)
 npm run deploy:manitinha-links  # deploy da página de links da Manitinha (NÃO é feito pelo CI)
-npm run deploy:mcp          # deploy do Worker do servidor MCP (NÃO é feito pelo CI)
+npm run deploy:mcp          # deploy do Worker do servidor MCP (NÃO é feito pelo CI; usa --env-file .env.vazio, ver 7.2)
+npm run dev:hub             # Maninho Hub local (scripts/hub-dev.mjs) em 127.0.0.1:8788
+npm run db:migrate:hub      # migrations no D1 local DO HUB (hub/.wrangler/state)
+npm run deploy:hub          # deploy do Pages maninho-hub (NÃO é feito pelo CI)
 ```
 
 Rode `npm test` e `npm run check` antes de qualquer commit.
@@ -139,6 +144,7 @@ Foi feito em Worker próprio de propósito: assim publicar o MCP nunca mexe no s
 - `crm_consultar_banco` só aceita as tabelas de `TABELAS_LIBERADAS`. Tabela nova no CRM nasce bloqueada; só libere se não tiver senha, token nem conversa.
 - **O CRM é o centro.** `crm-escrita.js` cria, altera e cancela despesas e cobranças, dá baixa, gera a próxima recorrência, cria categorias, cadastra cliente, emite recibo (`crm_propor_recibo`, com a assinatura salva no CRM e envio na hora ou agendado), atualiza orçamento, cobra, manda recado e recibo pelo WhatsApp e ajusta os lembretes. As ferramentas `propor_*` do site ficaram para quando o dono disser que é no painel antigo.
 - **As contas do mês** (`financas.js`) são cópia de `packages/shared/financas.ts` do CRM, sem os tipos, para `crm_resumo_financeiro` bater com a tela Início. Mudou lá? Gere de novo aqui.
+- **Caixa do WhatsApp (desde 2026-12-26).** `crm_listar_conversas` e `crm_ler_conversa` abrem a tela WhatsApp do CRM: quem falou, a última mensagem, não lidas e o histórico de um número, com anexo marcado (`[imagem]`, `[áudio]`…) e situação de entrega. `crm_propor_resposta` responde uma conversa **pelo telefone**, então vale para quem ainda não é cliente — diferente de `crm_propor_mensagem`, que exige `cliente_id`. As conversas ligam-se ao cliente pelos **últimos 8 dígitos** do telefone (é a única parte que não muda com DDI e nono dígito). `whatsapp_chats` e `whatsapp_messages` **seguem em `SEMPRE_BLOQUEADAS`**: conversa não sai pela pesquisa livre, só por essas ferramentas, que o dono desliga juntas em "Ver conversas do WhatsApp" (`ler.crm.conversas`). A resposta não sai do Worker: entra em `whatsapp_schedule` como qualquer outra, e quem envia é o CRM.
 - **Cobrança automática:** quem cria a mensalidade, lembra e dá baixa é o CRM. Aqui há `crm_listar_lembretes`, `crm_listar_atrasados` (com multa e juros) e `crm_propor_cobranca_automatica` (liga ou desliga por cliente, ação `crm.cobranca.automatica`), em `crm-cobranca.js`. `cobranca.js` é cópia de `packages/shared/cobranca.ts` do CRM.
 - O Worker **nunca envia WhatsApp**: grava em `whatsapp_schedule`, e o CRM envia, troca `{link}` e `{valor}` e desiste se já estiver pago. As baixas não avisam o cliente. Se o registro mudou depois da proposta, a execução falha em vez de gravar por cima.
 - As migrations do CRM ficam no repositório dele. Mudou coluna de `transactions`, `clients` ou `receipts` lá? Confira `crm.js` aqui. Testes: `test/mcp-crm.test.js`.
@@ -175,6 +181,8 @@ Como a conta criada usa o mesmo e-mail do `ADMIN_EMAIL`, essa senha **também pa
 
 Use `npm run mcp:secrets` em vez de `source .env.local`: o shell remove aspas e expande `$`, e já gravou senha errada uma vez. O script lê o arquivo literalmente e passa `--env-file` vazio, para o wrangler não transformar o `.env.local` em vars públicas no deploy.
 
+**`.env.vazio` (raiz, versionado) existe só para isso.** Desde 2026-12-26 o `npm run deploy:mcp` também passa `--env-file .env.vazio`. Não apague o arquivo achando que é lixo: sem ele, uma versão do wrangler que leia o `.env.local` sozinha publicaria `GH_TOKEN`, `ADMIN_PASSWORD` e as chaves como **variáveis públicas** do Worker, visíveis no painel da Cloudflare. Medido no wrangler 4.129: um `deploy` de Worker **não** injeta o `.env.local` (só as vars do `wrangler.mcp.jsonc`), então hoje a trava é prevenção — mas foi exatamente essa armadilha que trocou a configuração do `maninho-hub` em 2026-12-24. **`deploy:billing` e `deploy:hub` ainda não têm essa trava.**
+
 Migration `0019_mcp_server.sql`: `mcp_oauth_clients`, `mcp_oauth_codes`, `mcp_oauth_tokens`, `mcp_login_challenges`, `mcp_actions`, `mcp_audit`, `mcp_sessions`. A tabela `mcp_login_challenges` ficou sem uso quando o código por e-mail saiu do OAuth; está mantida para não quebrar a migration.
 
 Só administrador do CRM autoriza a conexão, e o código sai depois do clique em Autorizar.
@@ -182,6 +190,105 @@ Só administrador do CRM autoriza a conexão, e o código sai depois do clique e
 Limites já embutidos: `consultar_banco` aceita só `SELECT`/`WITH` (sem `;`, sem comandos de escrita) e corta em 200 linhas; `propor_alteracao_codigo` recusa `.github/workflows`, `.env`, `wrangler.*` e qualquer `..`; propostas expiram em 72 h; tudo fica em `mcp_audit`.
 
 Como testar: `node --test test/mcp.test.js` (sem rede) e, para o ponta a ponta, subir `node node_modules/wrangler/bin/wrangler.js dev --config wrangler.mcp.jsonc --local --port 8799 --var PUBLIC_MCP_URL:http://127.0.0.1:8799`. Para não disparar e-mail de verdade no teste, injete o token direto na tabela `mcp_oauth_tokens` do D1 local em vez de passar pelo fluxo do código por e-mail.
+
+## 7.3 Maninho Hub (`maninho-hub`)
+
+Projeto Pages **próprio** em `hub/`, servido em `maninhohub.maninhocriativos.com.br`: central de integrações da Maninho. Primeira entrega — **Instagram Direct** pelo Login Unificado da Meta, com caixa de entrada para receber e responder. Deploy independente (`npm run deploy:hub`); o CI **não** publica. Documentação completa em [hub/README.md](hub/README.md).
+
+Feito em projeto próprio pelo mesmo motivo do MCP: publicar o Hub nunca mexe no site nem no painel.
+
+**Mesmo banco, sessão separada.** Usa `maninho-links-db` e reaproveita `admin_users` + o PBKDF2 de `functions/api/admin/_auth.js`. Mas a sessão é própria (`hub_sessions`, cookie `mh_sessao`): o cookie do painel é de outro subdomínio e não chega ao Hub, e mudar o escopo do cookie de produção derrubaria as sessões do CRM. Credenciais iguais, sessão separada.
+
+Papéis: **plataforma** (proprietário ou `admin_users.role='admin'`) cuida das credenciais do aplicativo; **gestor** conecta perfis da empresa dele; **atendente** só conversa. A empresa ativa fica na linha da sessão, no servidor — o navegador pede a troca, o servidor decide.
+
+Migration `0022_maninho_hub.sql` (aditiva, tudo prefixado `hub_`): `hub_apps` (catálogo que gera cards E abas), `hub_companies`, `hub_company_users`, `hub_sessions`, `hub_meta_app`, `hub_secrets`, `hub_oauth_states`, `hub_authorizations`, `hub_ig_accounts`, `hub_conversations`, `hub_messages`, `hub_webhook_events`, `hub_audit`.
+
+**Regra central: nada de token solto.** Em toda operação a empresa vem da sessão, a conta vem da conversa autorizada, a autorização correspondente é buscada no servidor e só então o token é decifrado em memória. Nunca o último token salvo, nunca um token global, nunca um token vindo do navegador. Segredos em AES-256-GCM com IV por gravação, versão de chave e AAD que amarra registro + app + empresa — o token da empresa A não abre no lugar do da B. A chave mestra (`HUB_ENCRYPTION_KEY`, 32 bytes em base64) fica fora do banco; sem ela a gravação é **bloqueada**, não silenciosa. **O App Secret da Meta nunca é a chave mestra** (há teste cobrindo).
+
+Nada de segredo volta para o navegador: App Secret e token de verificação só saem cifrados do banco, e o token de verificação gerado aparece **uma única vez**.
+
+**Armadilhas já resolvidas, não repita:**
+- `hub/wrangler.toml` **não** governa as variáveis. O wrangler descobre o `.env.local` da raiz, ignora `--env-file hub/.dev.vars` e grava o estado local em `.wrangler/state` da **raiz** — o Hub acabava falando com outro banco e sem chave. Por isso existe `scripts/hub-dev.mjs`, que lê o arquivo literalmente, passa tudo em `--binding` e fixa `--persist-to hub/.wrangler/state`. Em produção, variáveis e binding do D1 vivem na configuração do projeto Pages (Pages por upload direto ignora `[vars]` do arquivo).
+- Rota interna por `_redirects` **não funciona**: a regra `/instagram /index.html 200` cai na normalização do próprio Pages, que vira 308 para `/`. As rotas `/instagram`, `/anuncios` e `/configuracoes` são servidas por funções (`hub/functions/<rota>.js` + `_painel.js`) via `env.ASSETS`.
+- A CSP do Hub é `script-src 'self'`, sem `unsafe-inline` (diferente do painel antigo): nada de `onclick` no HTML.
+- `replaceChildren` **não** ignora `null`: ele escreve a string "null" na tela (aconteceu num chip do hero, em produção). Lista com item condicional passa por `trocarFilhos()`; o helper `el()` já filtra.
+- **O eco do Direct NÃO traz o mesmo identificador do envio.** A Meta devolve `message_id = "new_ig_dm_item:…"` na resposta do POST e manda `mid = "ig_dm_item:…"` no webhook. Deduplicar por `mid` não funciona — a resposta aparecia duas vezes na tela. A mensagem enviada nasce com `eco_confirmado = 0` e o eco é reconciliado com ela por conversa + texto + 15 minutos (migração `0023`). Não volte a confiar no mid para isso.
+- **A URL da foto de perfil da Meta expira.** Por isso `hub_conversations` guarda `perfil_atualizado_em` e o cache é renovado a cada 20 h (`_perfis.js`). O `img-src` da CSP libera `*.cdninstagram.com` e `*.fbcdn.net`; se a imagem falhar mesmo assim, o JavaScript a remove e as iniciais voltam.
+- Grade de cards: use `auto-fit`, nunca `auto-fill` — com poucos cards o `auto-fill` deixa colunas vazias e um buraco à direita. Em Configurações a grade é de 12 colunas com spans explícitos (5/3/4 e 5/7), para as duas linhas fecharem sem sobra.
+- **Nunca `align-items: start` numa linha de cards.** Cada card ficava com a altura do próprio conteúdo e as bordas terminavam em alturas diferentes — o dono reclamou que a tela estava "torta". Os cards esticam juntos (`stretch`, o padrão) e a ação de cada um vai num `.acoes-cartao`, que usa `margin-top: auto` para colar no rodapé; aí os botões da linha ficam no mesmo nível. Formulário comprido é o que mais desalinha: o de "Aplicativo Meta" virou `.form-grade` de duas colunas (uma só abaixo de 760px) justamente para encurtar o card.
+
+**Desenho das telas (refeito em 2026-12-24 a pedido do dono).** Cada aba abre com um hero que explica o que ela faz, porque a versão anterior só mostrava cards soltos. A Visão geral tem quatro números reais (perfis, conversas, sem resposta, janela aberta — vêm do `resumo` em `/api/aplicativos`) e uma lista "Como colocar no ar" que marca sozinha o que já está feito. A caixa de entrada imita o Direct: avatares redondos com gradiente do Instagram, prévia e hora na linha, bolha cinza para quem escreve e azul para quem responde, marcas de dia e campo de resposta arredondado. No celular (≤860px) a conversa cobre a lista e ganha seta de voltar, e o selo da janela sai do cabeçalho para uma fita acima do campo — senão o nome do cliente trunca em 360px.
+
+**Páginas públicas (exigidas pela Meta).** `hub/public/privacidade.html`, `termos.html` e `exclusao-de-dados.html`, com `publico.css` próprio. Abrem **sem login e sem JavaScript** — são as URLs que o painel da Meta pede em Política de Privacidade, Termos de Serviço e "URL de instruções de exclusão de dados", e um revisor da Meta precisa conseguir ler sem conta. O Pages serve `/privacidade` a partir de `privacidade.html`; por isso o `scripts/check.mjs` passou a aceitar link sem extensão (tenta `ref`, depois `ref.html`, depois uma função de rota). O conteúdo descreve o que o sistema **de fato** faz (permissões, cifragem, prazos, o que não é coletado): se o comportamento mudar, estas páginas mudam junto. Em `.passos-numerados`, só o primeiro `<strong>` do item é bloco — um caminho de menu com várias palavras em negrito quebrava uma linha por palavra.
+
+Para conferir o layout no celular: o Chrome desta máquina recusa `resize_window` (janela maximizada). O jeito que funciona é servir uma página com `<iframe>` de 390×844 e 360×800 dentro de `hub/public/`, afrouxando **temporariamente** `frame-ancestors` e `X-Frame-Options` no `_middleware.js` — e revertendo os dois em seguida.
+
+**O que a doc da Meta confirma:** no Login Unificado `graph.instagram.com` e tokens de usuário do Instagram **não funcionam** (é `graph.facebook.com` com token de system user); campo `messages` exige `instagram_manage_messages`; handshake com `hub.mode=subscribe`/`hub.challenge`; `X-Hub-Signature-256` com prefixo `sha256=`; janela de 24 h (até 7 dias em Click-to-Direct). **O que ela NÃO fecha** e por isso é configurável, com pendência visível na tela: a URL do diálogo em fluxo de redirecionamento (campo `dialogo_url`), o endpoint de envio no Login Unificado (`HUB_GRAPH_HOST_ENVIO`) e se a mensagem chega em `messaging[]` ou `changes[]` — **as duas formas são tratadas**.
+
+Testes: `test/hub-cripto`, `hub-oauth`, `hub-webhook`, `hub-mensagens` (80 testes). Rodam a migração 0022 de verdade num SQLite em memória (`node:sqlite`, via `test/helpers/hub-ambiente.mjs`) com a mesma interface do D1, então cobrem índice único, CHECK e ON CONFLICT. Respostas da Meta simuladas; nenhum teste toca a rede.
+
+## 7.4 Maninho Hub multiempresa: cada CRM conecta o próprio Instagram
+
+Migração `0024_hub_instalacoes_crm.sql`. Um **único** app da Meta atende todos os clientes; cada empresa conecta o próprio perfil **a partir do CRM dela**, sem login no Hub e sem ver credencial da Maninho. Contrato em [hub/openapi-v1.yaml](hub/openapi-v1.yaml); CRM de exemplo executável em [exemplo-crm/](exemplo-crm/).
+
+**Onde mora o histórico (decisão do dono, 2026-12-24).** O Hub **processa e encaminha**; o histórico das conversas fica no banco de cada CRM. `hub_companies.retencao_mensagens`: `encaminhar` (padrão de cliente novo — o Hub guarda só o registro técnico e o **hash** do texto) ou `historico` (a própria Maninho, que usa o painel do Hub como CRM). O texto viaja no evento; `hub_messages.texto` fica vazio e `texto_hash` basta para barrar duplicata e reconciliar o eco.
+
+**Instalação** = um CRM, de uma empresa, num ambiente (`hub_installations`). Fala com o Hub por credencial Bearer opaca (`mhi_…`), guardada só como hash; o segredo aparece **uma vez**, na emissão. Revogar bloqueia chamadas e eventos daquela instalação sem tocar em nenhuma outra empresa.
+
+**Fluxo da conexão** (nada disso pode ser encurtado):
+1. `POST /api/v1/instagram/conexoes/iniciar` — o backend do CRM já validou sessão, papel e CSRF **dele**. Volta um link de uso único, 10 min.
+2. `GET /conectar/<codigo>` — público, consome o código atomicamente, **fixa o navegador num cookie** e manda para a Meta com `state` próprio.
+3. O callback central atende os **dois** fluxos: `state` em `hub_oauth_states` é do painel; em `hub_connect_transactions` é do CRM. No fluxo do CRM o token fica **pendente e cifrado na transação** — nenhuma conexão que já funcionava é tocada antes da confirmação.
+4. `resgatar` (uso único, mesma instalação, mesmo gestor e sessão) → `confirmar` (valida cada perfil contra a transação, barra conflito sem revelar a outra empresa, e **inscreve no webhook por você** — o cliente não mexe no painel da Meta).
+
+**Armadilhas:**
+- O contexto de cifra do token **muda** na confirmação (transação → autorização). É isso que marca a passagem de pendente para válido.
+- A API v1 nunca aceita `empresa_id` do cliente: a empresa sai da credencial. "Não existe" e "é de outra empresa" dão a **mesma** resposta 404.
+- O navegador **não** consegue chamar a API v1 (sem CORS, de propósito): é servidor a servidor.
+- Eventos são consumidos por **cursor**, não por entrega única — é assim que o CRM se recupera de uma queda. A poda roda junto da leitura, sem cron.
+- Envio pelo CRM aceita `Idempotency-Key`; repetir a chave devolve `repetida: true` sem mandar de novo.
+- A regra de envio mora em `_envio.js`, usada pelo painel **e** pela API, para as duas não divergirem.
+
+Testes: `test/hub-crm.test.js` (25) cobre credencial, link de uso único, navegador diferente, `state` repetido, referência de outro CRM, perfil fora da transação, mesmo perfil em duas empresas, conexões simultâneas com retornos invertidos, isolamento de leitura/escrita/eventos, idempotência, webhook pendente, desconexão de um perfil só e reconexão sem perder histórico.
+
+## 7.5 Mídia no Direct e caixa exclusiva do dono
+
+Migração `0025_hub_midia.sql` (aditiva) e binding R2 `MIDIA` (reusa o bucket `maninho-criativos-storage`, prefixo `hub-midia/`).
+
+- **O anexo não fica na Meta.** O webhook grava a mensagem com `midia_status='pendente'` e o endereço em `midia_origem`, responde rápido e baixa o arquivo fora do caminho da resposta (`ingerirPendentes` por `waitUntil`) — a URL da Meta expira em minutos. Falhou, vira `falhou` com o motivo; não insiste para sempre.
+- `GET /api/midia/:id` serve o arquivo só para o dono, com `nosniff` e suporte a `Range` (é o que faz o áudio tocar sem baixar tudo). O envio de anexo passa por `midia-publica/:token`, URL curta e temporária que só existe para a Meta buscar o arquivo.
+- **Caixa exclusiva do dono.** `exigirCaixaInterna` restringe conversas, mensagens, mídia e conexão de perfil à empresa interna (`HUB_EMPRESA_INTERNA`, padrão `maninho-criativos`) e à conta do `ADMIN_EMAIL`. O chat de cliente externo **não** é replicado aqui.
+- Front: player de áudio próprio, miniatura com lightbox, vídeo, cartão de arquivo, rolagem infinita para trás (`antes_de`, `tem_mais`) sem perder a posição, e balões agrupados.
+- **Armadilhas desta etapa, não repita:** (1) `.lateral` precisa de `position: sticky; height: 100dvh` — sem isso o menu rolava junto com a página; (2) a bolha de imagem precisa de `min-height`, senão colapsa numa listra de 11 px enquanto a imagem não carrega; (3) **a legenda do anexo vem no mesmo evento e sumia da tela** porque `corpoDaMensagem` devolvia só a mídia; (4) no roteiro de teste de mídia, `mid` fixo faz o `INSERT OR IGNORE` ignorar e o download nunca é agendado — use `mid` único por execução; (5) `ingerirPendentes` exige autorização **com token**: uma autorização semeada sem token faz a fila ficar parada em silêncio, sem erro no log.
+
+## 7.6 Conector reutilizável (`pacote-conector/`)
+
+Pacote versionado (`@maninho/conector-hub` 1.0.0, ESM, zero dependências) que roda **no backend do CRM do cliente** e põe o Instagram ao lado do chat que ele já tem. Integre uma vez; cada cliente novo é configuração. Documentação em [pacote-conector/README.md](pacote-conector/README.md).
+
+- `cliente.js` (API v1, com retentativa só em erro temporário e a credencial em propriedade não enumerável), `eventos.js` (cursor: grava mensagem e tarefa de mídia **antes** de avançar), `midias.js` (4 tentativas e desiste), `canal.js` (chave da conversa e `resolverEnvio`), `adaptador.js` (contrato + `avaliarPlataforma`), `migracoes.js` (idempotentes, prefixo `conector_`), `instalador.js`, `adaptadores/sqlite.js`.
+- **Regra central do envio:** quem decide é o servidor. WhatsApp pela instância Z-API original, Instagram pelo Hub com o perfil que recebeu. Origem ambígua, canal desabilitado ou janela fechada **bloqueiam** — nunca tenta o outro canal.
+- **Identificação:** empresa + canal + conta receptora + identificador externo. Nunca por nome, foto, @ ou telefone parecido.
+- `exemplo-crm/` passou a usar o pacote e ganhou um chat de WhatsApp **simulado** (`zapi-simulada.mjs`), duas empresas com planos diferentes (`canais` no config) e filtros Todos/WhatsApp/Instagram. A Z-API real deste repositório (`workers/billing-reminders.js`) **não foi tocada**; um chat de WhatsApp de verdade não existe aqui, por isso é simulado e vem marcado como tal na tela e na API.
+- Testes: `test/conector.test.js` (20, sem rede) e o roteiro de ponta a ponta contra o CRM rodando (19 verificações: filtro por canal, isolamento entre empresas, 404 em conversa alheia, envio bloqueado por plano, papel de atendente).
+
+## 7.7 Segurança do Hub diante da Meta
+
+Migração `0026_hub_seguranca.sql` (aditiva) e `hub/functions/api/_seguranca.js`.
+
+**Regra central: a integração externa está DESLIGADA até alguém ligar de propósito.** Para abrir exige-se *três* coisas ao mesmo tempo: `HUB_EXTERNO='ligado'`, a decisão gravada em `hub_flags` e `HUB_AMBIENTE='producao'`. Falta de configuração, tabela ausente ou erro de leitura **fecham** a porta — nunca abrem por omissão. A trava é conferida **a cada chamada**, então alcança credencial emitida antes dela subir. Pontos cobertos: toda a API v1 (`rotaDaInstalacao`), o link público `/conectar/<codigo>`, o ramo do CRM no callback, a criação de empresa e a emissão de credencial. **Exceção de propósito:** desconectar perfil (`revogacao: true`) continua liberado — fechar a porta não pode prender ninguém dentro.
+
+**Porta única de envio** (`liberarEnvio` em `_envio.js`), rodada imediatamente antes de qualquer chamada à Meta, no painel e na API: vínculo completo (sem conta de origem resolvida **não existe envio**, e nunca se escolhe outro perfil como alternativa) → autorização ativa → pausa → espera progressiva → janela de 24 h → limite interno. Falha da Meta vira espera (`hub_envio_recuo`, 30 s/2 min/10 min/30 min) ou parada definitiva em 401/403/409 — nunca "tentar por outra conta, outro token ou outro canal".
+
+**Pausas** (`hub_envio_pausas`): geral, por empresa ou por perfil, com índice único parcial para não duplicar. Pausar **não é revogar**: a autorização segue válida e o recebimento continua. Liberar não dispara acumulado — tudo passa pela validação de novo.
+
+**Armadilhas registradas nesta rodada, não repita:**
+1. **`pages deploy` rodado da raiz lê o `wrangler.toml` do site principal.** Em 2026-12-24 isso trocou a configuração do projeto `maninho-hub`: `PUBLIC_HUB_URL` e `HUB_AMBIENTE` sumiram e a binding virou `STORAGE`. Use **sempre** `--cwd hub` (é o que `npm run deploy:hub` faz) e confira as bindings pela API depois.
+2. **Variável nova que o código passe a exigir tem de estar no projeto Pages ANTES do deploy.** A trava do dono comparava com `ADMIN_EMAIL`, que nunca foi configurada no Hub: `ehProprietario` dava falso para o próprio dono, tudo voltava 403 e **a caixa apareceu vazia sem mensagem nenhuma**. Hoje `exigirCaixaInterna` responde 503 dizendo qual variável falta. Configuração ausente tem de gritar.
+3. **Os imports do Hub sobem até a raiz do repositório** (`../../../functions/api/_utils.js`). Publicar de uma cópia fora do repo quebra o bundle: a cópia precisa ficar como irmã de `hub/`.
+4. **Pages de upload direto não aceita "retry deployment"** — para republicar com variável nova é preciso enviar os arquivos de novo.
+5. **A etiqueta de permissões da tela não é prova.** Com `config_id`, a Meta ignora o `scope` e usa a configuração do Login Unificado — o que ela concede de fato só se confere no painel dela.
+
+Testes: `test/hub-seguranca.test.js` (19) cobre a tabela de aceite do documento. `test/hub-crm.test.js` passou a chamar `liberarExterno(env)`, que simula a futura liberação **só dentro do teste** — é a única forma de provar isolamento entre empresas com a trava ligada por padrão.
 
 ## 7.8 Site principal (`www.maninhocriativos.com.br`)
 
@@ -206,7 +313,7 @@ Refeita em 2026-12-25 a partir da página "Links" do mesmo Figma do site princip
 - As faixas de orçamento existem em dois lugares, com o mesmo texto: `BUDGETS` em `functions/api/leads.js` e `faixas` em `public/formulario.js` (há teste). Máscara e regra do telefone na tela: `public/telefone.js`.
 - **Animações:** fim do `style.css` + `public/animacoes.js`. Só `transform`, `translate`, `scale` e `opacity`; pausam fora da tela e somem com `prefers-reduced-motion`.
 - Testes: `test/leads.test.js`.
-- **CRM (Gestor Maninhos, `crm.`):** repositório próprio em `D:/crm_gestão_maninhos/maninhos-gestor`. A tela **Pedidos** lê e atualiza a mesma tabela `leads` pela binding D1 `LINKS_DB`, sem cópia; mudar colunas de `leads` afeta o CRM. "Cadastrar como cliente" reaproveita o cliente com o mesmo telefone. Publicada em 2026-12-25.
+- **CRM (Gestor Maninhos, `crm.`):** repositório próprio em `D:/crm_gestão_maninhos/maninhos-gestor`. A tela **Orçamentos** (`/orcamentos`, API `/api/pedidos`) lê e atualiza a mesma tabela `leads` pela binding D1 `LINKS_DB`, sem cópia; mudar colunas de `leads` afeta o CRM. "Cadastrar como cliente" reaproveita o cliente com o mesmo telefone. Publicada em 2026-12-25.
 
 ## 7.10 Senha única, logotipo e tema do CRM
 
@@ -260,9 +367,9 @@ Refeito em 2026-12-26 a partir da página "Portfólio" do mesmo Figma. Arquivos:
 7. **Proposta Carlos Mota — pendências:** (a) falta a seção de **investimento, valores e prazos** (não inventar: pedir os pacotes ao dono); (b) o logotipo do menu foi trocado de "MINDORA" para "CARLOS MOTA" — confirmar se "Mindora" é uma marca real dele; (c) o botão final abre o WhatsApp da Maninho (+55 92 98609-6874) com mensagem pronta; (d) percentuais do simulador/painéis são **ilustrativos** e a página avisa; (e) nunca reintroduzir "5x mais escala"/"3 meses" (sem base); (f) checar sempre em navegador real depois de mexer no envelope (ver "Como testar" abaixo).
 8. **Token do Cloudflare** em `.env.local` (Pages, D1, Workers Scripts, DNS Edit, e-mail). O `GH_TOKEN` também fica lá; o push do Git só funciona injetando esse token (o Credential Manager do Windows tem uma credencial sem escrita). Nunca imprimir valores.
 
-9. **Produtos de papelaria — implementada, NÃO publicada.** Em 2026-12-19 se conferiu em produção: `/api/admin/stationery` devolve o `index.html` (rota inexistente) em vez de `401`, e `admin-stationery.js` não existe no servidor. A migration `0018` **está** aplicada no D1 remoto (as tabelas existem), mas `functions/api/admin/stationery.js`, `public/admin-stationery.js` e `migrations/0018_stationery_products.sql` seguem **untracked** no git, e o último deploy do Pages é o commit `7f11ed1`, que não os contém. Uma versão anterior deste arquivo dizia que tudo estava publicado: estava errado. Para pôr no ar basta commitar os três arquivos e dar push; decidir isso com o dono, porque `public/admin.js`, `admin.css`, `admin.html` e `admin-ux.js` também estão modificados sem commit e entrariam junto.
+9. ~~**Produtos de papelaria — implementada, NÃO publicada.**~~ **Resolvida em 2026-12-26** (commit `e759139`): o código foi commitado junto com as telas do admin e vai ao ar no push. A migration `0018` já estava aplicada **e registrada** no `d1_migrations` do D1 remoto, então o CI não a reaplica. Lição que vale guardar: durante dois meses este arquivo afirmou que estava publicado, quando o que existia era só a tabela no banco. **Conferir no servidor antes de escrever "publicado"** — uma rota que devolve o `index.html` em vez de `401` é o sinal de que ela não existe lá.
 10. **Servidor MCP**: depois do primeiro deploy, confirmar que o domínio `mcp.maninhocriativos.com.br` foi criado e que os secrets do Worker estão postos (seção 7.2) — sem `GH_TOKEN` as ferramentas de código falham, sem `CF_API_TOKEN` o `status_sistema` não lista deploys e `propor_deploy` não executa. A fila de aprovação usa só e-mail + senha (sem código por e-mail), ao contrário do painel: quem já tem a senha também entra no admin, então isso não abre superfície nova, mas vale rever se houver mais gente com acesso.
-11. **`origin/main` andou por fora desta máquina**: os commits `4097e1a`, `fc21500` e `082d00a` (16/10) criaram `149-codigos-virais/` e `150-codigos-virais/` na raiz do repositório. Não estão no clone local e não conflitam com o trabalho em andamento; faça `git pull` antes de novos commits.
+11. **`origin/main` andou por fora desta máquina**: os commits `4097e1a`, `fc21500` e `082d00a` (16/10) criaram `149-codigos-virais/` e `150-codigos-virais/` na raiz do repositório. **Já estão no clone local desde 2026-12-26** (conferido: `origin/main` era ancestral do HEAD, sem divergência), e as duas pastas existem na árvore. Elas são páginas soltas, sem ligação com o site: ninguém as publica e nada as referencia. Continua valendo `git fetch` antes de commitar, porque o repositório recebe envios de fora desta máquina.
 
 ## 8.1 Como testar a proposta (aprendizados de 2026-09-20)
 
@@ -270,6 +377,18 @@ Refeito em 2026-12-26 a partir da página "Portfólio" do mesmo Figma. Arquivos:
 - **Screenshots headless com `--virtual-time-budget` enganam** (transições/animações não acompanham os timers). Para ver a animação de verdade, use o **Chrome DevTools Protocol** por WebSocket a partir do Node (`--remote-debugging-port`, `Page.captureScreenshot` a cada ~100 ms após o clique). Foi assim que se descobriu a aba do envelope passando na frente da carta.
 - **Desempenho:** medir gaps de `requestAnimationFrame` em tempo real (via CDP `Runtime.evaluate`, `awaitPromise`), tanto na abertura do envelope quanto rolando a página inteira. Metas atuais: 0 quadros >50 ms; rolagem completa 0 quadros >25 ms.
 - Cuidados que já morderam: `overflow:hidden` em ancestor quebra `position:sticky`; `fill-mode: both` em animação anula classe de opacity; `preserve-3d` ignora `z-index`; `transform` e a propriedade CSS `translate` são independentes (usar `translate` para reveal/hover para não brigar com paralaxe); em heredoc do shell, barras invertidas e aspas somem — para patches grandes gravar um arquivo `.js` e executar.
+
+12. **Maninho Hub — no ar, e desde 2026-12-26 commitado** (commit `8a39f3d`; o conector e o CRM de exemplo em `1aa33ae`). O deploy continua sendo **por upload direto** (`npm run deploy:hub`), fora do CI: um `git push` publica o site de links, **não** o Hub. Publicado em 2026-12-24: domínio `maninhohub.maninhocriativos.com.br` (CNAME proxied → `maninho-hub.pages.dev`), projeto Pages `maninho-hub` com a binding `DB` e as variáveis `PUBLIC_HUB_URL`, `HUB_AMBIENTE=teste` e o segredo `HUB_ENCRYPTION_KEY` configurados pela API; migrações `0022` a `0026` aplicadas **e registradas** no `d1_migrations` do D1 remoto (conferido em 2026-12-26: o banco está na `0030`), então o CI não as reaplica.
+    - **O git agora reproduz o que está no ar, mas publicar continua manual.** Mudou algo em `hub/`? Rode `npm run deploy:hub`; o push não faz isso por você.
+    - **A chave `HUB_ENCRYPTION_KEY` está no `.env.local` e no projeto Pages, e em mais lugar nenhum.** Perdê-la torna ilegível toda credencial da Meta gravada no banco. Precisa de cópia fora da máquina.
+    - No deploy, o `.env.local` foi **movido para fora** e o token passado por variável de ambiente, porque o wrangler transforma esse arquivo em vars públicas (o mesmo motivo do `--env-file` vazio no MCP). Conferido depois: só as três variáveis esperadas no projeto. **Repita esse cuidado em todo `deploy:hub`.**
+    - Falta no painel da Meta: cadastrar a URL de redirecionamento e, depois de gerar o token de verificação na tela de Configurações do Hub, a URL de webhook (seção 7.3). Enquanto o token não existir, `GET /api/webhooks/meta/instagram` responde 503 de propósito.
+    - `HUB_AMBIENTE` está em `teste`. Vire para `producao` só quando o app estiver *Live* na Meta com acesso avançado — a troca separa credenciais, segredos e autorizações, ou seja, a conexão é refeita do zero.
+
+13. **Checkout da InfinitePay: o que o código resolve e o que não resolve.** Em 2026-12-26 o dono reclamou da página que o cliente abre pelo link de cobrança. Conferido no navegador, em `checkout.infinitepay.io/maninhocriativos/...`:
+    - **Etapa "Entrega", pedindo CEP:** resolvida (`options.require_delivery_address: false`, migração `0010` aplicada e CRM publicado em 2026-12-26). **Só funciona com a chave de API preenchida** em Configurações → API Hub: `options` inteiro é ignorado quando só há a InfiniteTag. Conferido no banco que a chave existe (`payment_links.expires = 1`). O link antigo de cada cobrança aberta é trocado no próximo uso, porque `sem_endereco` entra na regra de reaproveitamento.
+    - **A foto e o nome no alto da página** (avatar da conta, `$maninhocriativos` e **THIAGO OLIVEIRA SILVA**) vêm do **perfil da conta InfinitePay**, não da API `/links`: nenhum campo do checkout muda isso. Trocar a foto do perfil no aplicativo da InfinitePay põe a logo da Maninho ali; o nome é o do titular e só deixa de ser pessoal numa conta PJ. **Não prometa fazer isso por código.**
+    - O **cartão de cobrança** que vai no WhatsApp (`packages/shared/cartao.ts`) **já tem a logo no topo** e está correto — foi conferido renderizando o PNG. Ele é outra coisa, e não foi o que o dono viu.
 
 ## 9. Convenções para agentes
 
