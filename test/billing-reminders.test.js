@@ -34,6 +34,8 @@ test('billing email includes escaped customer data and payment link', () => {
   assert.match(content.text, /R\$\s*2\.500,00/);
 });
 
+const crmCom = clientes => ({ prepare: () => ({ all: async () => ({ results: clientes }) }) });
+
 test('scheduled billing sends one Cloudflare email for an enabled charge', async () => {
   const statements = [];
   const sent = [];
@@ -51,6 +53,7 @@ test('scheduled billing sends one Cloudflare email for an enabled charge', async
   };
   const env = {
     BILLING_FROM_EMAIL: 'contato@maninhocriativos.com.br',
+    CRM_DB: crmCom([]),
     EMAIL: { async send(payload) { sent.push(payload); return { messageId: 'email-1' }; } },
     DB: {
       prepare(sql) {
@@ -75,4 +78,21 @@ test('scheduled billing sends one Cloudflare email for an enabled charge', async
   assert.equal(sent[0].to, 'maria@example.com');
   assert.equal(sent[0].from, 'contato@maninhocriativos.com.br');
   assert.ok(statements.some(entry => entry.sql.includes('INSERT OR IGNORE')));
+});
+
+test('cliente cobrado pelo CRM não recebe também do site, e sem conferir nada sai', async () => {
+  const sent = [];
+  const item = { id: 1, client_name: 'Ana', client_email: 'ana@exemplo.com', client_phone: '(92) 99999-0000', description: 'X', amount_cents: 100, payment_url: 'https://exemplo.com', reminder_email: 1 };
+  const rodar = CRM_DB => processBillingReminders({
+    BILLING_FROM_EMAIL: 'a@exemplo.com', CRM_DB,
+    EMAIL: { async send(p) { sent.push(p); return { messageId: '1' }; } },
+    DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [item] }), run: async () => ({ meta: { changes: 1 } }) }) }) },
+  }, { timestamp: Date.parse('2026-09-05T13:00:00Z'), cron: '0 13 * * *' });
+  // O mesmo número com e sem o nono dígito, ou o mesmo e-mail.
+  assert.equal((await rodar(crmCom([{ whatsapp: '559299990000' }]))).inCrm, 1);
+  assert.equal((await rodar(crmCom([{ email: 'ANA@exemplo.com' }]))).inCrm, 1);
+  await assert.rejects(rodar(undefined), /CRM_DB/);
+  await assert.rejects(rodar({ prepare: () => ({ all: async () => { throw new Error('fora do ar'); } }) }), /fora do ar/);
+  assert.equal(sent.length, 0);
+  assert.equal((await rodar(crmCom([{ whatsapp: '(92) 98888-7777', email: '' }]))).sent, 1);
 });

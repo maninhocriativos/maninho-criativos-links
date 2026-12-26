@@ -180,6 +180,21 @@ async function sendWhatsapp(env, item, slot) {
   return result.messageId || result.id;
 }
 
+const phoneKey = value => { const digits = normalizeBrazilPhone(value).slice(3); return digits ? digits.slice(0, 2) + digits.slice(-8) : ''; };
+
+// Quem já é cobrado sozinho pelo CRM não recebe também por aqui. Sem conseguir
+// conferir, nada é enviado: melhor faltar um lembrete do que cobrar em dobro.
+export async function crmBilledContacts(env) {
+  if (!env.CRM_DB) throw new Error('CRM_DB não configurado');
+  const { results = [] } = await env.CRM_DB.prepare(
+    'SELECT whatsapp, phone, email FROM clients WHERE billing_auto = 1',
+  ).all();
+  return {
+    phones: new Set(results.flatMap(c => [phoneKey(c.whatsapp), phoneKey(c.phone)]).filter(Boolean)),
+    emails: new Set(results.map(c => String(c.email || '').trim().toLowerCase()).filter(Boolean)),
+  };
+}
+
 const CHANNELS = Object.freeze([
   { name: 'email', flag: 'reminder_email', destination: 'client_email', send: sendEmail },
   { name: 'sms', flag: 'reminder_sms', destination: 'client_phone', send: sendSms },
@@ -196,7 +211,13 @@ export async function processBillingReminders(env, { timestamp, cron }) {
       AND length(trim(t.payment_url)) > 0 AND c.is_active=1 ORDER BY t.id`).bind(dueDate).all();
   let sent = 0;
   let failed = 0;
+  let inCrm = 0;
+  const crm = results.length ? await crmBilledContacts(env) : null;
   for (const item of results) {
+    if (crm.phones.has(phoneKey(item.client_phone)) || crm.emails.has(String(item.client_email || '').trim().toLowerCase())) {
+      inCrm += 1;
+      continue;
+    }
     for (const channel of CHANNELS) {
       if (!item[channel.flag] || !item[channel.destination]) continue;
       if (!await claimDelivery(env, item.id, channel.name, slot)) continue;
@@ -212,8 +233,8 @@ export async function processBillingReminders(env, { timestamp, cron }) {
       }
     }
   }
-  console.log(JSON.stringify({ message: 'billing reminders processed', dueDate, slot, transactions: results.length, sent, failed }));
-  return { dueDate, slot, transactions: results.length, sent, failed };
+  console.log(JSON.stringify({ message: 'billing reminders processed', dueDate, slot, transactions: results.length, sent, failed, inCrm }));
+  return { dueDate, slot, transactions: results.length, sent, failed, inCrm };
 }
 
 export default {
