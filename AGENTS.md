@@ -235,6 +235,17 @@ Projeto Pages **próprio** (`maninho-manitinha-links`), em `manitinha-links/`. D
 - Os botões Contratar, mascote e prompts abrem direto o formulário da página da Manitinha pelos endereços `#contratar`, `#criar-mascote` e `#prompts` (`PELO_LINK` em `manitinha/public/script.js`). Esta página não tem formulário nem envia dados.
 - As fotos são cópias das de `manitinha/public/assets/imagens`. O rosa `#d81b60` é o do vestido dela e só aparece nesta página.
 
+## 7.13 Portfólio (`links.maninhocriativos.com.br/portfolio.html`)
+
+Refeito em 2026-12-26 a partir da página "Portfólio" do mesmo Figma. Arquivos: `public/portfolio.html|css|js` e `public/assets/portfolio`. Vai ao ar pelo push na `main`.
+
+- **O conteúdo é fixo no HTML.** A aba de portfólio do painel (D1 e R2) não altera mais esta página.
+- Cinco guias (sites, mascotes, ensaios, criativos e CRM), que abrem também pelo endereço, como `/portfolio#crm`. As galerias usam um só `<dialog>`.
+- As fotos de ensaio são as mesmas de `/ensaio/foto-N.webp`. Em Criativos, `arte-N-g.webp` é a versão grande de `arte-N.webp`.
+- **`ponte.webp` tem uma pessoa à direita**, que fica fora do recorte. Mudou `--ponte-x` ou `--ponte-w`? Confira que ela não aparece.
+- `casal.webp` precisa de transparência: a mesma imagem é a máscara do escurecimento.
+- O orçamento usa o formulário comum da seção 7.9.
+
 ## 8. Pendências / dívidas conhecidas
 
 1. **Alertas de 3 dias antes** (`finance_alert_deliveries`): schema pronto, lógica de envio **não implementada** no Worker.
