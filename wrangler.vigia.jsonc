@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "maninho-vigia",
+  "main": "workers/vigia.js",
+  "compatibility_date": "2026-01-01",
+  // So cron: nao tem endereco publico nenhum.
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": {
+    // De 5 em 5 minutos. O Render dorme com ~15 minutos parado.
+    "crons": ["*/5 * * * *"]
+  },
+  "vars": {
+    "ENDERECO": "https://maninhos-whatsapp-gateway.onrender.com/saude"
+  },
+  "observability": { "enabled": true }
+}

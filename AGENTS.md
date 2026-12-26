@@ -381,6 +381,15 @@ Refeito em 2026-12-26 a partir da página "Portfólio" do mesmo Figma. Arquivos:
 - **Foto da capa:** `thiago-e-ane.webp`, enviada pelo dono em 2026-12-26; ele recusou a do Figma porque deformava os rostos. Não recorte nem retoque: as bordas só dissolvem no fundo por máscara no CSS (`.casal`).
 - O orçamento usa o formulário comum da seção 7.9.
 
+## 7.14 Vigia do servidor de WhatsApp (`maninho-vigia`)
+
+Worker de cron, sem endereço público: `workers/vigia.js`, config `wrangler.vigia.jsonc`, deploy `npm run deploy:vigia` (o CI **não** publica).
+
+- **O que ele faz:** chama `https://maninhos-whatsapp-gateway.onrender.com/saude` a cada 5 minutos, até 3 tentativas, e falha de propósito se nenhuma responder — assim o erro aparece no painel da Cloudflare em vez de passar despercebido.
+- **Por que existe:** o gateway roda no plano **gratuito** do Render, que desliga o serviço depois de uns 15 minutos parado. Com ele desligado o WhatsApp cai e mensagem agendada não sai. O gateway já se chama a cada 10 minutos, mas isso só funciona enquanto ele está acordado; dormindo, não há quem rode o relógio dele. **O vigia vem de fora, e é por isso que os dois são necessários.**
+- Ele **já estava no ar desde 2026-12-26**, criado fora dos repositórios; o código foi recuperado da Cloudflare e versionado no mesmo dia. A configuração daqui confere com a que está publicada (conferido com `--dry-run`).
+- **Num plano pago do Render, este Worker pode ser apagado.**
+
 ## 8. Pendências / dívidas conhecidas
 
 1. **Alertas de 3 dias antes** (`finance_alert_deliveries`): schema pronto, lógica de envio **não implementada** no Worker.
