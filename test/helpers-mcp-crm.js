@@ -39,6 +39,8 @@ CREATE TABLE cofre_futuro (segredo TEXT);
 CREATE TABLE whatsapp_schedule (id TEXT PRIMARY KEY, client_id TEXT, client_name TEXT, phone TEXT NOT NULL, transaction_id TEXT, receipt_id TEXT,
   message TEXT NOT NULL, scheduled_at TEXT, sent_at TEXT, status TEXT, error TEXT, created_by TEXT, created_at TEXT);
 CREATE TABLE categories (id TEXT, name TEXT, type TEXT, color TEXT);
+CREATE TABLE erros (impressao TEXT PRIMARY KEY, onde TEXT, rota TEXT, metodo TEXT, mensagem TEXT,
+  pilha TEXT, usuario TEXT, navegador TEXT, extra TEXT, vezes INTEGER DEFAULT 1, primeira_em TEXT, ultima_em TEXT);
 INSERT INTO categories (id, name, type) VALUES ('cat1', 'Aluguel', 'saida');
 CREATE TABLE audit_logs (id TEXT, user_id TEXT, action TEXT, entity TEXT, entity_id TEXT, metadata TEXT,
   ip_address TEXT, user_agent TEXT, created_at TEXT);

@@ -406,3 +406,30 @@ test('a etapa não muda se o cadastro andou depois da proposta', async () => {
   await assert.rejects(() => approveAndRun(env, acao.id, 'dono@exemplo.com'), /Nada foi alterado/);
   assert.equal(env.CRM_DB.banco.prepare('SELECT etiqueta FROM clients WHERE id = ?').get(cid).etiqueta, 'pago');
 });
+
+test('crm_listar_erros traduz a falha em vez de entregar a mensagem crua', async () => {
+  const env = ambiente();
+  const guardar = (onde, mensagem, rota) => env.CRM_DB.banco.prepare(
+    "INSERT INTO erros (impressao, onde, rota, metodo, mensagem, vezes, primeira_em, ultima_em) VALUES (?, ?, ?, 'GET', ?, 2, '2026-12-26T10:00:00Z', '2026-12-26T12:00:00Z')"
+  ).run(crypto.randomUUID(), onde, rota, mensagem);
+
+  assert.match(await usar(env, 'crm_listar_erros'), /Falhas do CRM \(0\)/);
+
+  guardar('servidor', 'no such column: etiqueta', '/api/clientes');
+  guardar('tela', 'Failed to fetch', '/whatsapp');
+  const tudo = await usar(env, 'crm_listar_erros');
+  assert.match(tudo, /O banco está atrás do código/);
+  assert.match(tudo, /não alcançou o servidor/);
+  assert.match(tudo, /atrapalham o uso/, 'a contagem de graves precisa aparecer');
+  assert.match(tudo, /no such column: etiqueta/, 'a mensagem crua continua disponível');
+  // O aviso contra chutar a causa é parte da resposta.
+  assert.match(tudo, /não chute a causa/);
+
+  assert.doesNotMatch(await usar(env, 'crm_listar_erros', { onde: 'tela' }), /banco está atrás/);
+  await assert.rejects(() => usar(env, 'crm_listar_erros', { onde: 'inventado' }), /onde/);
+});
+
+test('a tabela de erros não abre pela pesquisa livre', async () => {
+  const env = ambiente();
+  await assert.rejects(() => usar(env, 'crm_consultar_banco', { sql: 'SELECT * FROM erros' }), /liberad|permitid|tabela/i);
+});

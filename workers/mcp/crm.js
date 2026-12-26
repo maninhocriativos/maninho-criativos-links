@@ -9,6 +9,7 @@
 // Os pedidos de orçamento aparecem no CRM, mas moram na tabela leads do site.
 
 import { etiquetaDe, lerEtiqueta } from './etiquetas.js';
+import { explicarErro, ROTULO_DA_GRAVIDADE } from './explicacao-erro.js';
 import { manausToday, McpError, permissoesDesligadas, oneOf, requireDate, validarSelect } from './_shared.js';
 import { doMes, emAberto, porCategoria, preverRepeticoes, resumirMes, somarMeses, vencido } from './financas.js';
 import { chaveTelefone, lerGuardado } from '../../functions/api/_telefone.js';
@@ -264,6 +265,38 @@ async function listarClientes(env, args) {
     ['Em aberto', l => reais(l.em_aberto)],
     ['id', l => l.id],
   ])}`;
+}
+
+/**
+ * As falhas do CRM, já traduzidas. A mensagem crua vai junto, mas o que o
+ * assistente lê primeiro é a explicação — senão ele inventa a causa.
+ */
+async function listarErros(env, args) {
+  const onde = oneOf(args.onde, ['todos', 'servidor', 'tela'], 'onde', 'todos');
+  const { results } = await crmDb(env).prepare(
+    `SELECT onde, rota, metodo, mensagem, vezes, primeira_em, ultima_em
+       FROM erros WHERE ? = 'todos' OR onde = ? ORDER BY ultima_em DESC LIMIT ?`
+  ).bind(onde, onde, limite(args.limite, 30)).all();
+  if (!results.length) return `## Falhas do CRM (0)\n\nNada quebrou${onde === 'todos' ? '' : ` ${onde === 'tela' ? 'na tela' : 'no servidor'}`}.`;
+  const linhas = results.map(l => ({ ...l, e: explicarErro(l) }));
+  const graves = linhas.filter(l => l.e.gravidade === 'alta').length;
+  return [
+    `## Falhas do CRM (${linhas.length}${graves ? `, ${graves} que atrapalham o uso` : ''})`,
+    '',
+    'A explicação vem da lista do sistema. "Erro ainda sem explicação" quer dizer que ninguém mapeou essa falha ainda — não chute a causa.',
+    '',
+    tabela(linhas, [
+      ['Gravidade', l => ROTULO_DA_GRAVIDADE[l.e.gravidade]],
+      ['O que é', l => l.e.titulo],
+      ['Significa', l => l.e.significado],
+      ['O que fazer', l => l.e.oQueFazer],
+      ['Onde', l => (l.onde === 'tela' ? 'na tela' : 'no servidor')],
+      ['Rota', l => [l.metodo, l.rota].filter(Boolean).join(' ')],
+      ['Vezes', l => l.vezes],
+      ['Última', l => l.ultima_em?.slice(0, 16).replace('T', ' ')],
+      ['Mensagem', l => l.mensagem],
+    ]),
+  ].join('\n');
 }
 
 const SITUACAO_ORCAMENTO = {
@@ -538,6 +571,19 @@ export const CRM_READ_TOOLS = [
     description: '[CRM] Clientes cadastrados no CRM, com contato, etapa, dia de pagamento, valor mensal e total em aberto. Busca por nome, e-mail ou CPF/CNPJ, e filtra por etapa.',
     inputSchema: { type: 'object', properties: { busca: { type: 'string' }, etapa: { type: 'string', description: 'Só os clientes nessa etapa, pelo nome dela' }, limite: LIMITE } },
     handler: listarClientes,
+  },
+  {
+    name: 'crm_listar_erros',
+    title: 'CRM: o que deu errado',
+    description: '[CRM] As falhas guardadas pelo CRM, no servidor e na tela, com a explicação do que cada uma quer dizer e o próximo passo. A mesma lista da tela "O que deu errado". Use quando o dono perguntar o que quebrou ou por que algo não funcionou.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        onde: { type: 'string', description: 'todos (padrão), servidor ou tela' },
+        limite: LIMITE,
+      },
+    },
+    handler: listarErros,
   },
   {
     name: 'crm_listar_orcamentos',
