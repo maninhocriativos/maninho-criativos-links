@@ -54,6 +54,16 @@ export function normalizeInstagram(value) {
   return /^(?=.*[a-z0-9])[a-z0-9._]{1,30}$/.test(user) ? `@${user}` : '';
 }
 
+// Formulários da página da Manitinha: não pedem e-mail nem faixa de orçamento.
+// A chave é a origem enviada pela página; o texto é o que aparece no CRM.
+const MANITINHA = 'https://manitinha.maninhocriativos.com.br';
+const FORMULARIOS = {
+  prompts_acesso: ['Manitinha: conhecer os prompts', 'Coleção Maninho Prompts'],
+  prompts_duvida: ['Manitinha: dúvida', 'Dúvida'],
+  manitinha_publi: ['Manitinha: contratar', 'Publicidade com a Manitinha'],
+  maninho_mascote_3d: ['Manitinha: criar mascote', 'Mascote 3D'],
+};
+
 // Formulário da página de links, do portfólio e do site principal: todos os campos são obrigatórios. Devolve o
 // campo recusado, para a tela mostrar o erro no lugar certo.
 async function saveRequest(env, request, body) {
@@ -61,34 +71,40 @@ async function saveRequest(env, request, body) {
   const requestId = text(body.request_id, { max: 60 });
   if (!/^[0-9a-f-]{36}$/i.test(requestId)) throw new HttpError(400, 'Pedido inválido');
   const recusar = (field, error) => json({ error, field }, 400);
+  const daManitinha = request.headers.get('Origin') === MANITINHA;
+  const formulario = daManitinha && Object.hasOwn(FORMULARIOS, body.origin) ? FORMULARIOS[body.origin] : null;
+  if (daManitinha && !formulario) throw new HttpError(400, 'Pedido inválido');
 
   const name = text(body.name, { max: 100 }).replace(/\s+/g, ' ');
   if (!/^\p{L}[\p{L}'’.-]*( [\p{L}'’.-]+)+$/u.test(name)) return recusar('name', 'Informe nome e sobrenome');
   const phone = normalizePhone(body.phone);
   if (!phone) return recusar('phone', 'Número inválido');
   const email = normalizeEmail(body.email);
-  if (!email) return recusar('email', 'E-mail inválido');
+  if (!email && !formulario) return recusar('email', 'E-mail inválido');
   const instagram = normalizeInstagram(body.instagram);
   if (!instagram) return recusar('instagram', 'Perfil inválido');
-  if (!BUDGETS.includes(body.budget)) return recusar('budget', 'Escolha uma');
-  const message = text(body.message, { max: 2_000 });
+  if (!formulario && !BUDGETS.includes(body.budget)) return recusar('budget', 'Escolha uma');
+  let message = text(body.message, { max: 2_000 });
   if ((message.match(/\p{L}/gu) || []).length < 10) return recusar('message', 'Conte um pouco mais');
-  if (!await emailDomainExists(email)) return recusar('email', 'E-mail não existe');
+  if (!formulario && !await emailDomainExists(email)) return recusar('email', 'E-mail não existe');
 
-  const service = text(body.service, { max: 120 });
-  const origin = text(body.origin, { max: 80 });
+  // Pedido que nasceu de um ensaio leva a campanha e a foto escolhidas.
+  const reference = formulario ? text(body.reference, { max: 60 }) : '';
+  if (reference) message = `Campanha: ${reference}\n${message}`;
+  const service = formulario ? formulario[1] : text(body.service, { max: 120 });
+  const origin = formulario ? formulario[0] : text(body.origin, { max: 80 });
   // Repetir o mesmo pedido atualiza a linha em vez de criar outra.
   await env.DB.prepare(
     `INSERT INTO leads (name, phone, email, instagram, budget, service, message, page, origin, request_id)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(request_id) DO UPDATE SET name = excluded.name, phone = excluded.phone, email = excluded.email,
        instagram = excluded.instagram, budget = excluded.budget, message = excluded.message`
-  ).bind(name, phone, email, instagram, body.budget, service || null, message, body.page === 'portfolio' ? 'portfolio' : 'links', origin || null, requestId).run();
+  ).bind(name, phone, formulario ? null : email, instagram, formulario ? null : body.budget, service || null, message, body.page === 'portfolio' ? 'portfolio' : 'links', origin || null, requestId).run();
   return json({ ok: true }, 201);
 }
 
-// O site principal usa o mesmo formulário a partir de outro endereço.
-const SITES = ['https://www.maninhocriativos.com.br'];
+// O site principal e a página da Manitinha enviam a partir de outro endereço.
+const SITES = ['https://www.maninhocriativos.com.br', MANITINHA];
 function liberar(request, response) {
   const origin = request.headers.get('Origin');
   response.headers.set('Vary', 'Origin');

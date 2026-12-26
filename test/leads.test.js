@@ -111,6 +111,35 @@ test('portfólio usa o mesmo formulário e fica identificado', async () => {
   assert.equal(db.prepare('SELECT page FROM leads').get().page, 'portfolio');
 });
 
+test('Manitinha: quatro formulários sem e-mail nem orçamento, com a mesma conferência', async () => {
+  const site = 'https://manitinha.maninhocriativos.com.br';
+  const mandar = (env, body, Origin = site) => onRequestPost({ env, request: new Request('https://x/api/leads', { method: 'POST', headers: { Origin }, body: JSON.stringify(body) }) });
+  const { email, budget, service, ...base } = pedido;
+  const { db, env } = ambiente();
+  const publi = { ...base, origin: 'manitinha_publi', reference: 'Perfumaria, foto 2' };
+  for (let i = 0; i < 2; i++) {
+    const res = await mandar(env, publi);
+    assert.equal(res.status, 201);
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'), site);
+  }
+  const [linha, ...resto] = db.prepare('SELECT * FROM leads').all();
+  assert.equal(resto.length, 0);
+  assert.equal(linha.origin, 'Manitinha: contratar');
+  assert.equal(linha.message, 'Campanha: Perfumaria, foto 2\nPreciso de um site\nCom loja');
+  assert.deepEqual([linha.email, linha.budget], [null, null]);
+  const ids = ['prompts_acesso', 'prompts_duvida', 'maninho_mascote_3d'];
+  for (const [i, origin] of ids.entries()) assert.equal((await mandar(env, { ...base, origin, request_id: pedido.request_id.replace(/.$/, i) })).status, 201, origin);
+  assert.equal(db.prepare('SELECT count(DISTINCT origin) n FROM leads').get().n, 4);
+  for (const [campo, valor] of [['name', 'Joao'], ['phone', '(92) 99999-9999'], ['instagram', ''], ['message', 'oi']]) {
+    const res = await mandar(env, { ...publi, [campo]: valor });
+    assert.equal(res.status, 400, campo);
+    assert.equal((await res.json()).field, campo);
+  }
+  for (const origin of ['outra', 'constructor', undefined]) assert.equal((await mandar(env, { ...base, origin })).status, 400);
+  // Nos outros endereços, usar a origem da Manitinha não dispensa e-mail e orçamento.
+  assert.equal((await (await mandar(env, publi, 'https://www.maninhocriativos.com.br')).json()).field, 'email');
+});
+
 test('só o site principal pode enviar de outro endereço', async () => {
   const { env } = ambiente();
   const de = (origin, method = 'POST') => {
