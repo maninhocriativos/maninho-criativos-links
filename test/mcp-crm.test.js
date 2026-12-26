@@ -359,3 +359,50 @@ test('pedido adulterado, sem pessoa ou recusado não gera código', async () => 
   assert.equal(recusa.searchParams.get('error'), 'access_denied');
   assert.equal(env.DB.banco.prepare('SELECT COUNT(*) n FROM mcp_oauth_codes').get().n, 0);
 });
+
+test('crm_propor_etapa entende o nome da etapa e só grava depois do sim', async () => {
+  const env = ambiente();
+  const cid = '00000000-0000-4000-8000-0000000000c1';
+  const etapaNoBanco = () => env.CRM_DB.banco.prepare('SELECT etiqueta FROM clients WHERE id = ?').get(cid).etiqueta;
+
+  // Em palavras, sem acento e sem a chave interna: é assim que o pedido chega.
+  await usar(env, 'crm_propor_etapa', { cliente_id: cid, etapa: 'aguardando pagamento' });
+  assert.equal(etapaNoBanco(), null, 'propor não pode mudar a etapa');
+  const acao = ultima(env);
+  assert.equal(acao.tool, 'crm.cliente.etapa');
+  assert.match(acao.preview, /Etapa: sem etapa → Aguardando pagamento/);
+  await approveAndRun(env, acao.id, 'dono@exemplo.com');
+  assert.equal(etapaNoBanco(), 'aguardando_pagamento');
+
+  // O rótulo com acento também vale, e repetir a mesma etapa não vira ação.
+  await usar(env, 'crm_propor_etapa', { cliente_id: cid, etapa: 'Em produção' });
+  await approveAndRun(env, ultima(env).id, 'dono@exemplo.com');
+  assert.equal(etapaNoBanco(), 'em_producao');
+  await assert.rejects(() => usar(env, 'crm_propor_etapa', { cliente_id: cid, etapa: 'em producao' }), /já está em/);
+
+  // Tirar a etapa é explícito; etapa inventada é recusada com a lista.
+  await usar(env, 'crm_propor_etapa', { cliente_id: cid, etapa: 'nenhuma' });
+  await approveAndRun(env, ultima(env).id, 'dono@exemplo.com');
+  assert.equal(etapaNoBanco(), null);
+  await assert.rejects(() => usar(env, 'crm_propor_etapa', { cliente_id: cid, etapa: 'virou freguês' }), /Etapa desconhecida/);
+});
+
+test('a etapa aparece e filtra em crm_listar_clientes', async () => {
+  const env = ambiente();
+  const cid = '00000000-0000-4000-8000-0000000000c1';
+  await usar(env, 'crm_propor_etapa', { cliente_id: cid, etapa: 'pagamento feito' });
+  await approveAndRun(env, ultima(env).id, 'dono@exemplo.com');
+  assert.match(await usar(env, 'crm_listar_clientes'), /Pagamento feito/);
+  assert.match(await usar(env, 'crm_listar_clientes', { etapa: 'pago' }), /Cliente \\\| Um/);
+  assert.match(await usar(env, 'crm_listar_clientes', { etapa: 'pausado' }), /Nenhum registro/);
+});
+
+test('a etapa não muda se o cadastro andou depois da proposta', async () => {
+  const env = ambiente();
+  const cid = '00000000-0000-4000-8000-0000000000c1';
+  await usar(env, 'crm_propor_etapa', { cliente_id: cid, etapa: 'negociação' });
+  const acao = ultima(env);
+  env.CRM_DB.banco.prepare("UPDATE clients SET etiqueta = 'pago' WHERE id = ?").run(cid);
+  await assert.rejects(() => approveAndRun(env, acao.id, 'dono@exemplo.com'), /Nada foi alterado/);
+  assert.equal(env.CRM_DB.banco.prepare('SELECT etiqueta FROM clients WHERE id = ?').get(cid).etiqueta, 'pago');
+});

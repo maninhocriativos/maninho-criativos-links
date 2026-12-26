@@ -8,6 +8,7 @@
 //
 // Os pedidos de orçamento aparecem no CRM, mas moram na tabela leads do site.
 
+import { etiquetaDe, lerEtiqueta } from './etiquetas.js';
 import { manausToday, McpError, permissoesDesligadas, oneOf, requireDate, validarSelect } from './_shared.js';
 import { doMes, emAberto, porCategoria, preverRepeticoes, resumirMes, somarMeses, vencido } from './financas.js';
 import { chaveTelefone, lerGuardado } from '../../functions/api/_telefone.js';
@@ -240,8 +241,9 @@ Para responder nesta conversa, use crm_propor_resposta com o telefone ${conversa
 
 async function listarClientes(env, args) {
   const busca = String(args.busca || '').trim().slice(0, 100);
+  const etapa = args.etapa ? lerEtiqueta(args.etapa) : null;
   const { results } = await crmDb(env).prepare(
-    `SELECT c.id, c.name, c.document, c.phone, c.whatsapp, c.email, c.responsible, c.payment_day, c.monthly_amount,
+    `SELECT c.id, c.name, c.document, c.phone, c.whatsapp, c.email, c.responsible, c.payment_day, c.monthly_amount, c.etiqueta,
             (SELECT COALESCE(SUM(t.amount), 0) FROM transactions t
               WHERE t.client_id = c.id AND t.type = 'entrada' AND t.${EM_ABERTO}) em_aberto
      FROM clients c
@@ -249,12 +251,14 @@ async function listarClientes(env, args) {
         OR instr(COALESCE(c.document, ''), ?) > 0
      ORDER BY c.name COLLATE NOCASE LIMIT ?`
   ).bind(busca, busca, busca, busca, limite(args.limite)).all();
-  return `## Clientes do CRM (${results.length})\n\n${tabela(results, [
+  const lista = etapa ? results.filter(l => l.etiqueta === etapa) : results;
+  return `## Clientes do CRM (${lista.length})\n\n${tabela(lista, [
     ['Nome', l => l.name],
     ['CPF/CNPJ', l => l.document],
     ['Telefone', l => l.whatsapp || l.phone],
     ['E-mail', l => l.email],
     ['Responsável', l => l.responsible],
+    ['Etapa', l => (etiquetaDe(l.etiqueta)?.rotulo || '')],
     ['Dia de pagamento', l => l.payment_day],
     ['Valor mensal', l => (l.monthly_amount ? reais(l.monthly_amount) : '')],
     ['Em aberto', l => reais(l.em_aberto)],
@@ -531,8 +535,8 @@ export const CRM_READ_TOOLS = [
   {
     name: 'crm_listar_clientes',
     title: 'CRM: clientes',
-    description: '[CRM] Clientes cadastrados no CRM, com contato, dia de pagamento, valor mensal e total em aberto. Busca por nome, e-mail ou CPF/CNPJ.',
-    inputSchema: { type: 'object', properties: { busca: { type: 'string' }, limite: LIMITE } },
+    description: '[CRM] Clientes cadastrados no CRM, com contato, etapa, dia de pagamento, valor mensal e total em aberto. Busca por nome, e-mail ou CPF/CNPJ, e filtra por etapa.',
+    inputSchema: { type: 'object', properties: { busca: { type: 'string' }, etapa: { type: 'string', description: 'Só os clientes nessa etapa, pelo nome dela' }, limite: LIMITE } },
     handler: listarClientes,
   },
   {

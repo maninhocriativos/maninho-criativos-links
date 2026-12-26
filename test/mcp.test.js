@@ -276,6 +276,7 @@ test('cada ferramenta de escrita tem um executor correspondente', () => {
     crm_propor_alteracao: 'crm.lancamento.alterar',
     crm_propor_mensagem_cobranca: 'crm.mensagem.enviar',
     crm_propor_cliente: 'crm.cliente.salvar',
+    crm_propor_etapa: 'crm.cliente.etapa',
     crm_propor_orcamento: 'crm.orcamento.atualizar',
     crm_propor_mensagem: 'crm.mensagem.livre',
     crm_propor_resposta: 'crm.conversa.responder',

@@ -44,7 +44,7 @@ CREATE TABLE audit_logs (id TEXT, user_id TEXT, action TEXT, entity TEXT, entity
   ip_address TEXT, user_agent TEXT, created_at TEXT);
 CREATE TABLE clients (id TEXT, name TEXT, document TEXT, phone TEXT, whatsapp TEXT, email TEXT,
   responsible TEXT, payment_day INTEGER, monthly_amount REAL, address TEXT, notes TEXT, instagram TEXT,
-  billing_auto INTEGER NOT NULL DEFAULT 0, late_fee_percent REAL, late_interest_percent REAL, registered_at TEXT, updated_at TEXT);
+  billing_auto INTEGER NOT NULL DEFAULT 0, late_fee_percent REAL, late_interest_percent REAL, etiqueta TEXT, registered_at TEXT, updated_at TEXT);
 CREATE TABLE receipts (id TEXT, number TEXT, client_name TEXT, service_description TEXT, amount REAL,
   payment_method TEXT, issued_at TEXT, created_at TEXT, client_id TEXT, has_file INTEGER DEFAULT 0,
   transaction_id TEXT, notes TEXT, responsible_name TEXT, snapshot TEXT, signature_id TEXT);

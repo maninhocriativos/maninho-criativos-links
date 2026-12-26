@@ -6,6 +6,7 @@
 // sai daqui: ela entra em whatsapp_schedule, e o próprio CRM envia em até um
 // minuto, troca {link} pelo link de pagamento e desiste se já estiver pago.
 
+import { ETIQUETAS, etiquetaDe, lerEtiqueta } from './etiquetas.js';
 import { manausToday, McpError, oneOf, requireDate, requireText } from './_shared.js';
 import { valorEm } from './crm-cobranca.js';
 import { proximaData } from './financas.js';
@@ -685,6 +686,37 @@ export async function salvarClienteCrm(env, p) {
   }
   await registro(env, p.novo ? 'create' : 'update', 'client', p.id, { campos }).run();
   return `Cliente ${p.novo ? `criado no CRM: ${p.dados.name}` : 'alterado no CRM'} (id ${p.id}).`;
+}
+
+// ── etapa do cliente (a etiqueta que aparece no chat e na tela de clientes) ──
+
+export async function prepararEtapa(env, args) {
+  const atual = await acharCliente(env, args.cliente_id);
+  const pedido = requireText(args.etapa, 'etapa', { max: 60 });
+  // Aceita a chave ou o rótulo, com ou sem acento: o pedido chega em palavras.
+  const nova = /^(nenhuma|sem etapa|sem etiqueta)$/i.test(pedido.trim()) ? null : lerEtiqueta(pedido);
+  if (nova === null && !/^(nenhuma|sem etapa|sem etiqueta)$/i.test(pedido.trim())) {
+    recusa(`Etapa desconhecida. As que existem: ${ETIQUETAS.map(e => e.rotulo).join(', ')}`);
+  }
+  if ((atual.etiqueta ?? null) === nova) recusa(`${atual.name} já está em "${etiquetaDe(nova)?.rotulo ?? 'sem etapa'}"`, 'nada_a_fazer');
+  const de = etiquetaDe(atual.etiqueta)?.rotulo ?? 'sem etapa';
+  const para = etiquetaDe(nova)?.rotulo ?? 'sem etapa';
+  return {
+    title: `CRM: ${atual.name} em "${para}"`.slice(0, 200),
+    summary: 'Muda só a etapa do cliente. Não avisa o cliente.',
+    preview: `Cliente: ${atual.name}\nEtapa: ${de} → ${para}`,
+    payload: { id: atual.id, etiqueta: nova, nome: atual.name, antes: atual.etiqueta ?? null, rotulo: para },
+  };
+}
+
+export async function mudarEtapaCrm(env, p) {
+  const linha = await crmDb(env)
+    .prepare('UPDATE clients SET etiqueta = ?, updated_at = ? WHERE id = ? AND (etiqueta IS ?) RETURNING id')
+    .bind(p.etiqueta, new Date().toISOString(), p.id, p.antes)
+    .first();
+  if (!linha) throw new Error('A etapa mudou no CRM depois da proposta. Nada foi alterado.');
+  await registro(env, 'update', 'client', p.id, { etiqueta: p.etiqueta }).run();
+  return `${p.nome} agora está em "${p.rotulo}".`;
 }
 
 // ── pedidos de orçamento (tabela leads, no banco do site) ──

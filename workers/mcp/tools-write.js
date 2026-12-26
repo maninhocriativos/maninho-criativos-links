@@ -12,7 +12,8 @@ import { ACOES, approveAndRun, aprovarNaConversa, politicaDaAcao, propose, rejec
 import { prepararAutomatica } from './crm-cobranca.js';
 import { FORMAS_PAGAMENTO, prepararBaixa, reais } from './crm.js';
 import {
-  prepararAlteracao, prepararCancelamento, prepararCategoria, prepararCliente, prepararEnvioRecibo, prepararLancamento, prepararLembretes,
+  prepararAlteracao, prepararCancelamento, prepararCategoria, prepararCliente,
+  prepararEtapa, prepararEnvioRecibo, prepararLancamento, prepararLembretes,
   prepararLivre, prepararMensagem, prepararOrcamento, prepararProxima, prepararRecibo, prepararResposta,
   RECORRENCIAS, SITUACOES_ORCAMENTO,
 } from './crm-escrita.js';
@@ -892,6 +893,21 @@ export const WRITE_TOOLS = [
       },
     },
     handler: proporCrm('crm.cliente.salvar', prepararCliente),
+  },
+  {
+    name: 'crm_propor_etapa',
+    acao: 'crm.cliente.etapa',
+    title: 'CRM: propor mudança da etapa do cliente',
+    description: '[CRM] Monta a proposta de mudar a etapa de um cliente (novo cliente, em negociação, aguardando pagamento, pagamento feito, em produção, concluído, pausado). A etapa aparece no chat e filtra a tela de clientes. Isso NÃO avisa o cliente: para mandar recado, use crm_propor_mensagem. NÃO grava nada até o dono aprovar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cliente_id: { type: 'string', description: 'O id do cliente, como vem em crm_listar_clientes' },
+        etapa: { type: 'string', description: 'O nome da etapa, ou "nenhuma" para tirar' },
+      },
+      required: ['cliente_id', 'etapa'],
+    },
+    handler: proporCrm('crm.cliente.etapa', prepararEtapa),
   },
   {
     name: 'crm_propor_orcamento',

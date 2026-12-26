@@ -6,7 +6,8 @@ import { mudarAutomaticaCrm } from './crm-cobranca.js';
 import { baixarCobrancaCrm, baixarDespesaCrm } from './crm.js';
 import {
   alterarLancamentoCrm, atualizarOrcamento, cancelarMensagemCrm, configurarLembretes, criarLancamentoCrm, salvarCategoriaCrm,
-  enviarLivreCrm, enviarMensagemCrm, criarReciboCrm, enviarReciboCrm, salvarClienteCrm,
+  enviarLivreCrm, enviarMensagemCrm, criarReciboCrm, enviarReciboCrm, mudarEtapaCrm,
+  salvarClienteCrm,
 } from './crm-escrita.js';
 
 const ACTION_TTL_HOURS = 72;
@@ -30,6 +31,7 @@ export const ACOES = [
   { tool: 'crm.cobranca.automatica', rotulo: 'Ligar ou desligar a cobrança automática de um cliente', area: WHATSAPP },
   { tool: 'crm.lembretes', rotulo: 'Ajustar os avisos de vencimento para você', area: WHATSAPP },
   { tool: 'crm.cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: CADASTROS },
+  { tool: 'crm.cliente.etapa', rotulo: 'Mudar a etapa do cliente', area: CADASTROS },
   { tool: 'crm.orcamento.atualizar', rotulo: 'Atualizar pedido de orçamento', area: CADASTROS },
   { tool: 'cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: 'Clientes e projetos do site' },
   { tool: 'projeto.salvar', rotulo: 'Criar ou atualizar projeto', area: 'Clientes e projetos do site' },
@@ -388,6 +390,7 @@ export const EXECUTORS = {
   'crm.cobranca.automatica': mudarAutomaticaCrm,
   'crm.lembretes': configurarLembretes,
   'crm.cliente.salvar': salvarClienteCrm,
+  'crm.cliente.etapa': mudarEtapaCrm,
   'crm.orcamento.atualizar': atualizarOrcamento,
   'despesa.criar': criarDespesa,
   'projeto.salvar': salvarProjeto,
