@@ -131,6 +131,14 @@ Foi feito em Worker próprio de propósito: assim publicar o MCP nunca mexe no s
 
 **A exceção é a autorização prévia** (migration `0021`, aba Permissões): para cada ação o dono escolhe "pedir aprovação" (padrão) ou "pode fazer direto". No segundo caso `registrar()` chama `approveAndRun(..., { previamenteAutorizada: true })` na hora — o caminho é o mesmo executor, a ação continua em `mcp_actions` e fica marcada com `auto_executed = 1`, para a trilha não confundir com uma aprovação manual. Ação nova precisa entrar em `ACOES` (`approvals.js`) com rótulo e área, senão não aparece na tela; o teste exige que `ACOES` e `EXECUTORS` tenham exatamente as mesmas chaves.
 
+**Dois bancos (desde 2026-12-25).** O Worker e o painel têm também o binding `CRM_DB` (`maninhos-gestor-db`, do repositório `maninhos-gestor`). As ferramentas `crm_*` (`workers/mcp/crm.js`) leem o CRM: cobranças, clientes, recibos, resumo financeiro, esquema e consulta. As demais ferramentas de dados são do banco do site.
+
+- No CRM o valor é em **reais** (`transactions.amount`), o id é texto e a situação é pendente, atrasado, pago ou cancelado. "Pendentes" na ferramenta é tudo em aberto, inclusive o vencido.
+- `crm_listar_orcamentos` lê `leads` do banco do **site**: é de lá que a tela Orçamentos do CRM também lê.
+- `crm_consultar_banco` só aceita as tabelas de `TABELAS_LIBERADAS`. Tabela nova no CRM nasce bloqueada; só libere se não tiver senha, token nem conversa.
+- `crm_propor_baixa_cobranca` (ação `crm.cobranca.baixar`) passa pela fila e grava como a tela Financeiro: situação, data, forma e `audit_logs`. Falha se a cobrança mudou depois da proposta. Não avisa o cliente nem gera a próxima da recorrência.
+- As migrations do CRM ficam no repositório dele. Mudou coluna de `transactions`, `clients` ou `receipts` lá? Confira `crm.js` aqui. Testes: `test/mcp-crm.test.js`.
+
 O painel fica no Pages (`public/mcp.html`, `public/mcp.js`, APIs `mcp-actions.js` e `mcp-policy.js`) e **importa os executores de `workers/mcp/approvals.js`**: uma fonte só para a regra, sem cópia. O item do menu em `admin.html` é um link simples com selo de pendências (`public/admin-assistente.js`). A tela `/aprovacoes` no Worker continua existindo como alternativa.
 
 Arquivos:
@@ -144,6 +152,7 @@ Arquivos:
 | `tools-write.js` | 8 ferramentas `propor_*` (só registram proposta) |
 | `approvals.js` | fila e executores — o único lugar que escreve de verdade |
 | `approvals-ui.js` | tela de aprovação e seu login |
+| `crm.js` | leitura do banco do CRM e baixa de cobrança do CRM |
 | `_shared.js` | validadores, hashes, formatação em BRL, auditoria |
 | `ui.js` | estilo e casca das telas do Worker |
 | `tools-read.js` / `tools-write.js` | ferramentas de leitura e de proposta |
