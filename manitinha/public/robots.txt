@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://manitinha.maninhocriativos.com.br/sitemap.xml

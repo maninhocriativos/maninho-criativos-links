@@ -8,6 +8,7 @@
     "deploy": "npx wrangler pages deploy public",
     "deploy:proposta": "wrangler pages deploy proposta --project-name=maninho-proposta --branch=main",
     "deploy:site": "wrangler pages deploy public --cwd site --project-name=maninho-criativos --branch=main",
+    "deploy:manitinha": "wrangler pages deploy public --cwd manitinha --project-name=maninho-manitinha --branch=main",
     "deploy:billing": "wrangler deploy --config wrangler.billing.jsonc",
     "deploy:mcp": "wrangler deploy --config wrangler.mcp.jsonc",
     "db:create": "npx wrangler d1 create maninho-links-db",

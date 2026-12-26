@@ -9,7 +9,7 @@ function walk(dir) {
   });
 }
 
-const files = [...walk('functions'), ...walk('public'), ...walk('workers'), ...walk('site')].filter(f => extname(f) === '.js');
+const files = [...walk('functions'), ...walk('public'), ...walk('workers'), ...walk('site'), ...walk('manitinha')].filter(f => extname(f) === '.js');
 let failed = false;
 for (const file of files) {
   const result = spawnSync(process.execPath, ['--check', file], { stdio: 'inherit' });
@@ -23,7 +23,7 @@ for (const file of files) {
     failed = true;
   }
 }
-for (const root of ['public', 'site/public']) for (const file of walk(root).filter(f => extname(f) === '.html')) {
+for (const root of ['public', 'site/public', 'manitinha/public']) for (const file of walk(root).filter(f => extname(f) === '.html')) {
   const source = readFileSync(file, 'utf8');
   for (const match of source.matchAll(/(?:src|href)="([^"#]+)"/g)) {
     const ref = match[1];
