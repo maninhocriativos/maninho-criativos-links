@@ -145,6 +145,17 @@
     campos[0].focus();
   }
   $$('[data-form]').forEach(b => b.addEventListener('click', () => abrirForm(b.dataset.form, b)));
+
+  // A página de links da Manitinha abre o formulário direto pelo endereço.
+  const PELO_LINK = { '#contratar': 'publi', '#criar-mascote': 'mascote', '#prompts': 'acesso' };
+  function peloEndereco() {
+    const nome = PELO_LINK[location.hash];
+    if (!nome || $('dialog[open]')) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    abrirForm(nome, $(`[data-form=${nome}]`));
+  }
+  addEventListener('hashchange', peloEndereco);
+  peloEndereco();
   $('.fechar', janela).addEventListener('click', () => janela.close());
   $('button', recebido).addEventListener('click', () => janela.close());
   addEventListener('load', () => window.Telefone?.mascara(form.elements.phone));

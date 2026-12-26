@@ -40,6 +40,7 @@ npm run deploy              # deploy manual do Pages (normalmente o CI faz isso)
 npm run deploy:billing      # deploy do Worker de cobranças (NÃO é feito pelo CI)
 npm run deploy:proposta     # deploy da proposta comercial (projeto Pages separado; NÃO é feito pelo CI)
 npm run deploy:manitinha    # deploy da página da Manitinha (NÃO é feito pelo CI)
+npm run deploy:manitinha-links  # deploy da página de links da Manitinha (NÃO é feito pelo CI)
 npm run deploy:mcp          # deploy do Worker do servidor MCP (NÃO é feito pelo CI)
 ```
 
@@ -225,6 +226,14 @@ Projeto Pages **próprio** (`maninho-manitinha`), em `manitinha/`, no mesmo mode
 - **`--ab-x` e outras medidas usadas em `calc()` precisam de unidade** (`0rem`, não `0`): sem ela a conta inteira é ignorada.
 - **Animações:** fim do `style.css` + `animacoes.js` (entrada, cartões que inclinam, corações no celular, pose que muda ao clicar no mascote). Só transformações e opacidade; pausam fora da tela e somem com `prefers-reduced-motion`. `overflow:hidden` na foto da abertura é necessário para o movimento do mouse.
 - **O Lovable saiu do domínio em 2026-12-25**, a pedido do dono: `prompts.` e `portfolio.` não existem mais. Não recriar. O portfólio oficial é `links.maninhocriativos.com.br/portfolio.html`.
+
+## 7.12 Links da Manitinha (`linksmanitinha.maninhocriativos.com.br`)
+
+Projeto Pages **próprio** (`maninho-manitinha-links`), em `manitinha-links/`. Deploy: `npm run deploy:manitinha-links`; o CI **não** publica. Criada em 2026-12-25, sem Figma, a pedido do dono.
+
+- Uma foto e seis botões. No computador, a Manitinha fica fixa à esquerda e troca de pose conforme o botão (`data-pose`); no celular cada botão tem a miniatura `rosto-<pose>.webp`.
+- Os botões Contratar, mascote e prompts abrem direto o formulário da página da Manitinha pelos endereços `#contratar`, `#criar-mascote` e `#prompts` (`PELO_LINK` em `manitinha/public/script.js`). Esta página não tem formulário nem envia dados.
+- As fotos são cópias das de `manitinha/public/assets/imagens`. O rosa `#d81b60` é o do vestido dela e só aparece nesta página.
 
 ## 8. Pendências / dívidas conhecidas
 

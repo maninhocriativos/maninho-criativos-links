@@ -1,0 +1,91 @@
+/* Página de links da Manitinha. 1rem = 10px do desenho.
+   Até 899px: coluna única (desenho de 390px). A partir de 900px: figura fixa à esquerda. */
+@font-face{font-family:Montserrat;src:url(/assets/fontes/montserrat.woff2) format("woff2");font-weight:400 800;font-display:swap}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+/* O rosa é o do vestido dela; azul e ciano são da Maninho. */
+:root{--azul:#061634;--claro:#f7faff;--cinza:#c0cee5;--ciano:#65ddff;--rosa:#d81b60;font-size:clamp(8.2px,calc(100vw / 39),11.5px)}
+html{background:var(--azul);-webkit-text-size-adjust:100%}
+body{font:500 1.5rem/2.2rem Montserrat,system-ui,sans-serif;color:var(--claro);overflow-x:clip}
+img{display:block;max-width:100%}
+a{color:inherit;text-decoration:none}
+ul{list-style:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:.3rem solid var(--ciano);outline-offset:.3rem}
+
+main{position:relative;max-width:46rem;margin-inline:auto}
+.figura{position:absolute;inset:0 0 auto;height:52rem;overflow:hidden}
+.figura button{position:relative;display:block;width:100%;height:100%}
+.figura img{position:absolute;left:0;top:0;width:100%;height:auto;opacity:0;transition:opacity .45s}
+.figura img.ativa{opacity:1}
+.figura::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,transparent 48%,rgba(6,22,52,.82) 74%,var(--azul) 92%)}
+.conteudo{position:relative;padding:34rem 2rem 3.2rem;pointer-events:none}
+.conteudo>*{pointer-events:auto}
+header{pointer-events:none!important}
+h1{font-weight:800;font-size:6.4rem;line-height:.95;letter-spacing:-.065em;margin-left:-.3rem}
+header p{margin-top:1.4rem;max-width:32rem;font-size:1.7rem;line-height:2.5rem;letter-spacing:-.016em;color:var(--cinza)}
+
+.links{display:grid;gap:1.1rem;margin-top:2.6rem}
+.links a{position:relative;display:grid;grid-template-columns:7.6rem 1fr 2.2rem;align-items:center;gap:1.5rem;min-height:9.2rem;padding:.8rem 1.8rem .8rem .8rem;border-radius:2.2rem;background:#0c2858;transition:background-color .25s,transform .25s}
+.links img{width:7.6rem;height:7.6rem;border-radius:1.6rem;object-fit:cover}
+.links strong{display:block;font-weight:700;font-size:1.8rem;line-height:2.2rem;letter-spacing:-.03em}
+.links small{display:block;margin-top:.4rem;font-size:1.3rem;line-height:1.8rem;color:var(--cinza)}
+.links svg{width:2.2rem;fill:none;stroke:var(--ciano);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:transform .25s}
+.links .principal{background:var(--rosa);min-height:11.2rem;grid-template-columns:9.6rem 1fr 2.2rem}
+.links .principal img{width:9.6rem;height:9.6rem}
+.links .principal strong{font-size:2.1rem;line-height:2.4rem}
+.links .principal small{color:#ffe3ec}
+.links .principal svg{stroke:#fff}
+.links a:active{transform:scale(.985)}
+
+section{margin-top:4.6rem}
+h2{font-weight:700;font-size:2.4rem;line-height:2.8rem;letter-spacing:-.045em}
+.fotos{display:flex;gap:1rem;margin:1.8rem -2rem 0;padding:0 2rem 1rem;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding-left:2rem;scrollbar-width:none}
+.fotos::-webkit-scrollbar{display:none}
+.fotos li{flex:none;width:15rem;scroll-snap-align:start}
+.fotos a{display:block}
+.fotos img{width:100%;height:24rem;object-fit:cover;object-position:50% 12%;border-radius:1.8rem;transition:filter .25s}
+.fotos span{display:block;margin-top:.9rem;font-weight:600;font-size:1.35rem;line-height:1.8rem}
+footer{margin-top:3.4rem;font-size:1.3rem;color:var(--cinza)}
+footer a{display:inline-block;padding-block:1rem}
+.coracao{position:absolute;left:0;top:0;z-index:2;font-style:normal;font-size:2.4rem;line-height:1;color:#ff5c93;pointer-events:none}
+
+.erro main{min-height:100svh;display:grid;place-content:center;justify-items:start;gap:1.6rem;padding:2rem}
+.erro h1{font-size:4rem}
+.erro .botao{padding:1.4rem 2.4rem;border-radius:10rem;background:var(--rosa);font-weight:700}
+
+/* Tela mais larga que a coluna: as bordas da foto somem no fundo. */
+@media (min-width:440px) and (max-width:899px){.figura::after{background:linear-gradient(90deg,var(--azul),transparent 16%,transparent 84%,var(--azul)),linear-gradient(180deg,transparent 48%,rgba(6,22,52,.82) 74%,var(--azul) 92%)}}
+@media (min-width:900px){
+  :root{font-size:clamp(8.4px,min(calc(100vw / 128),calc(100vh / 80)),12.5px)}
+  main{max-width:none;display:grid;grid-template-columns:52rem minmax(0,1fr);width:min(118rem,100vw - 8rem);gap:7rem;align-items:start}
+  .figura{position:sticky;top:0;height:100vh;overflow:visible}
+  .figura button{overflow:hidden}
+  .figura img{height:100%;object-fit:cover;object-position:50% 0}
+  /* As bordas da foto somem no fundo da página. */
+  .figura::after{inset:0 -1px;background:linear-gradient(90deg,var(--azul),transparent 14%,transparent 84%,var(--azul)),linear-gradient(180deg,transparent 86%,var(--azul))}
+  .conteudo{padding:8.4rem 0 5rem}
+  h1{font-size:10.4rem;margin-left:-.6rem}
+  header p{margin-top:2.2rem;max-width:46rem;font-size:2rem;line-height:3rem}
+  .links{margin-top:3.6rem;gap:1.2rem}
+  .links strong{font-size:2rem;line-height:2.4rem}
+  .links small{font-size:1.45rem;line-height:2rem}
+  .links .principal strong{font-size:2.5rem;line-height:2.9rem}
+  .links .principal small{font-size:1.6rem;line-height:2.2rem}
+  section{margin-top:6rem}
+  h2{font-size:3rem;line-height:3.5rem}
+  .fotos{display:grid;grid-template-columns:repeat(3,1fr);gap:2rem 1.4rem;margin-inline:0;padding:0;overflow:visible}
+  .fotos li{width:auto}
+  .fotos img{height:26rem}
+}
+@media (hover:hover){
+  .links a:hover{background:#12397c}
+  .links .principal:hover{background:#c0144f}
+  .links a:hover svg{transform:translateX(.5rem)}
+  .fotos a:hover img{filter:brightness(1.12)}
+}
+@media (prefers-reduced-motion:no-preference){
+  .links li{animation:sobe .55s cubic-bezier(.2,.8,.3,1) backwards}
+  .links li:nth-child(2){animation-delay:.06s}.links li:nth-child(3){animation-delay:.12s}.links li:nth-child(4){animation-delay:.18s}.links li:nth-child(5){animation-delay:.24s}.links li:nth-child(6){animation-delay:.3s}
+  @keyframes sobe{from{opacity:0;transform:translateY(2.4rem)}}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
