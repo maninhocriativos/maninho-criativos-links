@@ -42,7 +42,7 @@ async function logout() {
 }
 
 /* ══ Tabs ══ */
-const tabTitles = { dashboard: ['Visão geral','Seu estúdio em um só lugar'], links: ['Links públicos','Organize os destinos da sua página'], portfolio: ['Portfólio público','Gerencie os cases publicados'], profile: ['Configurações','Identidade e aparência da página'], leads: ['Funil comercial','Transforme contatos em clientes'], clients: ['Clientes','Relacionamento e dados cadastrais'], projects: ['Projetos','Produção, revisão e entregas'], receipts: ['Financeiro e recibos','Recebimentos, documentos e envios'], household: ['Despesas de casa','Seus gastos pessoais separados da empresa'], analytics: ['Marketing e Analytics','Desempenho dos canais digitais'] };
+const tabTitles = { dashboard: ['Visão geral','Seu estúdio em um só lugar'], links: ['Links públicos','Organize os destinos da sua página'], portfolio: ['Portfólio público','Gerencie os cases publicados'], profile: ['Configurações','Identidade e aparência da página'], leads: ['Funil comercial','Transforme contatos em clientes'], clients: ['Clientes','Relacionamento e dados cadastrais'], projects: ['Projetos','Produção, revisão e entregas'], receipts: ['Financeiro e recibos','Recebimentos, documentos e envios'], household: ['Despesas de casa','Seus gastos pessoais separados da empresa'], stationery: ['Produtos de papelaria','Custos, preços e margem de cada produto'], analytics: ['Marketing e Analytics','Desempenho dos canais digitais'] };
 
 function setTab(name, btn, persist = true) {
   if (!canAccessTab(name)) name = adminRole === 'finance' ? 'receipts' : 'dashboard';
@@ -67,6 +67,7 @@ function setTab(name, btn, persist = true) {
   if (name === 'profile') loadUsers();
   if (name === 'receipts') { loadClientOptions(); loadCashFlow(); setFinanceView(sessionStorage.getItem('financeView') || 'cash'); }
   if (name === 'household') loadHouseholdExpenses();
+  if (name === 'stationery') loadStationeryProducts();
   if (name === 'analytics') loadAnalytics();
   document.title = `${tabTitles[name][0]} — Maninho Criativos`;
   document.getElementById('section-jump').value = name;

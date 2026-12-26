@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="admin.css?v=20260907-2" />
+  <link rel="stylesheet" href="admin.css?v=20261007-1" />
 </head>
 <body>
   <a class="skip-link" href="#admin-main" onclick="event.preventDefault();document.getElementById('admin-main').focus()">Pular para o conteúdo</a>
@@ -52,6 +52,10 @@
         <button class="snav-item" data-tab="household" onclick="setTab('household',this)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M9 20v-6h6v6"/></svg>
           <span>Despesas de casa</span>
+        </button>
+        <button class="snav-item" data-tab="stationery" onclick="setTab('stationery',this)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 8-8 5 5-8 8H4v-5Z"/><path d="m13 8 2-2 5 5-2 2"/><path d="M4 21h16"/></svg>
+          <span>Produtos de papelaria</span>
         </button>
         <button class="snav-item" data-tab="clients" onclick="setTab('clients',this)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
@@ -113,11 +117,11 @@
         <button class="topbar-menu-btn" id="mobile-menu-btn" aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false" onclick="openSidebar()">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
         </button>
-        <div class="topbar-title">
+      <div class="topbar-title">
           <h2 id="admin-page-title">Links</h2>
           <span class="topbar-subtitle" id="admin-page-subtitle"></span>
         </div>
-        <div class="topbar-actions" id="tab-actions"><select id="section-jump" class="admin-input section-jump" aria-label="Ir para uma área" onchange="setTab(this.value)"><option value="">Ir para…</option><option value="dashboard">Visão geral</option><option value="clients">Clientes</option><option value="leads">Leads</option><option value="projects">Projetos</option><option value="receipts">Financeiro</option><option value="household">Despesas de casa</option><option value="links">Links</option><option value="portfolio">Portfólio</option><option value="analytics">Analytics</option><option value="profile">Configurações</option></select><button class="btn-secondary small" onclick="refreshCurrentArea()" id="refresh-area">Atualizar</button></div>
+        <div class="topbar-actions" id="tab-actions"><select id="section-jump" class="admin-input section-jump" aria-label="Ir para uma área" onchange="setTab(this.value)"><option value="">Ir para…</option><option value="dashboard">Visão geral</option><option value="clients">Clientes</option><option value="leads">Leads</option><option value="projects">Projetos</option><option value="receipts">Financeiro</option><option value="household">Despesas de casa</option><option value="stationery">Produtos de papelaria</option><option value="links">Links</option><option value="portfolio">Portfólio</option><option value="analytics">Analytics</option><option value="profile">Configurações</option></select><button class="btn-secondary small" onclick="refreshCurrentArea()" id="refresh-area">Atualizar</button></div>
       </header>
 
       <div id="request-error" class="request-error" role="alert" hidden><span></span><button class="btn-secondary small" onclick="refreshCurrentArea()">Tentar novamente</button></div>
@@ -511,6 +515,43 @@
         </div>
       </section>
 
+      <!-- ── TAB: PRODUTOS DE PAPELARIA ── -->
+      <section id="tab-stationery" class="tab-content stationery-page">
+        <div class="section-hero">
+          <div><span class="eyebrow">Produção e margem</span><h1>Produtos de papelaria</h1><p>Cadastre os materiais de cada produto e acompanhe custo, preço de venda, lucro e margem.</p></div>
+          <button class="btn-primary" onclick="openNewStationeryProduct()">+ Novo produto</button>
+        </div>
+
+        <div class="stationery-summary-grid" id="stationery-summary"></div>
+
+        <div class="panel-card content-modal stationery-modal" id="stationery-form-panel">
+          <div class="panel-card-header stationery-modal-header"><div class="stationery-modal-heading"><span class="stationery-modal-icon">✦</span><div><span class="stationery-modal-eyebrow">Ficha de produto</span><h3 id="stationery-form-title">Novo produto</h3><p class="panel-description">O custo é recalculado conforme você informa os materiais.</p></div></div><div class="stationery-modal-tools"><span class="stationery-live-pill"><i></i> Cálculo ao vivo</span><button class="btn-icon" onclick="closeStationeryForm()" aria-label="Fechar formulário">✕</button></div></div>
+          <form class="link-form stationery-form-body" id="stationery-form" onsubmit="submitStationeryProduct(event)">
+            <input type="hidden" id="stationery-id" />
+            <div class="form-row stationery-product-basics">
+              <div class="form-field"><label for="stationery-name">Nome do produto *</label><input class="admin-input" id="stationery-name" type="text" maxlength="160" placeholder="Ex.: Kit de cartões de visita" required /></div>
+              <div class="form-field"><label for="stationery-sale-price">Valor de venda *</label><div class="stationery-money-input"><span>R$</span><input class="admin-input" id="stationery-sale-price" type="number" min="0.01" step="0.01" placeholder="0,00" oninput="updateStationeryPreview()" required /></div></div>
+            </div>
+
+            <div class="stationery-materials-header"><div class="stationery-section-heading"><span class="stationery-section-number">01</span><div><h4>Materiais do produto</h4><p class="field-hint">Informe a quantidade usada e o custo de cada unidade.</p></div></div><button type="button" class="btn-secondary small" onclick="addStationeryMaterial()">+ Adicionar material</button></div>
+            <div class="stationery-materials-card"><div class="stationery-materials-labels"><span>Material</span><span>Quantidade</span><span>Custo unitário</span><span>Total</span><span></span></div><div id="stationery-materials" class="stationery-materials"></div></div>
+
+            <div class="form-row stationery-extra-costs">
+              <div class="form-field"><label for="stationery-other-cost">Outros custos</label><div class="stationery-money-input"><span>R$</span><input class="admin-input" id="stationery-other-cost" type="number" min="0" step="0.01" value="0" placeholder="0,00" oninput="updateStationeryPreview()" /></div><small class="field-hint">Embalagem, acabamento ou mão de obra.</small></div>
+              <div class="form-field"><label for="stationery-notes">Observação</label><input class="admin-input" id="stationery-notes" type="text" placeholder="Ex.: fornecedor ou acabamento" maxlength="240" /></div>
+            </div>
+
+            <div class="stationery-preview" id="stationery-preview"></div>
+            <div class="form-actions stationery-form-actions"><button type="button" class="btn-secondary" onclick="closeStationeryForm()">Cancelar</button><button type="submit" class="btn-primary" id="stationery-submit"><span class="stationery-submit-icon">✓</span> Salvar produto</button></div>
+          </form>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-card-header table-header-row"><div><h3>Produtos cadastrados</h3><p class="panel-description" id="stationery-count">0 produtos</p></div><input class="admin-input stationery-search" id="stationery-search" type="search" placeholder="Buscar produto ou material…" oninput="filterStationeryProducts()" /></div>
+          <div class="table-wrap"><table class="leads-table stationery-table"><thead><tr><th>Produto</th><th>Materiais</th><th>Custo</th><th>Venda</th><th>Lucro</th><th>Margem</th><th>Ações</th></tr></thead><tbody id="stationery-tbody"></tbody></table></div>
+        </div>
+      </section>
+
       <!-- ── TAB: ANALYTICS ── -->
       <section id="tab-analytics" class="tab-content">
         <div id="analytics-loading" style="text-align:center;padding:60px;color:#666">Carregando analytics...</div>
@@ -659,7 +700,8 @@
   <!-- Toast -->
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="admin-ux.js?v=20260907-2"></script>
-  <script src="admin.js?v=20260907-2"></script>
+  <script src="admin-ux.js?v=20261007-1"></script>
+  <script src="admin.js?v=20261007-1"></script>
+  <script src="admin-stationery.js?v=20261007-1"></script>
 </body>
 </html>

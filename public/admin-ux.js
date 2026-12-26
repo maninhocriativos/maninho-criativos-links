@@ -19,7 +19,8 @@ async function refreshCurrentArea() {
   const name = document.querySelector('.tab-content.active')?.id.replace('tab-', '') || 'dashboard';
   const loaders = { dashboard: loadCrmDashboard, links: loadLinks, portfolio: loadPortfolioAdmin,
     leads: loadLeads, clients: loadClients, projects: loadProjects, analytics: loadAnalytics,
-    profile: loadProfile, receipts: () => Promise.all([loadCashFlow(), loadReceipts()]), household: loadHouseholdExpenses };
+    profile: loadProfile, receipts: () => Promise.all([loadCashFlow(), loadReceipts()]), household: loadHouseholdExpenses,
+    stationery: loadStationeryProducts };
   const button = document.getElementById('refresh-area');
   if (button.disabled) return;
   button.disabled = true;
@@ -33,7 +34,7 @@ async function refreshCurrentArea() {
 document.addEventListener('DOMContentLoaded', () => {
   const loadingAreas = { loadLinks: 'links', loadPortfolioAdmin: 'portfolio', loadLeads: 'leads',
     loadClients: 'clients', loadProjects: 'projects', loadAnalytics: 'analytics',
-    loadCrmDashboard: 'dashboard', loadCashFlow: 'receipts', loadHouseholdExpenses: 'household', loadReceipts: 'receipts', loadProfile: 'profile' };
+    loadCrmDashboard: 'dashboard', loadCashFlow: 'receipts', loadHouseholdExpenses: 'household', loadReceipts: 'receipts', loadProfile: 'profile', loadStationeryProducts: 'stationery' };
   const pending = new Map();
   for (const [name, area] of Object.entries(loadingAreas)) {
     const original = window[name];
