@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CRM de exemplo — integração Maninho Hub</title>
+  <link rel="stylesheet" href="/publico/estilo.css" />
+</head>
+<body>
+  <div id="carregando" class="centro"><p>Carregando…</p></div>
+
+  <main id="tela-login" class="centro" hidden>
+    <form id="form-login" class="cartao">
+      <h1>CRM de exemplo</h1>
+      <p class="apoio">Use um dos usuários do <code>config.json</code>.</p>
+      <label for="email">E-mail</label>
+      <input id="email" type="email" autocomplete="username" required />
+      <label for="senha">Senha</label>
+      <input id="senha" type="password" autocomplete="current-password" required />
+      <p id="erro-login" class="erro" hidden></p>
+      <button type="submit" class="botao primario">Entrar</button>
+    </form>
+  </main>
+
+  <div id="app" hidden>
+    <header class="topo">
+      <strong>CRM de exemplo</strong>
+      <span class="selo" id="empresa">—</span>
+      <span class="selo neutro" id="papel">—</span>
+      <nav>
+        <button type="button" class="aba ativa" data-aba="conversas">Conversas</button>
+        <button type="button" class="aba" data-aba="integracoes">Configurações → Integrações</button>
+      </nav>
+      <button type="button" class="botao discreto" id="sair">Sair</button>
+    </header>
+
+    <div id="aviso" class="banner" hidden></div>
+
+    <section id="pagina-conversas" class="pagina">
+      <div class="caixa">
+        <aside id="coluna-lista">
+          <div class="filtros" role="group" aria-label="Filtrar por canal">
+            <button type="button" class="filtro ativo" data-canal="todos">Todos</button>
+            <button type="button" class="filtro" data-canal="whatsapp">WhatsApp</button>
+            <button type="button" class="filtro" data-canal="instagram">Instagram</button>
+          </div>
+          <div id="lista"></div>
+        </aside>
+        <section id="thread"><p class="vazio">Escolha uma conversa.</p></section>
+      </div>
+    </section>
+
+    <section id="pagina-integracoes" class="pagina" hidden>
+      <div class="cartao largo">
+        <h2>Instagram Direct</h2>
+        <p class="apoio">Empresa: <strong id="int-empresa">—</strong></p>
+        <p class="apoio">Conecte a conta profissional do Instagram desta empresa. A autorização acontece na tela oficial da Meta — a senha nunca passa por este CRM nem pelo Maninho Hub.</p>
+        <div id="selecao" hidden></div>
+        <button type="button" class="botao primario" id="conectar">Conectar Instagram</button>
+        <div id="perfis"></div>
+      </div>
+    </section>
+  </div>
+
+  <script src="/publico/app.js"></script>
+</body>
+</html>

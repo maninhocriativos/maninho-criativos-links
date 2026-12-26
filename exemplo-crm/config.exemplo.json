@@ -1,0 +1,44 @@
+{
+  "hub_url": "http://127.0.0.1:8788",
+  "porta": 4321,
+  "intervalo_eventos_ms": 5000,
+  "_comentario": "Copie para config.json e cole a credencial de cada instalacao, emitida no Hub em Empresas e integracoes. A credencial fica SO aqui, no servidor do CRM. canais habilita o que a empresa contratou: tirar instagram nao toca no WhatsApp nem no historico.",
+  "empresas": {
+    "karrer": {
+      "nome": "Karrer & Silva",
+      "credencial": "mhi_coloque-aqui-a-credencial-da-instalacao",
+      "canais": [
+        "whatsapp",
+        "instagram"
+      ]
+    },
+    "bentes": {
+      "nome": "Bentes Ramos",
+      "credencial": "mhi_coloque-aqui-a-credencial-da-instalacao",
+      "canais": [
+        "whatsapp"
+      ]
+    }
+  },
+  "usuarios": [
+    {
+      "email": "gestor@karrer.test",
+      "senha": "123456",
+      "empresa": "karrer",
+      "papel": "gestor"
+    },
+    {
+      "email": "atendente@karrer.test",
+      "senha": "123456",
+      "empresa": "karrer",
+      "papel": "atendente"
+    },
+    {
+      "email": "gestor@bentes.test",
+      "senha": "123456",
+      "empresa": "bentes",
+      "papel": "gestor"
+    }
+  ],
+  "intervalo_midias_ms": 8000
+}
