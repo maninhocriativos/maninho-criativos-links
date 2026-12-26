@@ -114,7 +114,7 @@ test('lembretes: muda só os campos pedidos, com o tipo certo', async () => {
   await usar(env, 'crm_propor_lembretes', { dias_antes_contas: 2, avisar_contas: true, whatsapp_aviso: '92999990000' });
   assert.equal(cfg().expenseAlertEnabled, undefined);
   await sim(env);
-  assert.deepEqual(cfg(), { companyName: 'Teste', expenseAlertDays: 2, expenseAlertEnabled: true, expenseAlertPhone: '92999990000' });
+  assert.deepEqual(cfg(), { companyName: 'Teste', expenseAlertDays: 2, expenseAlertEnabled: true, expenseAlertPhone: '5592999990000' });
 });
 
 test('cobrança automática: liga só o cliente pedido, depois do sim, e mostra lembretes e atrasados', async () => {

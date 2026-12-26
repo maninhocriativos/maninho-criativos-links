@@ -345,12 +345,15 @@ export async function prepararLembretes(env, args) {
   const atual = JSON.parse(linha.value);
   const mudar = {};
   for (const [arg, campo] of LEMBRETES) {
-    const v = args[arg];
+    let v = args[arg];
     if (v === undefined || v === null || v === '') continue;
     if (campo.endsWith('Enabled') && typeof v !== 'boolean') recusa(`${arg} deve ser true ou false`);
     if (campo.endsWith('Days') && !(Number.isInteger(v) && v >= 0 && v <= 15)) recusa(`${arg} vai de 0 a 15`);
     if (campo === 'monthlyMinimum' && !(typeof v === 'number' && v >= 0 && v <= 10_000_000)) recusa(`${arg} deve ser um valor em reais`);
-    if (campo.endsWith('Phone') && !telefoneValido(v)) recusa('Confira o WhatsApp do aviso: com DDD, ou com + e o código do país');
+    if (campo.endsWith('Phone')) {
+      if (!telefoneValido(v)) recusa('Confira o WhatsApp do aviso: com DDD, ou com + e o código do país');
+      v = normalizarTelefone(v);
+    }
     if (v !== atual[campo]) mudar[campo] = v;
   }
   if (!Object.keys(mudar).length) recusa('Nada mudaria nos lembretes', 'sem_mudanca');
@@ -630,7 +633,12 @@ export async function prepararCliente(env, args) {
   if (!atual && (dados.name || '').length < 2) recusa('Informe o nome do cliente', 'campo_ausente');
   if (dados.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dados.email)) recusa('Confira o e-mail');
   for (const campo of ['phone', 'whatsapp']) {
-    if (dados[campo] && !telefoneValido(dados[campo])) recusa('Confira o telefone: com DDD, ou com + e o código do país');
+    if (!dados[campo]) continue;
+    if (!telefoneValido(dados[campo])) recusa('Confira o telefone: com DDD, ou com + e o código do país');
+    // GUARDAR já normalizado. Validar e gravar o texto cru deixava o cadastro
+    // com a máscara ("(92) 99230-0807") e a conversa do WhatsApp não casava
+    // com o cliente, porque a chave de pareamento sai do número completo.
+    dados[campo] = normalizarTelefone(dados[campo]);
   }
   if (dados.document && limpo(dados.document) !== limpo(atual?.document)) {
     if (!documentoValido(dados.document)) recusa('Confira o CPF ou CNPJ: o número não é válido');
