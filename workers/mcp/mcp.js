@@ -2,6 +2,7 @@
 // e as de proposta, e deixa claro ao modelo que ele nao decide nada sozinho.
 
 import { audit, json, McpError, noStore, TELA_APROVACOES } from './_shared.js';
+import { MANITINHA_INSTRUCTIONS, MANITINHA_TOOLS } from './manitinha.js';
 import { conferirFerramenta, ferramentasLigadas } from './permissoes.js';
 import { READ_TOOLS } from './tools-read.js';
 import { DECISION_TOOLS, WRITE_TOOLS } from './tools-write.js';
@@ -58,6 +59,19 @@ Como trabalhar:
 - consultar_banco e crm_consultar_banco só aceitam SELECT. Não tente contornar isso.
 - Responda em português do Brasil.`;
 
+// Cada porta tem a sua lista. A da Manitinha nao passa pelas permissoes do assistente:
+// a chave geral dela fica em Configuracoes, no CRM.
+const PORTAS = {
+  principal: {
+    nome: 'maninho-criativos', titulo: 'Maninho Criativos', instrucoes: INSTRUCTIONS, achar: nome => BY_NAME.get(nome),
+    listar: env => ferramentasLigadas(env, ALL_TOOLS), conferir: conferirFerramenta,
+  },
+  manitinha: {
+    nome: 'manitinha', titulo: 'Manitinha', instrucoes: MANITINHA_INSTRUCTIONS, achar: nome => MANITINHA_TOOLS.find(t => t.name === nome),
+    listar: async () => MANITINHA_TOOLS, conferir: async () => {},
+  },
+};
+
 function rpcResult(id, result) {
   return { jsonrpc: '2.0', id, result };
 }
@@ -73,20 +87,20 @@ function publicTool(tool) {
     description: tool.description,
     inputSchema: { ...tool.inputSchema, additionalProperties: false },
     annotations: {
-      readOnlyHint: READ_TOOLS.includes(tool),
+      readOnlyHint: tool.leitura ?? READ_TOOLS.includes(tool),
       // O aplicativo pode pedir uma confirmação a mais antes de executar.
       destructiveHint: tool.name === 'aprovar_acao',
-      idempotentHint: READ_TOOLS.includes(tool),
+      idempotentHint: tool.leitura ?? READ_TOOLS.includes(tool),
       openWorldHint: false,
     },
   };
 }
 
-async function callTool(env, session, params) {
+async function callTool(env, session, params, porta) {
   const name = String(params?.name || '');
-  const tool = BY_NAME.get(name);
+  const tool = porta.achar(name);
   if (!tool) throw new McpError(`Ferramenta desconhecida: ${name}`, 'ferramenta_desconhecida');
-  await conferirFerramenta(env, tool);
+  await porta.conferir(env, tool);
   const args = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
   const output = await tool.handler(env, args, session);
   await audit(env, 'ferramenta', { tool: name, subject: session?.subject || '' });
@@ -97,7 +111,8 @@ async function callTool(env, session, params) {
   };
 }
 
-export async function handleRpc(message, env, session) {
+export async function handleRpc(message, env, session, qual = 'principal') {
+  const porta = PORTAS[qual];
   const { id = null, method, params } = message || {};
 
   if (method === 'initialize') {
@@ -105,20 +120,20 @@ export async function handleRpc(message, env, session) {
     return rpcResult(id, {
       protocolVersion: SUPPORTED_PROTOCOLS.includes(asked) ? asked : PROTOCOL_VERSION,
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: 'maninho-criativos', title: 'Maninho Criativos', version: SERVER_VERSION },
-      instructions: INSTRUCTIONS,
+      serverInfo: { name: porta.nome, title: porta.titulo, version: SERVER_VERSION },
+      instructions: porta.instrucoes,
     });
   }
 
   if (method === 'ping') return rpcResult(id, {});
 
   if (method === 'tools/list') {
-    return rpcResult(id, { tools: (await ferramentasLigadas(env, ALL_TOOLS)).map(publicTool) });
+    return rpcResult(id, { tools: (await porta.listar(env)).map(publicTool) });
   }
 
   if (method === 'tools/call') {
     try {
-      return rpcResult(id, await callTool(env, session, params));
+      return rpcResult(id, await callTool(env, session, params, porta));
     } catch (error) {
       if (error instanceof McpError) {
         // Erro de uso volta como resultado, para o modelo poder corrigir sozinho.
@@ -184,7 +199,7 @@ export function abrirStream(sessionId) {
   });
 }
 
-export async function handleMcpRequest(request, env, session) {
+export async function handleMcpRequest(request, env, session, qual) {
   let message;
   try {
     message = await request.json();
@@ -206,6 +221,6 @@ export async function handleMcpRequest(request, env, session) {
     || (message?.method === 'initialize' ? crypto.randomUUID() : '');
   const extras = sessionId ? { 'Mcp-Session-Id': sessionId } : {};
 
-  const response = await handleRpc(message, env, session);
+  const response = await handleRpc(message, env, session, qual);
   return querStream(request) ? sse(response, extras) : json(response, 200, noStore(extras));
 }

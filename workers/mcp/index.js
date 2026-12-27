@@ -1,10 +1,11 @@
 // Servidor MCP da Maninho Criativos.
 //
-// Duas portas:
+// Tres portas:
 //   /mcp         — protocolo MCP (JSON-RPC), protegido por OAuth 2.1
+//   /manitinha/mcp — o mesmo protocolo, so com as duas ferramentas da Manitinha
 //   /oauth/*     — autorizacao do aplicativo (ChatGPT, Claude, etc.)
 //
-// O CRM usa uma terceira porta, a classe Painel (fim do arquivo): so existe pela
+// O CRM usa mais uma, a classe Painel (fim do arquivo): so existe pela
 // ligacao interna da Cloudflare, sem endereco na internet.
 //
 // Nada que o assistente pede e executado sem o dono aprovar, na conversa ou na tela.
@@ -15,7 +16,7 @@ import { escapeHtml, json, noStore, rateLimit, TELA_APROVACOES } from './_shared
 import {
   authorizationServerMetadata, authorizeGet,
   authenticateBearer, protectedResourceMetadata, registerClient,
-  revokeEndpoint, tokenEndpoint, unauthorized,
+  PORTA_MANITINHA, revokeEndpoint, tokenEndpoint, unauthorized,
 } from './oauth.js';
 import { abrirStream, handleMcpRequest } from './mcp.js';
 import { conectarNoPainel, decidirNoPainel, estadoDoPainel, permitirNoPainel, verConexao } from './painel.js';
@@ -114,12 +115,13 @@ async function route(request, env) {
   if (path === '/oauth/revoke' && method === 'POST') return withHeaders(await revokeEndpoint(request, env), CORS);
 
   // ── protocolo MCP ──
-  if (path === '/mcp') {
+  if (path === '/mcp' || path === PORTA_MANITINHA) {
+    const manitinha = path === PORTA_MANITINHA;
     if (method !== 'POST' && method !== 'GET' && method !== 'DELETE') {
       return json({ error: 'Use POST com JSON-RPC neste endereço' }, 405, { ...CORS, Allow: 'GET, POST, DELETE, OPTIONS' });
     }
-    const session = await authenticateBearer(request, env);
-    if (!session) return withHeaders(unauthorized(request, env), CORS);
+    const session = await authenticateBearer(request, env, { manitinha });
+    if (!session) return withHeaders(unauthorized(request, env, manitinha ? path : ''), CORS);
     // Encerrar a sessão: não guardamos estado por sessão, só confirmamos.
     if (method === 'DELETE') return withHeaders(new Response(null, { status: 204 }), CORS);
     if (method === 'GET') {
@@ -129,7 +131,7 @@ async function route(request, env) {
       }
       return withHeaders(abrirStream(request.headers.get('Mcp-Session-Id') || crypto.randomUUID()), CORS);
     }
-    return withHeaders(await handleMcpRequest(request, env, session), CORS);
+    return withHeaders(await handleMcpRequest(request, env, session, manitinha ? 'manitinha' : 'principal'), CORS);
   }
 
   // A tela antiga foi para o CRM.

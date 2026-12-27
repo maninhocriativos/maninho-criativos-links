@@ -14,6 +14,9 @@ import { page } from './ui.js';
 const ACCESS_TTL_SECONDS = 8 * 60 * 60;
 const REFRESH_TTL_DAYS = 30;
 const SCOPES = ['maninho.leitura', 'maninho.propor'];
+// A porta /manitinha/mcp tem escopo proprio. Um token vale em uma porta so.
+export const ESCOPO_MANITINHA = 'manitinha';
+export const PORTA_MANITINHA = '/manitinha/mcp';
 
 // O endereco publico vem da configuracao, nao do cabecalho Host: assim o
 // metadata nao muda se alguem forjar o Host, e bate sempre com o dominio real.
@@ -26,12 +29,13 @@ function issuer(request, env) {
 
 export function protectedResourceMetadata(request, env) {
   const base = issuer(request, env);
+  const manitinha = new URL(request.url).pathname.replace(/\/+$/, '').endsWith(PORTA_MANITINHA);
   return json({
-    resource: `${base}/mcp`,
+    resource: `${base}${manitinha ? PORTA_MANITINHA : '/mcp'}`,
     authorization_servers: [base],
-    scopes_supported: SCOPES,
+    scopes_supported: manitinha ? [ESCOPO_MANITINHA] : SCOPES,
     bearer_methods_supported: ['header'],
-    resource_name: 'Maninho Criativos',
+    resource_name: manitinha ? 'Manitinha' : 'Maninho Criativos',
     resource_documentation: `${base}/`,
   }, 200, noStore());
 }
@@ -102,6 +106,16 @@ async function loadClient(env, clientId) {
   return { ...row, redirect_uris: uris };
 }
 
+// Pediu a porta da Manitinha, pelo endereco ou pelo escopo: leva so ela. O pedido
+// passa por aqui na tela e na hora de emitir, entao o que a pessoa le e o que sai.
+function escopoDe(source) {
+  const pedido = String(source.get('scope') || '').trim();
+  let porta = '';
+  try { porta = new URL(String(source.get('resource') || '')).pathname.replace(/\/+$/, ''); } catch { /* sem resource */ }
+  if (porta === PORTA_MANITINHA || pedido === ESCOPO_MANITINHA) return ESCOPO_MANITINHA;
+  return pedido.split(/\s+/).filter(s => s && s !== ESCOPO_MANITINHA).join(' ') || SCOPES.join(' ');
+}
+
 function parseParams(source) {
   return {
     client_id: String(source.get('client_id') || ''),
@@ -109,7 +123,7 @@ function parseParams(source) {
     state: String(source.get('state') || ''),
     code_challenge: String(source.get('code_challenge') || ''),
     code_challenge_method: String(source.get('code_challenge_method') || ''),
-    scope: String(source.get('scope') || SCOPES.join(' ')),
+    scope: escopoDe(source),
     resource: String(source.get('resource') || ''),
     response_type: String(source.get('response_type') || 'code'),
   };
@@ -162,7 +176,7 @@ async function conferirPedido(env, bruto) {
 // Para a tela do CRM mostrar quem esta pedindo e para onde a pessoa volta.
 export async function lerPedido(env, bruto) {
   const { params, client } = await conferirPedido(env, bruto);
-  return { aplicativo: client.client_name, destino: new URL(params.redirect_uri).host };
+  return { aplicativo: client.client_name, destino: new URL(params.redirect_uri).host, ...(params.scope === ESCOPO_MANITINHA ? { restrito: true } : {}) };
 }
 
 export async function autorizarPedido(env, bruto, quem, aceita) {
@@ -277,8 +291,8 @@ export async function revokeEndpoint(request, env) {
   return json({}, 200, noStore());
 }
 
-// Valida o Bearer do endpoint /mcp. Devolve a sessao ou null.
-export async function authenticateBearer(request, env) {
+// Valida o Bearer de uma das portas. Devolve a sessao ou null. Token da outra porta nao serve.
+export async function authenticateBearer(request, env, { manitinha = false } = {}) {
   const header = request.headers.get('Authorization') || '';
   if (!header.toLowerCase().startsWith('bearer ')) return null;
   const token = header.slice(7).trim();
@@ -287,16 +301,16 @@ export async function authenticateBearer(request, env) {
     `SELECT id, client_id, subject, scope FROM mcp_oauth_tokens
      WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > datetime('now')`
   ).bind(await sha256Hex(token)).first();
-  if (!row) return null;
+  if (!row || (row.scope === ESCOPO_MANITINHA) !== manitinha) return null;
   await env.DB.prepare(`UPDATE mcp_oauth_tokens SET last_used_at = datetime('now') WHERE id = ?`).bind(row.id).run();
   return row;
 }
 
-export function unauthorized(request, env) {
+export function unauthorized(request, env, porta = '') {
   const base = issuer(request, env);
   return json(
     { error: 'invalid_token', error_description: 'Autenticação necessária' },
     401,
-    noStore({ 'WWW-Authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource"` }),
+    noStore({ 'WWW-Authenticate': `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource${porta}"` }),
   );
 }
