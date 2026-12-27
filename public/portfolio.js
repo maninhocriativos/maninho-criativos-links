@@ -1,10 +1,9 @@
-/* Portfólio: guias, prévias dos sites, janela de imagens e movimento.
+/* Portfólio: demonstração do CRM, prévias dos sites, janelas e movimento.
    Precisa vir antes de formulario.js, que também escuta o botão da janela. */
 (function () {
   const P = '/assets/portfolio/';
   const ensaio = (titulo, ...n) => ({ tipo: 'ensaios', titulo, pedir: 'Quero um ensaio', servico: 'Ensaios com IA', nota: 'Role para ver todas as fotos', w: 800, h: 1000, fotos: n.map(i => `/ensaio/foto-${i}.webp`) });
   const campanha = (titulo, id) => ({ tipo: 'manitinhas', titulo, pedir: 'Quero uma campanha', servico: 'Campanha com a Manitinha', nota: 'Deslize para ver as 3 fotos', w: 500, h: 1001, fotos: [1, 2, 3].map(i => `${P}${id}-${i}.webp`) });
-  const tela = (titulo, id, h) => ({ tipo: 'telas', titulo, nota: 'Exemplo ilustrativo da Maninho Criativos', w: 1172, h, fotos: [`${P}crm-${id}.webp`] });
   const galerias = {
     alfaiataria: ensaio('Alfaiataria', 7, 5, 9, 8, 12, 13, 14, 15, 33, 36, 37, 43, 44, 45, 47, 48),
     noite: ensaio('Noite', 21, 1, 19, 20, 22, 23, 24, 25, 26, 27),
@@ -13,37 +12,36 @@
     perfumaria: campanha('Perfumaria', 'perfumaria'),
     musica: campanha('Música', 'musica'),
     heroina: campanha('Heroína', 'heroina'),
-    academia: { tipo: 'pecas', titulo: 'Personal e academia', w: 1080, h: 1350, fotos: [1, 2, 3, 4, 5, 6].map(i => `${P}arte-${i}-g.webp`) },
-    venda: tela('Do anúncio à venda', 'venda', 1319),
-    painel: tela('Painel de leads', 'painel', 938),
-    kanban: tela('Funil em Kanban', 'kanban', 1319),
+    academia: { tipo: 'pecas', titulo: 'Personal e academia', w: 1080, h: 1350, fotos: [1, 2, 3, 4, 5, 6].map(i => `${P}arte-${i}-g.webp`), mini: [1, 2, 3, 4, 5, 6].map(i => `${P}arte-${i}.webp`) },
   };
 
-  /* ---------- Guias ---------- */
-  const guias = [...document.querySelectorAll('[role=tab]')];
-  function trocar(guia, foco) {
-    guias.forEach(g => {
-      const ativa = g === guia;
-      g.setAttribute('aria-selected', ativa);
-      g.tabIndex = ativa ? 0 : -1;
-      const painel = document.getElementById(g.getAttribute('aria-controls'));
-      painel.hidden = !ativa;
-      painel.classList.toggle('troca', ativa);
+  /* ---------- Demonstração do CRM (só na tela: não envia nem grava nada) ---------- */
+  const abas = [...document.querySelectorAll('[role=tab]')];
+  function etapa(aba, foco) {
+    abas.forEach(a => {
+      const ativa = a === aba;
+      a.setAttribute('aria-selected', ativa);
+      a.tabIndex = ativa ? 0 : -1;
+      const tela = document.getElementById(a.getAttribute('aria-controls'));
+      tela.hidden = !ativa;
+      tela.classList.toggle('troca', ativa);
     });
-    if (foco) guia.focus();
+    if (foco) aba.focus();
   }
-  guias.forEach((g, i) => {
-    g.addEventListener('click', () => trocar(g));
-    g.addEventListener('keydown', e => {
-      const alvo = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: guias.length - 1 }[e.key];
+  abas.forEach((a, i) => {
+    a.addEventListener('click', () => etapa(a));
+    a.addEventListener('keydown', e => {
+      const alvo = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: abas.length - 1 }[e.key];
       if (alvo === undefined) return;
       e.preventDefault();
-      trocar(guias[(alvo + guias.length) % guias.length], true);
+      etapa(abas[(alvo + abas.length) % abas.length], true);
     });
   });
-  // Um link pode abrir direto em uma guia: /portfolio#crm, #ensaios...
-  const pedida = document.getElementById('g-' + location.hash.slice(1));
-  if (pedida) { trocar(pedida); document.getElementById('projetos').scrollIntoView(); }
+  document.querySelectorAll('[data-etapa]').forEach(b => b.addEventListener('click', () => etapa(document.getElementById('e-' + b.dataset.etapa), true)));
+
+  /* ---------- Exemplos do CRM ---------- */
+  document.querySelectorAll('[data-exemplo]').forEach(b => b.addEventListener('click', () => document.getElementById(b.dataset.exemplo).showModal()));
+  document.querySelectorAll('.exemplo').forEach(d => d.addEventListener('click', e => { if (e.target === d || e.target.closest('.fecha')) d.close(); }));
 
   /* No toque, a prévia só rola depois do primeiro toque, para não prender a página. */
   const previas = document.querySelectorAll('.previa');
@@ -53,6 +51,7 @@
   const janela = document.querySelector('.galeria');
   const fotos = janela.querySelector('.gal-fotos');
   const nota = janela.querySelector('.gal-pe p');
+  const minis = janela.querySelector('.miniaturas');
   const pedir = janela.querySelector('.pedir');
   let atual, item = 0;
 
@@ -68,6 +67,7 @@
     item = (i + total) % total;
     fotos.replaceChildren(imagem(atual.fotos[item], item));
     nota.textContent = `0${item + 1}  /  0${total}`;
+    [...minis.children].forEach((m, n) => m.setAttribute('aria-current', n === item));
     new Image().src = atual.fotos[(item + 1) % total];
   }
   function abrir(id, i) {
@@ -80,12 +80,23 @@
       pedir.dataset.abrir = `Portfólio: ${atual.titulo}`;
       pedir.dataset.servico = atual.servico;
     }
+    minis.replaceChildren(...(atual.mini || []).map((src, n) => {
+      const m = document.createElement('button');
+      m.type = 'button';
+      m.setAttribute('aria-label', `Ver peça ${n + 1}`);
+      const img = new Image(56, 70);
+      img.alt = '';
+      img.src = src;
+      m.append(img);
+      m.addEventListener('click', () => peca(n));
+      return m;
+    }));
     if (atual.tipo === 'pecas') peca(i);
     else { fotos.replaceChildren(...atual.fotos.map(imagem)); nota.textContent = atual.nota; }
     janela.showModal();
     fotos.scrollTo(0, 0);
   }
-  document.querySelectorAll('[data-galeria]').forEach(b => b.addEventListener('click', () => abrir(b.dataset.galeria, Number(b.dataset.item || 0))));
+  document.querySelectorAll('[data-galeria]').forEach(b => b.addEventListener('click', () => { b.querySelector('button')?.focus(); abrir(b.dataset.galeria, 0); }));
   janela.querySelectorAll('[data-passo]').forEach(b => b.addEventListener('click', () => peca(item + Number(b.dataset.passo))));
   janela.addEventListener('keydown', e => {
     const passo = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
@@ -97,7 +108,7 @@
 
   /* ---------- Movimento ---------- */
   if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const blocos = document.querySelectorAll('.painel article, .campanha, .ensaio, .arte, .convite-crm, .servico, .sobre > *, .orcamento > *');
+  const blocos = document.querySelectorAll('.atalhos, .capitulo, .site, .projeto, .pulso, .mais, .convite-crm, .manitinha, .campanha, .ensaio, .processo li, .sobre > *, .orcamento > *');
   const vigia = new IntersectionObserver(itens => itens.forEach(({ target, isIntersecting }) => {
     if (isIntersecting) target.classList.add('visto');
     target.classList.toggle('fora', !isIntersecting);
@@ -106,7 +117,7 @@
   const capa = document.querySelector('.capa');
   new IntersectionObserver(([c]) => capa.classList.toggle('fora', !c.isIntersecting)).observe(capa);
   if (matchMedia('(hover:hover) and (pointer:fine)').matches) {
-    const casal = document.querySelector('.casal');
-    capa.addEventListener('pointermove', e => { casal.style.translate = `${((e.clientX / innerWidth - 0.5) * -16).toFixed(1)}px`; }, { passive: true });
+    const dupla = document.querySelector('.dupla-capa');
+    capa.addEventListener('pointermove', e => { dupla.style.translate = `${((e.clientX / innerWidth - 0.5) * -14).toFixed(1)}px`; }, { passive: true });
   }
 })();

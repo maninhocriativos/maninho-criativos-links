@@ -3,7 +3,7 @@
 Leia este arquivo inteiro antes de mexer no código. Ele resume o que existe, como rodar, como publicar e o que ainda está pendente.
 Detalhes históricos do sistema (versão inicial, tabelas antigas) estão em [SISTEMA.md](SISTEMA.md). Se algo aqui conflitar com o código, **o código vale mais**: corrija este arquivo.
 
-_Última atualização: 2026-12-26. Estado: **etapa do cliente**, **recibo automático ao confirmar o pagamento** (nasce DESLIGADO, em Configurações → Mensagens) e a tela **O que deu errado** publicados — migração `0014` aplicada no D1 remoto do CRM, Pages `maninhos-gestor` e Worker `maninho-mcp` republicados. Antes, no mesmo dia: caixa do WhatsApp no conector, checkout da InfinitePay sem a etapa de endereço (migração `0010`), telefone de qualquer país, e no chat as correções de imagem, compositor, arquivadas, prévia de link, registro de erros e foto do cliente. Falta o dono trocar a foto do perfil na InfinitePay (pendência 13)._
+_Última atualização: 2026-12-27. Estado: **portfólio novo, em página única** (seção 7.13). Em 2026-12-26: **etapa do cliente**, **recibo automático ao confirmar o pagamento** (nasce DESLIGADO, em Configurações → Mensagens) e a tela **O que deu errado** publicados — migração `0014` aplicada no D1 remoto do CRM, Pages `maninhos-gestor` e Worker `maninho-mcp` republicados. Antes, no mesmo dia: caixa do WhatsApp no conector, checkout da InfinitePay sem a etapa de endereço (migração `0010`), telefone de qualquer país, e no chat as correções de imagem, compositor, arquivadas, prévia de link, registro de erros e foto do cliente. Falta o dono trocar a foto do perfil na InfinitePay (pendência 13)._
 
 _Anterior: 2026-12-24. Estado: recibos avulsos e cadastro de usuários/migração 0017 publicados; **produtos de papelaria com a migração 0018 aplicada no banco mas o código ainda NÃO publicado** (ver pendência 9); servidor MCP (`maninho-mcp`) implementado e testado; **Maninho Hub no ar em `maninhohub.maninhocriativos.com.br` (Pages `maninho-hub`, migração 0022 aplicada no D1 remoto), mas o código ainda NÃO está commitado** (ver seção 7.3 e pendência 12). Site de links + admin no Pages `maninho-criativos-links`, Worker `maninho-cobrancas` no ar, proposta em `proposta.maninhocriativos.com.br` (Pages `maninho-proposta`)._
 
@@ -373,12 +373,16 @@ Projeto Pages **próprio** (`maninho-manitinha-links`), em `manitinha-links/`. D
 
 ## 7.13 Portfólio (`links.maninhocriativos.com.br/portfolio.html`)
 
-Refeito em 2026-12-26 a partir da página "Portfólio" do mesmo Figma. Arquivos: `public/portfolio.html|css|js` e `public/assets/portfolio`. Vai ao ar pelo push na `main`.
+Refeito em 2026-12-27 a partir do nó `65:106` do mesmo Figma. Arquivos: `public/portfolio.html|css|js` e `public/assets/portfolio`. Vai ao ar pelo push na `main`. **O dono avisou que ainda vai mudar o design.**
 
 - **O conteúdo é fixo no HTML.** A aba de portfólio do painel (D1 e R2) não altera mais esta página.
-- Cinco guias (sites, mascotes, ensaios, criativos e CRM), que abrem também pelo endereço, como `/portfolio#crm`. As galerias usam um só `<dialog>`.
-- As fotos de ensaio são as mesmas de `/ensaio/foto-N.webp`. Em Criativos, `arte-N-g.webp` é a versão grande de `arte-N.webp`.
-- **Foto da capa:** `thiago-e-ane.webp`, enviada pelo dono em 2026-12-26; ele recusou a do Figma porque deformava os rostos. Não recorte nem retoque: as bordas só dissolvem no fundo por máscara no CSS (`.casal`).
+- **Página única, sem guias:** capa, índice, sites, criativos, CRM, mascotes, ensaios, como trabalhamos e sobre nós. Os endereços `#sites`, `#criativos`, `#crm`, `#mascotes` e `#ensaios` levam à seção.
+- **`1rem = 10px do design`**, com medidas por faixa (390, 744, 1100 e 1420) nas variáveis do topo do CSS.
+- **Pulso Studio** (seção CRM) é uma simulação com dados fictícios: não envia nem grava nada. As etapas usam `data-etapa` e os três exemplos, `data-exemplo`.
+- As galerias usam um só `<dialog>` (`data-galeria`). As fotos de ensaio são as de `/ensaio/foto-N.webp`; `arte-N-g.webp` é a versão grande de `arte-N.webp`.
+- **Retratos:** `anny.webp` e `thiago.webp`, separados, vindos do Figma. O nome é **Anny**. Não retoque: o dono já recusou uma foto que deformava os rostos.
+- A capa "Social Media" é feita em CSS. A fonte `anton-capa.woff2` só tem as letras de SOCIALMED: mudou o texto, gere a fonte de novo.
+- As prévias dos sites são capturas fixas. Os links do Behance saíram por não constarem no design.
 - O orçamento usa o formulário comum da seção 7.9.
 
 ## 7.14 Vigia do servidor de WhatsApp (`maninho-vigia`)
