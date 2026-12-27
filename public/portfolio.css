@@ -515,6 +515,9 @@ h1 span{display:block;font-size:1.2em;line-height:1.021;color:var(--ciano)}
 .rodape{display:flex;align-items:center;justify-content:space-between;height:8.4rem;padding:0 var(--m)}
 .rodape .marca{font-size:1.7rem;letter-spacing:-.02em;color:var(--ciano)}
 .rodape a{font:600 1.2rem/1.6rem Montserrat;color:var(--ciano)}
+.rodape .rodape-marca{display:grid;gap:.6rem;white-space:nowrap}
+.rodape small{font:500 1.2rem/1.6rem Montserrat;color:var(--suave)}
+@media (hover:hover){.rodape .rodape-marca:hover small{color:var(--claro);text-decoration:underline;text-underline-offset:.25em}}
 @media (min-width:744px){
   .orcamento{padding-block:5.2rem}
   .orcamento h2{font-size:3.5rem;line-height:3.9rem}

@@ -383,7 +383,7 @@ Refeito em 2026-12-27 a partir do nó `65:106` do mesmo Figma. Arquivos: `public
 - **Retratos:** `anny.webp` e `thiago.webp`, separados, vindos do Figma. O nome é **Anny**. Não retoque: o dono já recusou uma foto que deformava os rostos.
 - A capa "Social Media" é feita em CSS. A fonte `anton-capa.woff2` só tem as letras de SOCIALMED: mudou o texto, gere a fonte de novo.
 - As prévias dos sites são capturas fixas. Os links do Behance saíram por não constarem no design.
-- O orçamento usa o formulário comum da seção 7.9.
+- O orçamento usa o formulário comum da seção 7.9. No rodapé, o logotipo e o copyright abrem o Instagram da Maninho.
 
 ## 7.14 Vigia do servidor de WhatsApp (`maninho-vigia`)
 
