@@ -32,6 +32,8 @@ function ambiente() {
     CREATE TABLE whatsapp_chats (phone TEXT, apelido TEXT, name TEXT, push_name TEXT);
     CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER, autor TEXT, media TEXT, quoted TEXT);
     CREATE TABLE settings (key TEXT, value TEXT);
+    CREATE TABLE clients (name TEXT, phone TEXT, whatsapp TEXT, etiqueta TEXT, registered_at TEXT, document TEXT, notes TEXT, monthly_amount REAL);
+    CREATE TABLE secretaria_conversas (phone TEXT, resumo TEXT);
     INSERT INTO settings VALUES ('manitinha', '{"informacoes":"Logo: R$ 500","numeroTeste":"${FONE}"}'), ('company', '{"pixKey":"chave-secreta"}');
     INSERT INTO manitinha_pedidos (id, phone, situacao, ultima_ts) VALUES ('${ID}', '${FONE}', 'aguardando_texto', 1045);
     INSERT INTO whatsapp_chats VALUES ('${FONE}', NULL, 'Ana', 'x');`);
@@ -201,4 +203,31 @@ test('anotações: guarda para o CRM conferir e recusa data errada sem perder o 
   assert.deepEqual(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos').get().anotacoes), {
     resumo: 'Quer logo', prazo: '', urgente: true, agenda: [{ titulo: 'Ligar', detalhe: '', quando: '2099-01-05T09:00', avisar_antes_min: 0 }], concluir: ['a'],
   });
+});
+
+test('quem é: cadastro só do telefone do pedido, histórico com a equipe, e nada de valores ou documentos', async () => {
+  const env = ambiente();
+  const ler = async () => JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text);
+  let lido = await ler();
+  assert.equal(lido.quem_e.cadastro, 'não está no cadastro de clientes');
+  assert.ok(lido.quem_e.historico.mensagens_da_equipe > 0);
+  env.CRM_DB.d.exec("INSERT INTO clients VALUES ('Ana Confeitaria', '(92) 90000-0001', NULL, 'em_producao', '2026-03-01 10:00:00', '123.456.789-00', 'deve muito', 900), ('Outra Pessoa', '5592900000002', NULL, NULL, 'x', '', '', 0)");
+  env.CRM_DB.d.exec(`INSERT INTO secretaria_conversas VALUES ('${FONE}', 'Quer cardápio')`);
+  lido = await ler();
+  assert.deepEqual(lido.quem_e.cadastro, { nome: 'Ana Confeitaria', etapa: 'Em produção', cliente_desde: '2026-03-01' });
+  assert.equal(lido.quem_e.resumo_anterior, 'Quer cardápio');
+  assert.ok(!/123\.456|deve muito|900\b|Outra Pessoa/.test(JSON.stringify(lido.quem_e)));
+  env.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
+  assert.equal((await ler()).quem_e, undefined);
+});
+
+test('ficar_quieta: exige motivo, marca calada, e não vale para o dono', async () => {
+  const env = ambiente();
+  const args = { id: ID, acao: 'ficar_quieta', texto: '', motivo: 'Parece a mãe' };
+  assert.equal((await chamar(env, 'manitinha_responder', { ...args, motivo: '' })).isError, true);
+  assert.ok(!(await chamar(env, 'manitinha_responder', args)).isError);
+  const p = env.CRM_DB.d.prepare('SELECT acao, motivo, anotacoes FROM manitinha_pedidos').get();
+  assert.deepEqual([p.acao, p.motivo, p.anotacoes], ['passar_para_o_thiago', 'Parece a mãe', '{"calada":true}']);
+  const dono = ambiente(); dono.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
+  assert.equal((await chamar(dono, 'manitinha_responder', args)).isError, true);
 });
