@@ -22,6 +22,8 @@ const SITUACOES = {
 };
 const VOU_CONFIRMAR = 'Vou confirmar isso com o Thiago e ele te responde por aqui, tá bom?';
 
+const VAI_PIX = 'Dá pra pagar direto por Pix, tá? É só copiar o código aqui embaixo 👇';
+
 function lerId(valor) {
   const id = requireText(valor, 'id', { max: 64 }).toLowerCase();
   if (!/^[0-9a-f-]{36}$/.test(id)) throw new McpError('Id de pedido inválido', 'campo_invalido');
@@ -142,13 +144,26 @@ async function avisarCrm(env, id) {
   }).catch(() => {});
 }
 
+const digitosDe = c => `substr(replace(replace(replace(replace(replace(COALESCE(${c}, ''), ' ', ''), '-', ''), '(', ''), ')', ''), '+', ''), -8)`;
+
+// A chave Pix de Configuracoes, so para quem tem cobranca em aberto. O modelo nunca ve nem escreve a chave: um digito errado
+// mandaria o dinheiro para outra pessoa.
+async function pixPara(db, pedido) {
+  if (pedido.do_dono) return '';
+  const r = await db.prepare(
+    `SELECT value ->> 'pixKey' AS chave FROM settings WHERE key = 'company' AND EXISTS (
+       SELECT 1 FROM transactions t JOIN clients c ON c.id = t.client_id
+        WHERE t.type = 'entrada' AND t.status IN ('pendente', 'atrasado') AND (${digitosDe('c.phone')} = ?1 OR ${digitosDe('c.whatsapp')} = ?1))`
+  ).bind(String(pedido.phone).slice(-8)).first();
+  return String(r?.chave || '').trim();
+}
+
 // Quem e a pessoa, para ela nao tratar cliente antigo ou conhecido como contato novo.
 // So o cadastro do telefone do pedido, sem documento, valores nem anotacoes internas.
 async function quemE(db, pedido) {
   const fim = String(pedido.phone).slice(-8);
-  const digitos = c => `substr(replace(replace(replace(replace(replace(COALESCE(${c}, ''), ' ', ''), '-', ''), '(', ''), ')', ''), '+', ''), -8)`;
   const [clientes, historico, resumo] = await Promise.all([
-    db.prepare(`SELECT name, etiqueta, registered_at FROM clients WHERE ${digitos('phone')} = ?1 OR ${digitos('whatsapp')} = ?1 LIMIT 2`).bind(fim).all(),
+    db.prepare(`SELECT name, etiqueta, registered_at FROM clients WHERE ${digitosDe('phone')} = ?1 OR ${digitosDe('whatsapp')} = ?1 LIMIT 2`).bind(fim).all(),
     db.prepare("SELECT MIN(timestamp) AS desde, SUM(from_me = 0) AS dela, SUM(from_me = 1 AND autor IS NULL) AS equipe, MAX(CASE WHEN from_me = 1 AND autor IS NULL THEN timestamp END) AS ultima FROM whatsapp_messages WHERE phone = ? AND body <> ''").bind(pedido.phone).first(),
     db.prepare('SELECT resumo FROM secretaria_conversas WHERE phone = ?').bind(pedido.phone).first(),
   ]);
@@ -201,6 +216,7 @@ async function lerPedido(env, args) {
   ]);
   const iniciativa = pedido.do_dono ? json(pedido.iniciativa) : null;
   const quem = pedido.do_dono ? null : await quemE(db, pedido);
+  const temPix = Boolean(await pixPara(db, pedido));
   const pendente = pedido.do_dono ? await acaoPendente(env, id) : null;
   const album = pedido.do_dono && !iniciativa ? await albumDela(db, pedido.phone) : null;
   const nome = String(contato?.nome || '').trim();
@@ -252,6 +268,7 @@ async function lerPedido(env, args) {
       // Passar para o dono nao encerra a conversa: ela continua atendendo.
       ...(!pedido.do_dono && conversa?.esperando_dono === 1 ? { ja_passou_para_o_thiago: { motivo: conversa.motivo || '', orientacao: 'O Thiago já foi avisado disto e ainda não respondeu. Continue atendendo com a ação responder: tire dúvidas e junte o que falta. Não repita que vai confirmar com ele. Só passe de novo se surgir um assunto diferente que dependa dele.' } } : {}),
       ...(!pedido.do_dono && Date.parse(conversa?.reativada_em || '') > Date.now() - 3600000 ? { o_thiago_liberou: 'O Thiago pediu que você responda esta conversa agora. Não use ficar_quieta.' } : {}),
+      ...(temPix ? { pode_mandar_pix: 'Só se o link de pagamento não abrir ou a pessoa pedir para pagar por Pix: use passar_para_o_thiago com mandar_pix. O sistema manda o cartão com QR Code e o código para copiar.' } : {}),
       seu_cerebro: cerebro,
       ...(album ? { seu_album: album } : {}),
       ...(pendente ? { acao_pendente: pendente } : {}),
@@ -294,12 +311,17 @@ async function responder(env, args) {
   const escrito = calada ? '(sem resposta)' : requireText(args.texto, 'texto', { max: 1000, required: !passa }) || VOU_CONFIRMAR;
   // A previa sai daqui, palavra por palavra: o modelo nao resume o que o dono vai confirmar.
   const previa = doDono ? await previaDoPedido(env, id) : '';
-  const texto = previa ? `${escrito}\n\n${previa}` : escrito;
-  const motivo = requireText(args.motivo, 'motivo', { max: 300, required: passa || pessoal });
+  const pix = args.mandar_pix === true ? await pixPara(db, pedido || {}) : '';
+  if (args.mandar_pix === true && (!pix || !passa || calada)) throw new McpError('Campo inválido: mandar_pix só vale com passar_para_o_thiago e quando a leitura trouxe pode_mandar_pix. Responda sem ele.', 'campo_invalido');
+  // Com a marca pix, o CRM troca a chave pelo cartao com QR Code e o copia e cola; a chave fica de reserva.
+  // Uma frase e a chave sozinha na mensagem seguinte, para a pessoa copiar sem nada junto.
+  const frase = escrito === VOU_CONFIRMAR || escrito.length > 130 || /\n/.test(escrito) ? VAI_PIX : escrito;
+  const texto = pix ? `${frase}\n\n${pix}` : previa ? `${escrito}\n\n${previa}` : escrito;
+  const motivo = `${pix ? 'Mandei a chave Pix: confira se caiu e dê a baixa. ' : ''}${requireText(args.motivo, 'motivo', { max: 300, required: passa || pessoal }) || ''}`.slice(0, 300);
   const { meta } = await db.prepare(
     `UPDATE manitinha_pedidos SET acao = ?, texto = ?, motivo = ?, anotacoes = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL`
-  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args) } : lerAnotacoes(args, doDono)), id).run();
+  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args) } : { ...lerAnotacoes(args, doDono), ...(pix ? { pix: true } : {}) }), id).run();
   if (!meta?.changes) throw new McpError('Este pedido não está mais aguardando texto. Encerre sem tentar de novo.', 'pedido_fechado');
   // Lembrar da foto e um extra: se falhar, a resposta sai do mesmo jeito.
   await guardarFotosLidas(db, pedido, args.fotos_lidas).catch(e => console.error('[fotos lidas]', e?.message));
@@ -335,6 +357,7 @@ export const MANITINHA_TOOLS = [
         quer: { type: 'string', maxLength: 200, description: 'Ao passar para o Thiago: o que o cliente quer, em poucas palavras. Ex.: Logotipo novo, criado do zero' },
         detalhes: { type: 'string', maxLength: 300, description: 'Ao passar para o Thiago: o que ele já contou (ramo, estilo, uso, referência)' },
         falta: { type: 'string', maxLength: 200, description: 'Ao passar para o Thiago: o que ainda falta saber' },
+        mandar_pix: { type: 'boolean', description: 'Só com passar_para_o_thiago e quando a leitura trouxe pode_mandar_pix. O sistema manda um cartão com QR Code e o código para copiar numa mensagem separada. Em texto, uma frase só, de até 130 letras, sem escrever chave nem valor' },
         urgente: { type: 'boolean' },
         sua_foto: { type: 'string', enum: Object.keys(ALBUM), description: 'Só quando o Thiago pediu uma foto sua: o nome dela em seu_album. Vai junto com o texto, que vira a legenda' },
         agenda: {

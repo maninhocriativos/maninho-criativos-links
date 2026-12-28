@@ -36,7 +36,8 @@ function ambiente() {
     CREATE TABLE whatsapp_chats (phone TEXT, apelido TEXT, name TEXT, push_name TEXT);
     CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER, autor TEXT, media TEXT, quoted TEXT);
     CREATE TABLE settings (key TEXT, value TEXT);
-    CREATE TABLE clients (name TEXT, phone TEXT, whatsapp TEXT, etiqueta TEXT, registered_at TEXT, document TEXT, notes TEXT, monthly_amount REAL);
+    CREATE TABLE transactions (client_id TEXT, type TEXT, status TEXT);
+    CREATE TABLE clients (name TEXT, phone TEXT, whatsapp TEXT, etiqueta TEXT, registered_at TEXT, document TEXT, notes TEXT, monthly_amount REAL, id TEXT);
     CREATE TABLE secretaria_conversas (phone TEXT, resumo TEXT);
     CREATE TABLE manitinha_memorias (id TEXT, phone TEXT, texto TEXT, criado_em TEXT);
     CREATE TABLE manitinha_emocoes (phone TEXT, sentimento TEXT, intensidade INTEGER, motivo TEXT, em TEXT);
@@ -256,7 +257,7 @@ test('quem é: cadastro só do telefone do pedido, histórico com a equipe, e na
   let lido = await ler();
   assert.equal(lido.quem_e.cadastro, 'não está no cadastro de clientes');
   assert.ok(lido.quem_e.historico.mensagens_da_equipe > 0);
-  env.CRM_DB.d.exec("INSERT INTO clients VALUES ('Ana Confeitaria', '(92) 90000-0001', NULL, 'em_producao', '2026-03-01 10:00:00', '123.456.789-00', 'deve muito', 900), ('Outra Pessoa', '5592900000002', NULL, NULL, 'x', '', '', 0)");
+  env.CRM_DB.d.exec("INSERT INTO clients (name, phone, whatsapp, etiqueta, registered_at, document, notes, monthly_amount) VALUES ('Ana Confeitaria', '(92) 90000-0001', NULL, 'em_producao', '2026-03-01 10:00:00', '123.456.789-00', 'deve muito', 900), ('Outra Pessoa', '5592900000002', NULL, NULL, 'x', '', '', 0)");
   env.CRM_DB.d.exec(`INSERT INTO secretaria_conversas VALUES ('${FONE}', 'Quer cardápio')`);
   lido = await ler();
   assert.deepEqual(lido.quem_e.cadastro, { nome: 'Ana Confeitaria', etapa: 'Em produção', cliente_desde: '2026-03-01' });
@@ -359,4 +360,31 @@ test('ler: doze prints de uma vez vêm em duas leituras, e nenhum que abriu é d
   assert.equal(dois.faltam_fotos, undefined);
   assert.equal(dois.mensagens.filter(m => m.foto === 'ja_mostrada_antes').length, 6);
   assert.ok([...um.mensagens, ...dois.mensagens].every(m => !m.nao_deu_para_abrir));
+});
+
+test('chave Pix: só para quem tem cobrança em aberto, escrita pelo servidor e nunca vista por ela', async () => {
+  const pedir = { id: ID, acao: 'passar_para_o_thiago', texto: 'Paga por Pix então, tá?', motivo: 'O link não abriu', mandar_pix: true };
+  const cena = (cobranca, chave) => {
+    const env = ambiente(), d = env.CRM_DB.d;
+    d.exec("INSERT INTO clients (id, name, whatsapp) VALUES ('c1', 'Ana', '(92) 90000-0001')");
+    if (cobranca) d.prepare("INSERT INTO transactions VALUES ('c1', 'entrada', ?)").run(cobranca);
+    if (!chave) d.exec("UPDATE settings SET value = '{}' WHERE key = 'company'");
+    return { env, linha: () => d.prepare('SELECT acao, texto, motivo FROM manitinha_pedidos').get() };
+  };
+  for (const [cobranca, chave] of [[null, true], ['pago', true], ['pendente', false]]) {
+    const c = cena(cobranca, chave);
+    assert.doesNotMatch((await chamar(c.env, 'manitinha_ler_pedido', { id: ID })).content[0].text, /pode_mandar_pix|chave-secreta/);
+    assert.equal((await chamar(c.env, 'manitinha_responder', pedir)).isError, true);
+    assert.equal(c.linha().texto, null);
+  }
+  const c = cena('atrasado', true), lido = (await chamar(c.env, 'manitinha_ler_pedido', { id: ID })).content[0].text;
+  assert.match(lido, /pode_mandar_pix/); assert.doesNotMatch(lido, /chave-secreta/);
+  assert.equal((await chamar(c.env, 'manitinha_responder', { ...pedir, acao: 'responder' })).isError, true);
+  assert.ok(!(await chamar(c.env, 'manitinha_responder', pedir)).isError);
+  assert.equal(c.linha().texto, 'Paga por Pix então, tá?\n\nchave-secreta');
+  assert.equal(JSON.parse(c.env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos').get().anotacoes).pix, true);
+  assert.match(c.linha().motivo, /confira se caiu e dê a baixa\. O link não abriu/);
+  const longa = cena('pendente', true);
+  await chamar(longa.env, 'manitinha_responder', { ...pedir, texto: 'Uma.\n\nDuas.\n\nTrês.' });
+  assert.equal(longa.linha().texto.split('\n\n').length, 2); assert.ok(longa.linha().texto.endsWith('\n\nchave-secreta'));
 });
