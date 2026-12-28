@@ -207,7 +207,7 @@ test('anotações: guarda para o CRM conferir e recusa data errada sem perder o 
   }
   assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, resumo: 'Quer logo', urgente: true, agenda: [{ titulo: 'Ligar', quando: '2099-01-05T09:00', phone: '5592' }], nome_da_pessoa: '', duvida: '', concluir: ['a'], lembrar: [], esquecer: [], sentimento: null })).isError);
   assert.deepEqual(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos').get().anotacoes), {
-    resumo: 'Quer logo', prazo: '', urgente: true, agenda: [{ titulo: 'Ligar', detalhe: '', quando: '2099-01-05T09:00', avisar_antes_min: 0 }], nome_da_pessoa: '', duvida: '', concluir: ['a'], lembrar: [], esquecer: [], sentimento: null,
+    resumo: 'Quer logo', prazo: '', urgente: true, quer: '', detalhes: '', falta: '', agenda: [{ titulo: 'Ligar', detalhe: '', quando: '2099-01-05T09:00', avisar_antes_min: 0 }], nome_da_pessoa: '', duvida: '', concluir: ['a'], lembrar: [], esquecer: [], sentimento: null,
   });
 });
 

@@ -59,6 +59,9 @@ function lerAnotacoes(args) {
     resumo: requireText(args.resumo, 'resumo', { max: 500, required: false }) || '',
     prazo: requireText(args.prazo, 'prazo', { max: 100, required: false }) || '',
     urgente: args.urgente === true,
+    quer: String(args.quer || '').trim().slice(0, 200),
+    detalhes: String(args.detalhes || '').trim().slice(0, 300),
+    falta: String(args.falta || '').trim().slice(0, 200),
     agenda: agenda.map(i => ({
       titulo: requireText(i?.titulo, 'titulo', { max: 120 }),
       detalhe: requireText(i?.detalhe, 'detalhe', { max: 500, required: false }) || '',
@@ -313,13 +316,16 @@ export const MANITINHA_TOOLS = [
       properties: {
         id: { type: 'string', description: 'O mesmo id do pedido' },
         acao: { type: 'string', enum: ['responder', 'passar_para_o_thiago', 'falar_com_conhecido', 'ficar_quieta'], description: 'falar_com_conhecido: família ou amigo do Thiago. O texto é enviado e a conversa continua marcada para ele. ficar_quieta: não é com você nem é atendimento. Nada é enviado e a conversa fica com o Thiago' },
-        texto: { type: 'string', maxLength: 1000, description: 'O que a pessoa vai ler. Vazio em ficar_quieta' },
+        texto: { type: 'string', maxLength: 1000, description: 'O que a pessoa vai ler. Para cliente, pedaços curtos separados por linha em branco: cada um vira uma mensagem. Vazio em ficar_quieta' },
         motivo: { type: 'string', maxLength: 300, description: 'Obrigatório ao passar para o Thiago, em falar_com_conhecido e em ficar_quieta: quem parece ser, o que o cliente quer e o que falta saber' },
         propaganda: { type: 'boolean', description: 'Só com ficar_quieta. true quando a mensagem nova é propaganda, golpe, disparo automático ou alguém vendendo algo ao Thiago: a conversa fica marcada e você não é mais chamada nela. Nunca para um oi, um conhecido ou quem possa ser cliente' },
         resumo: { type: 'string', maxLength: 500, description: 'Só cliente: quem é, o que quer, o que já contou e o que falta' },
         nome_da_pessoa: { type: 'string', maxLength: 80, description: 'Só cliente: o nome que a própria pessoa disse, para o CRM mostrar. Só o nome' },
         duvida: { type: 'string', maxLength: 300, description: 'Só ao passar para o Thiago por não saber: a pergunta geral, sem nome nem dado do cliente. Ex.: Vocês fazem cardápio digital?' },
         prazo: { type: 'string', maxLength: 100, description: 'Só cliente: para quando ele precisa' },
+        quer: { type: 'string', maxLength: 200, description: 'Ao passar para o Thiago: o que o cliente quer, em poucas palavras. Ex.: Logotipo novo, criado do zero' },
+        detalhes: { type: 'string', maxLength: 300, description: 'Ao passar para o Thiago: o que ele já contou (ramo, estilo, uso, referência)' },
+        falta: { type: 'string', maxLength: 200, description: 'Ao passar para o Thiago: o que ainda falta saber' },
         urgente: { type: 'boolean' },
         agenda: {
           type: 'array', maxItems: 5, description: 'Compromissos e lembretes novos. Do cliente, viram sugestão para o Thiago confirmar',
