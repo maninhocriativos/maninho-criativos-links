@@ -19,6 +19,7 @@ function ambiente() {
   cria('manitinha_avisos', 'chave TEXT PRIMARY KEY, phone TEXT, texto TEXT, criado_em TEXT, visto_em TEXT');
   cria('manitinha_regras', 'id TEXT PRIMARY KEY, regra TEXT, ligada INTEGER DEFAULT 1, criado_em TEXT, atualizado_em TEXT');
   cria('reunioes', "id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, folga_min INTEGER, fuso TEXT, lembrar_cliente INTEGER, novo_inicio TEXT, novo_fim TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT");
+  cria('manitinha_emails', "id TEXT PRIMARY KEY, para TEXT, copia TEXT, assunto TEXT, texto TEXT, conversa_id TEXT, responde_a TEXT, situacao TEXT DEFAULT 'a_enviar', criado_em TEXT, atualizado_em TEXT");
   cria('manitinha_conversas', 'phone TEXT PRIMARY KEY, ligada INTEGER, ligada_em TEXT, esperando_dono INTEGER NOT NULL DEFAULT 0, motivo TEXT, passou_em TEXT, reativada_em TEXT');
   cria('secretaria_conversas', 'phone TEXT, resumo TEXT, atualizado_em TEXT');
   cria('manitinha_leituras', 'phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT, motivo TEXT, criado_em TEXT, PRIMARY KEY (phone, timestamp, id)');
@@ -825,4 +826,32 @@ test('revisão: regra que contraria outra troca a antiga só com o sim, mostrand
   for (let i = 2; i <= 30; i++) c.b.prepare('INSERT INTO manitinha_regras (id, regra, criado_em) VALUES (?, ?, ?)').run(`r${i}`, `Regra de teste ${i}`, '2026-12-02');
   c.pedido(3, T0 + 40);
   assert.match((await c.usar('preparar', 3, regra('Mais uma regra qualquer aqui.'))).texto, /30 regras/);
+});
+
+test('e-mail: so a Secretaria prepara, a previa mostra tudo e so sai com o sim', async () => {
+  const c = ambiente(); c.pedido(1, T0);
+  const pedir = dados => c.usar('preparar', 1, { acao: 'enviar_email', dados: { para: 'ana@exemplo.com', assunto: 'Orçamento', texto_do_email: 'Olá, Ana!\nSegue.', ...dados } });
+  const quantos = () => c.b.prepare('SELECT COUNT(*) n FROM manitinha_emails').get().n;
+  guarda(c, 'google_conta', { em: 'x', email: true });
+  assert.match((await pedir()).texto, /só pela Secretária/);
+  c.b.exec("UPDATE manitinha_pedidos SET esforco = 'secretaria'; UPDATE settings SET value = '{\"em\":\"x\"}' WHERE key = 'google_conta'");
+  assert.match((await pedir()).texto, /não está autorizado/);
+  c.b.exec("UPDATE settings SET value = '{\"em\":\"x\",\"email\":true}' WHERE key = 'google_conta'");
+  for (const ruim of [{ para: 'ana' }, { para: 'a@b.com\nBcc: x@y.com' }, { para: '' }, { texto_do_email: '' }, { texto_do_email: 'a'.repeat(2001) }, { conversa_do_email: 'outra coisa' }, { message_id: 'solto' }]) assert.equal((await pedir(ruim)).erro, true, JSON.stringify(ruim));
+  assert.equal((await pedir({ copia: 'bia@exemplo.com', conversa_do_email: '18c0ffee18c0ffee' })).erro, false);
+  assert.equal(c.acao().preview, 'Para: ana@exemplo.com\nCom cópia: bia@exemplo.com\nAssunto: Re: Orçamento\n\nOlá, Ana!\nSegue.');
+  assert.equal(quantos(), 0);
+  await c.usar('responder', 1, { acao: 'responder', texto: 'Fica assim', motivo: '' }); c.enviar(1, T0 + 10);
+  c.fala(T0 + 20, 'muda o final'); c.pedido(2, T0 + 20);
+  assert.equal((await c.usar('decidir', 2, { decisao: 'confirmar' })).erro, true); assert.equal(quantos(), 0);
+});
+
+test('e-mail: o sim poe na fila exatamente o que ele viu', async () => {
+  const c = ambiente(); c.pedido(1, T0); c.b.exec("UPDATE manitinha_pedidos SET esforco = 'secretaria'"); guarda(c, 'google_conta', { em: 'x', email: true });
+  await c.usar('preparar', 1, { acao: 'enviar_email', dados: { para: 'ana@exemplo.com', assunto: 'Oi', texto_do_email: 'Texto aprovado' } });
+  await c.usar('responder', 1, { acao: 'responder', texto: 'Mando?', motivo: '' }); c.enviar(1, T0 + 10);
+  c.fala(T0 + 20, 'Sim'); c.pedido(2, T0 + 20);
+  assert.match((await c.usar('decidir', 2, { decisao: 'confirmar' })).texto, /^Feito/);
+  const e = c.b.prepare('SELECT para, assunto, texto, situacao FROM manitinha_emails').all();
+  assert.deepEqual(e.map(x => ({ ...x })), [{ para: 'ana@exemplo.com', assunto: 'Oi', texto: 'Texto aprovado', situacao: 'a_enviar' }]);
 });

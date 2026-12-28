@@ -11,6 +11,7 @@ import {
   enviarLivreCrm, enviarMensagemCrm, criarReciboCrm, enviarReciboCrm, mudarEtapaCrm,
   salvarClienteCrm,
 } from './crm-escrita.js';
+import { enviarEmail } from './manitinha-email.js';
 import { cancelarReuniao, guardarEnsino, marcarReuniao, remarcarReuniao } from './manitinha-extras.js';
 import { mudarAjuste, mudarConversa, mudarPermissao, resolverErro } from './manitinha-sistema.js';
 
@@ -42,6 +43,7 @@ export const ACOES = [
   { tool: 'crm.reuniao.marcar', rotulo: 'Marcar reunião no Google Agenda e enviar o link', area: 'Manitinha' },
   { tool: 'crm.reuniao.remarcar', rotulo: 'Mudar o horário de reunião marcada por ela', area: 'Manitinha' },
   { tool: 'crm.reuniao.cancelar', rotulo: 'Cancelar reunião marcada por ela', area: 'Manitinha' },
+  { tool: 'crm.email.enviar', rotulo: 'Enviar e responder e-mail pelo seu Gmail', area: 'Manitinha' },
   { tool: 'crm.manitinha.conversa', rotulo: 'Travar, liberar ou arquivar uma conversa', area: 'Manitinha' },
   { tool: 'crm.manitinha.vigia', rotulo: 'Ligar e encerrar vigias (avisos só para você)', area: 'Manitinha' },
   { tool: 'crm.sistema.ajustar', rotulo: 'Mudar configurações do sistema', area: 'Manitinha' },
@@ -417,6 +419,7 @@ export const EXECUTORS = {
   'crm.reuniao.marcar': marcarReuniao,
   'crm.reuniao.remarcar': remarcarReuniao,
   'crm.reuniao.cancelar': cancelarReuniao,
+  'crm.email.enviar': enviarEmail,
   'crm.manitinha.conversa': mudarConversa,
   'crm.manitinha.vigia': mudarVigia,
   'crm.sistema.ajustar': mudarAjuste,
