@@ -26,11 +26,11 @@ function d1(sql) {
 const FONE = '5592900000001', ID = '11111111-2222-4333-8444-555555555555';
 function ambiente() {
   const CRM_DB = d1(`
-    CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER DEFAULT 0, anotacoes TEXT, iniciativa TEXT, criado_em TEXT);
+    CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, esforco TEXT, esforco_motivo TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER DEFAULT 0, anotacoes TEXT, iniciativa TEXT, criado_em TEXT);
     CREATE TABLE manitinha_provas (id TEXT PRIMARY KEY, conversa TEXT, situacao TEXT, resposta TEXT, respondido_em TEXT, tentou TEXT);
     CREATE TABLE manitinha_regras (id TEXT PRIMARY KEY, regra TEXT, ligada INTEGER DEFAULT 1, criado_em TEXT, atualizado_em TEXT);
     CREATE TABLE manitinha_aprendizados (id TEXT PRIMARY KEY, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT);
-    CREATE TABLE reunioes (id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT);
+    CREATE TABLE reunioes (id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, folga_min INTEGER, fuso TEXT, lembrar_cliente INTEGER, novo_inicio TEXT, novo_fim TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT);
     CREATE TABLE secretaria_itens (id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT, depende_de TEXT, prazo TEXT, criado_em TEXT);
     CREATE TABLE manitinha_conversas (phone TEXT, esperando_dono INTEGER, motivo TEXT, reativada_em TEXT);
     CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT, motivo TEXT, criado_em TEXT, PRIMARY KEY (phone, timestamp, id));

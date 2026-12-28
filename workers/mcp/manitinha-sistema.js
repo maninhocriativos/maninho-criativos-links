@@ -83,6 +83,8 @@ export const AJUSTES = {
   manitinha_atende: ['manitinha', 'modo', 'Quem a Manitinha atende', v => ['todas', 'escolhidas'].includes(v), 'todas ou escolhidas', 'escolhidas'],
   pausa_min: ['manitinha', 'pausaMin', 'Minutos que ela espera quando você entra na conversa', inteiro(10, 1440), 'de 10 a 1440', 120],
   aviso_na_pausa_min: ['manitinha', 'avisoNaPausaMin', 'Minutos até te avisar de cliente sem a sua resposta', inteiro(0, 240), 'de 0 a 240; 0 desliga', 20],
+  duracao_da_reuniao: ['manitinha', 'reuniaoMin', 'Duração padrão das reuniões, em minutos', inteiro(15, 240), 'de 15 a 240', 30],
+  folga_entre_reunioes: ['manitinha', 'reuniaoFolga', 'Minutos livres entre reuniões', inteiro(0, 120), 'de 0 a 120', 15],
   limite_diario: ['manitinha', 'limiteDiario', 'Respostas dela por dia', inteiro(1, 500), 'de 1 a 500', 30],
   iniciativas_por_dia: ['manitinha', 'iniciativasPorDia', 'Vezes por dia que ela puxa assunto com você', inteiro(0, 8), 'de 0 a 8', 0],
   revisao_da_noite: ['manitinha', 'revisaoDaNoite', 'Revisão do dia às 20h30', simNao, 'true ou false', true],

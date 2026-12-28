@@ -15,7 +15,7 @@ import {
   prepararAlteracao, prepararCancelamento, prepararCategoria, prepararCliente, prepararEnvioRecibo, prepararEtapa, prepararLancamento,
   prepararLembretes, prepararLivre, prepararMensagem, prepararOrcamento, prepararProxima, prepararRecibo, prepararResposta,
 } from './crm-escrita.js';
-import { prepararCancelarReuniao, prepararEnsino, prepararReuniao } from './manitinha-extras.js';
+import { ehSecretaria, prepararCancelarReuniao, prepararEnsino, prepararRemarcarReuniao, prepararReuniao } from './manitinha-extras.js';
 import { AJUSTES, configuracoesDeHoje, prepararAjuste, prepararConversa, prepararErro, prepararPermissao } from './manitinha-sistema.js';
 import { acharConversa, prepararBaixa, reais } from './crm.js';
 import { anexosDe, faltamFotos, fotoDaMensagem, FOTOS_DESDE, json, juntarFotos } from './manitinha-fotos.js';
@@ -83,6 +83,7 @@ const ACOES_DO_DONO = {
   aprender: ['crm.manitinha.aprender', prepararEnsino],
   ensinar_regra: ['crm.manitinha.regra', prepararRegra],
   marcar_reuniao: ['crm.reuniao.marcar', prepararReuniao],
+  remarcar_reuniao: ['crm.reuniao.remarcar', prepararRemarcarReuniao],
   cancelar_reuniao: ['crm.reuniao.cancelar', prepararCancelarReuniao],
   travar_conversa: ['crm.manitinha.conversa', prepararConversa('travar')],
   voltar_a_responder: ['crm.manitinha.conversa', prepararConversa('retomar')],
@@ -104,7 +105,7 @@ const VALIDADE_MIN = 30, MAX_PREVIA = 2500, MAX_ACOES = 5;
 const DO_DONO = 'manitinha:';
 
 async function pedidoDoDono(env, id) {
-  const p = await env.CRM_DB.prepare('SELECT phone, situacao, texto, ultima_ts, do_dono, iniciativa FROM manitinha_pedidos WHERE id = ?').bind(id).first();
+  const p = await env.CRM_DB.prepare('SELECT phone, situacao, texto, ultima_ts, do_dono, iniciativa, esforco FROM manitinha_pedidos WHERE id = ?').bind(id).first();
   if (!p) await anotarTentativa(env.CRM_DB, id, 'ferramenta do dono');
   if (!p?.do_dono) throw new McpError('Isso só funciona quando quem escreveu foi o Thiago.', 'nao_e_o_dono');
   if (p.situacao !== 'aguardando_texto' || p.texto) throw new McpError('Este pedido já foi encerrado.', 'pedido_fechado');
@@ -332,13 +333,13 @@ async function propor(env, id, args, session) {
   if (numero && !depende) throw new McpError('Campo inválido: depende_da_acao. Use o número de uma ação já preparada neste pedido.', 'campo_invalido');
   const dados = doComprovante ? { id: assunto.cobranca.id, data_pagamento: assunto.comprovante.data, forma_pagamento: assunto.comprovante.forma } : args.dados;
   const usados = dados && typeof dados === 'object' ? { ...dados } : {}, criou = depende ? json(depende.payload) : null;
-  let onde = env;
+  let onde = ehSecretaria(pedido) ? Object.create(env, { SECRETARIA: { value: true } }) : env;
   if (criou?.novo && depende.tool === 'crm.cliente.salvar') {
     usados.cliente_id = criou.id;
-    onde = Object.create(env, { NOVOS: { value: { cliente: { id: criou.id, ...criou.dados } } } });
+    onde = Object.create(onde, { NOVOS: { value: { cliente: { id: criou.id, ...criou.dados } } } });
   } else if (criou?.linha && ['cobrar_no_whatsapp', 'emitir_recibo'].includes(args.acao)) {
     usados[args.acao === 'emitir_recibo' ? 'cobranca_id' : 'id'] = criou.linha.id;
-    onde = Object.create(env, { NOVOS: { value: { lancamento: criou.linha } } });
+    onde = Object.create(onde, { NOVOS: { value: { lancamento: criou.linha } } });
   }
   const p = await preparar(onde, usados, pedido);
   // Cobranca que ja sai com mensagem precisa das duas permissoes, como no conector principal.
@@ -468,7 +469,7 @@ export const ferramentasDoDono = lerId => [
       type: 'object', required: ['id', 'acao', 'dados'],
       properties: {
         id: ID,
-        acao: { type: 'string', enum: Object.keys(ACOES_DO_DONO), description: 'cobrar_no_whatsapp: id_da_cobranca em dados.id. criar_vigia (vale na hora, sem sim): vigiar pagamento (id da cobrança), resposta ou sem_resposta (telefone e minutos); dias se ele disser outro prazo. encerrar_vigia (vale na hora): id de vigias. mensagem_ao_cliente: cliente_id e mensagem. responder_conversa: telefone e mensagem, para quem não é cliente. lancar: tipo, descricao, valor e vencimento. cadastrar_cliente: nome e o que ele disse. mudar_etapa: cliente_id e etapa. aprender: pergunta, resposta e duvida_id. marcar_reuniao: inicio, titulo, duracao_min e telefone ou sugestao_id. cancelar_reuniao: id, de reunioes. alterar_cliente: cliente_id e o que muda, menos contatos. alterar_lancamento: id e o que muda, ou cancelar. gerar_proxima: id. baixar_cobranca e baixar_despesa: id, data_pagamento e forma_pagamento. cobranca_automatica: cliente_id e ligar, multa ou juros. emitir_recibo: cobranca_id, ou cliente_id, servico, valor e forma_pagamento; com enviar_em já manda o PDF. enviar_recibo: id, de recibos. cancelar_mensagem: id, de mensagens_programadas. categoria: tipo e nome; id e nome para renomear; id e apagar. atualizar_orcamento: id, situacao_do_orcamento ou anotacao. ajustar_avisos: avisos que o Thiago recebe. travar_conversa: telefone; você para de responder a pessoa, na hora. voltar_a_responder: telefone; você responde o que o cliente escreveu enquanto o Thiago atendia, na hora. liberar_conversa, arquivar_conversa e desarquivar_conversa: telefone. mudar_configuracao: configuracao e valor_novo. mudar_permissao: permissao e ligar. resolver_erro: id, o código de erros_do_sistema' },
+        acao: { type: 'string', enum: Object.keys(ACOES_DO_DONO), description: 'cobrar_no_whatsapp: id_da_cobranca em dados.id. criar_vigia (vale na hora, sem sim): vigiar pagamento (id da cobrança), resposta ou sem_resposta (telefone e minutos); dias se ele disser outro prazo. encerrar_vigia (vale na hora): id de vigias. mensagem_ao_cliente: cliente_id e mensagem. responder_conversa: telefone e mensagem, para quem não é cliente. lancar: tipo, descricao, valor e vencimento. cadastrar_cliente: nome e o que ele disse. mudar_etapa: cliente_id e etapa. aprender: pergunta, resposta e duvida_id. marcar_reuniao: inicio, titulo, duracao_min e telefone ou sugestao_id. remarcar_reuniao: id, de reunioes, e o novo inicio; nunca cancele e marque de novo. cancelar_reuniao: id, de reunioes. alterar_cliente: cliente_id e o que muda, menos contatos. alterar_lancamento: id e o que muda, ou cancelar. gerar_proxima: id. baixar_cobranca e baixar_despesa: id, data_pagamento e forma_pagamento. cobranca_automatica: cliente_id e ligar, multa ou juros. emitir_recibo: cobranca_id, ou cliente_id, servico, valor e forma_pagamento; com enviar_em já manda o PDF. enviar_recibo: id, de recibos. cancelar_mensagem: id, de mensagens_programadas. categoria: tipo e nome; id e nome para renomear; id e apagar. atualizar_orcamento: id, situacao_do_orcamento ou anotacao. ajustar_avisos: avisos que o Thiago recebe. travar_conversa: telefone; você para de responder a pessoa, na hora. voltar_a_responder: telefone; você responde o que o cliente escreveu enquanto o Thiago atendia, na hora. liberar_conversa, arquivar_conversa e desarquivar_conversa: telefone. mudar_configuracao: configuracao e valor_novo. mudar_permissao: permissao e ligar. resolver_erro: id, o código de erros_do_sistema' },
         depende_da_acao: { type: 'integer', description: 'Número da ação desta lista que precisa dar certo antes. Se ela cadastra o cliente ou lança a cobrança, os ids vão sozinhos: não informe cliente_id nem id' },
         recomecar: { type: 'boolean', description: 'true: apaga o que já foi preparado neste pedido e começa a lista de novo' },
         dados: {
@@ -490,7 +491,7 @@ export const ferramentasDoDono = lerId => [
             forma_pagamento: texto('Só se já foi pago, ex.: pix'), categoria: texto('Nome exato, de categorias'), recorrencia: texto('Só se ele disser que repete: monthly'),
             regra: texto('Em ensinar_regra: uma frase que sirva para qualquer cliente, sem nome, valor ou dado de ninguém'), regra_id: texto('Em ensinar_regra: só para trocar uma de regras_aprendidas, depois que ele escolheu'),
             pergunta: texto('Em aprender: o que os clientes perguntam'), resposta: texto('Em aprender: a resposta, com as palavras do Thiago'), duvida_id: texto('Em aprender: se veio na iniciativa'),
-            inicio: texto('Em marcar_reuniao: AAAA-MM-DDTHH:MM em Manaus'), titulo: texto('Em marcar_reuniao'), duracao_min: { type: 'integer', description: '60 se ele não disser' }, sugestao_id: texto('Em marcar_reuniao: id do pedido de agenda do cliente'),
+            inicio: texto('Em marcar_reuniao e remarcar_reuniao: AAAA-MM-DDTHH:MM em Manaus'), titulo: texto('Em marcar_reuniao'), duracao_min: { type: 'integer', description: 'Só se ele disser: sem isso vale o padrão dele' }, sem_folga: { type: 'boolean', description: 'Em reunião: só se ele quiser colada em outra' }, lembrar_cliente: { type: 'boolean', description: 'Em marcar_reuniao: só se ele autorizar lembrar a pessoa 15 minutos antes' }, fuso_da_pessoa: texto('Em marcar_reuniao: só se ela mora em outro fuso, ex.: Europe/Lisbon. No Brasil o sistema vê pelo DDD'), sugestao_id: texto('Em marcar_reuniao: id do pedido de agenda do cliente'),
             configuracao: { type: 'string', enum: Object.keys(AJUSTES), description: 'Em mudar_configuracao. Veja o que cada uma aceita em configuracoes' },
             valor_novo: { type: ['boolean', 'number', 'string', 'array'], items: { type: 'string' }, description: 'Em mudar_configuracao, no formato que a consulta diz' },
             vigiar: { type: 'string', enum: Object.keys(TIPOS_DE_VIGIA), description: 'Em criar_vigia' }, minutos: { type: 'integer', description: 'Em criar_vigia sem_resposta: de 5 a 1440. 60 se ele não disser' }, dias: { type: 'integer', description: 'Em criar_vigia: 14 se ele não disser' },

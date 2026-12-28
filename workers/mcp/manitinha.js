@@ -12,7 +12,7 @@ import { McpError, oneOf, requireText } from './_shared.js';
 import { ALBUM } from './album.js';
 import { SENTIMENTOS, carinhoDe, humorDe, passou } from './cerebro.js';
 import { etiquetaDe } from './etiquetas.js';
-import { agendaParaPedido, ensinamentos } from './manitinha-extras.js';
+import { acessoAoGoogle, agendaParaPedido, ehSecretaria, ensinamentos } from './manitinha-extras.js';
 import { anexosDe, ehFoto, faltamFotos, fotoDaMensagem, FOTOS_DESDE, guardarFotosLidas, json, juntarFotos, textoDaFoto } from './manitinha-fotos.js';
 import { CAMPOS_DE_MEMORIA, ferramentaDeMemoria, fichaDe, lerMemoria, pendenciasDe } from './manitinha-memoria.js';
 import { lerProva, PARTE_CRIATIVA, provaAberta, responderProva } from './manitinha-provas.js';
@@ -232,7 +232,7 @@ async function albumDela(db, phone) {
 async function lerPedido(env, args) {
   const db = banco(env);
   const id = lerId(args.id);
-  const pedido = await db.prepare('SELECT phone, situacao, texto, ultima_ts, do_dono, iniciativa FROM manitinha_pedidos WHERE id = ?').bind(id).first();
+  const pedido = await db.prepare('SELECT phone, situacao, texto, ultima_ts, do_dono, iniciativa, esforco, esforco_motivo FROM manitinha_pedidos WHERE id = ?').bind(id).first();
   if (!pedido) {
     const prova = await provaAberta(db, id);
     if (prova) return lerProva(db, prova, { aviso: AVISO, comprovante: SE_COMPROVANTE, cuidados: CUIDADOS });
@@ -253,7 +253,7 @@ async function lerPedido(env, args) {
       ? db.prepare("SELECT id, titulo, detalhe, quando, nome, situacao FROM secretaria_itens WHERE situacao = 'aberto' AND depende_de IS NULL ORDER BY quando IS NULL, quando LIMIT 40").all()
       : db.prepare("SELECT titulo, quando, situacao FROM secretaria_itens WHERE phone = ? AND situacao IN ('sugerido', 'aberto') AND depende_de IS NULL ORDER BY quando LIMIT 10").bind(pedido.phone).all(),
     cerebroDe(db, pedido),
-    agendaParaPedido(db, Boolean(pedido.do_dono)),
+    agendaParaPedido(db, Boolean(pedido.do_dono), ehSecretaria(pedido)),
     ensinamentos(db),
     db.prepare('SELECT esperando_dono, motivo, reativada_em FROM manitinha_conversas WHERE phone = ?').bind(pedido.phone).first(),
   ]);
@@ -334,6 +334,7 @@ async function lerPedido(env, args) {
       agenda: (agenda.results || []).map(i => ({ ...i, quando: i.quando ? paraLocal(Date.parse(i.quando)) : 'sem data', situacao: i.situacao === 'sugerido' ? 'esperando o Thiago confirmar' : 'marcado' })),
       ...(pendencias.length ? { pendencias } : {}),
       ...google,
+      ...(pedido.do_dono ? { acesso_ao_google: acessoAoGoogle(pedido) } : {}),
       ...(pedido.do_dono ? { parte_criativa: PARTE_CRIATIVA } : {}),
       // Sem nome, o WhatsApp as vezes mostra o proprio numero no lugar.
       contato: /\d{6,}/.test(nome.replace(/[\s()+-]/g, '')) ? '' : nome.slice(0, 80),

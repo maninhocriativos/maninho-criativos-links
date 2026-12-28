@@ -11,7 +11,7 @@ import {
   enviarLivreCrm, enviarMensagemCrm, criarReciboCrm, enviarReciboCrm, mudarEtapaCrm,
   salvarClienteCrm,
 } from './crm-escrita.js';
-import { cancelarReuniao, guardarEnsino, marcarReuniao } from './manitinha-extras.js';
+import { cancelarReuniao, guardarEnsino, marcarReuniao, remarcarReuniao } from './manitinha-extras.js';
 import { mudarAjuste, mudarConversa, mudarPermissao, resolverErro } from './manitinha-sistema.js';
 
 const ACTION_TTL_HOURS = 72;
@@ -40,6 +40,7 @@ export const ACOES = [
   { tool: 'crm.manitinha.aprender', rotulo: 'Guardar o que você ensina à Manitinha', area: 'Manitinha' },
   { tool: 'crm.manitinha.regra', rotulo: 'Guardar regras da revisão da noite', area: 'Manitinha' },
   { tool: 'crm.reuniao.marcar', rotulo: 'Marcar reunião no Google Agenda e enviar o link', area: 'Manitinha' },
+  { tool: 'crm.reuniao.remarcar', rotulo: 'Mudar o horário de reunião marcada por ela', area: 'Manitinha' },
   { tool: 'crm.reuniao.cancelar', rotulo: 'Cancelar reunião marcada por ela', area: 'Manitinha' },
   { tool: 'crm.manitinha.conversa', rotulo: 'Travar, liberar ou arquivar uma conversa', area: 'Manitinha' },
   { tool: 'crm.manitinha.vigia', rotulo: 'Ligar e encerrar vigias (avisos só para você)', area: 'Manitinha' },
@@ -414,6 +415,7 @@ export const EXECUTORS = {
   'crm.manitinha.aprender': guardarEnsino,
   'crm.manitinha.regra': guardarRegra,
   'crm.reuniao.marcar': marcarReuniao,
+  'crm.reuniao.remarcar': remarcarReuniao,
   'crm.reuniao.cancelar': cancelarReuniao,
   'crm.manitinha.conversa': mudarConversa,
   'crm.manitinha.vigia': mudarVigia,
