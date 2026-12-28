@@ -46,7 +46,9 @@ function idTexto(valor, onde) {
   return id;
 }
 
+// NOVOS: o que uma acao anterior da mesma lista da Manitinha ainda vai criar.
 async function acharCliente(env, id) {
+  if (id && env.NOVOS?.cliente?.id === id) return env.NOVOS.cliente;
   const cliente = await crmDb(env).prepare('SELECT * FROM clients WHERE id = ?').bind(idTexto(id, 'crm_listar_clientes')).first();
   return cliente || recusa('Cliente não encontrado no CRM. Veja crm_listar_clientes.', 'nao_encontrado');
 }
@@ -85,12 +87,17 @@ function quandoEnviar(valor) {
   return data.toISOString();
 }
 
+const CABECALHO = '*MENSAGEM AUTOMÁTICA*\nEnviada pelo agente de atendimento automático do CRM Maninho Criativos.';
+// O cabecalho que ela mesma escreveu sai, para nao ir duas vezes.
+const comCabecalho = t => `${CABECALHO}\n\n${t.replace(/^\s*\*?MENSAGEM AUTOMÁTICA\*?\s*/i, '').replace(/^Enviada pelo agente de atendimento automático[^\n]*\s*/i, '').trim()}`;
+
 async function montarMensagem(env, cobranca, cliente, args) {
   const linha = await crmDb(env).prepare(
     `SELECT value->>'chargeReminderMessage' AS texto FROM settings WHERE key = 'company' LIMIT 1`
   ).first();
   const modelo = requireText(args.mensagem, 'mensagem', { max: 2000, required: false }) || linha?.texto || TEXTO_COBRANCA;
-  const texto = modelo
+  // O texto padrao de cobranca sempre leva o cabecalho; o escrito na hora, so quando e a Manitinha.
+  const texto = (args.automatica === true || !veio(args.mensagem) ? comCabecalho(modelo) : modelo)
     .replaceAll('{nome}', () => cliente.name)
     .replaceAll('{descricao}', () => cobranca.description)
     .replaceAll('{vencimento}', () => dataBr(cobranca.due_date));
@@ -122,7 +129,8 @@ const fimDaMensagem = m => (m.scheduled_at ? ' A mensagem ao cliente ficou agend
 
 export async function prepararMensagem(env, args) {
   const id = idTexto(args.id, 'crm_listar_cobrancas');
-  const cobranca = await crmDb(env).prepare(`SELECT * FROM transactions WHERE id = ? AND type = 'entrada'`).bind(id).first();
+  const nova = env.NOVOS?.lancamento;
+  const cobranca = nova?.id === id ? (nova.type === 'entrada' ? nova : null) : await crmDb(env).prepare(`SELECT * FROM transactions WHERE id = ? AND type = 'entrada'`).bind(id).first();
   if (!cobranca) recusa('Cobrança não encontrada no CRM', 'nao_encontrado');
   if (!['pendente', 'atrasado'].includes(cobranca.status)) recusa(`Esta cobrança já está como "${cobranca.status}"`, 'ja_decidida');
   if (!cobranca.client_id) recusa('Esta cobrança não tem cliente ligado, então não há para quem enviar', 'sem_cliente');
@@ -511,6 +519,7 @@ export async function criarLancamentoCrm(env, { linha, mensagem, mensagem_id: me
 }
 
 async function acharLancamento(env, id) {
+  if (id && env.NOVOS?.lancamento?.id === id) return env.NOVOS.lancamento;
   const linha = await crmDb(env).prepare('SELECT * FROM transactions WHERE id = ?')
     .bind(idTexto(id, 'crm_listar_cobrancas ou crm_listar_despesas')).first();
   return linha || recusa('Lançamento não encontrado no CRM', 'nao_encontrado');

@@ -21,37 +21,45 @@ const mimeDe = midia => String(midia?.mime || '').split(';')[0].toLowerCase();
 /** Foto, ou print mandado como arquivo. */
 export const ehFoto = midia => ['imagem', 'documento'].includes(midia?.tipo) && /^image\/(jpeg|png|webp)$/.test(mimeDe(midia));
 
+// PDF escaneado: o CRM guarda as primeiras paginas como imagem e anota quantas sao (pdfEscaneado.ts).
+const PAGINAS = /(?:^|\n)paginas:([1-9])$/;
+const paginasDe = (midia, lida) => (midia?.tipo === 'documento' && mimeDe(midia) === 'application/pdf' && lida?.estado === 'pronta' ? Number(PAGINAS.exec(String(lida.texto || ''))?.[1] || 0) : 0);
+
 // O CRM ja baixou a foto. A chave e a de chaveDaMidia (functions/api/_lib/conversas.ts, no CRM).
-async function buscarFoto(env, phone, m) {
+async function buscarFoto(env, phone, m, pagina) {
   const midia = json(m.media);
-  if (!env.CRM_ARQUIVOS || !ehFoto(midia)) return null;
+  if (!env.CRM_ARQUIVOS) return null;
   try {
-    const arquivo = await env.CRM_ARQUIVOS.get(`whatsapp/midia/${phone}/${m.timestamp}-${m.id.replace(/[^\w-]/g, '')}`);
+    const arquivo = await env.CRM_ARQUIVOS.get(`whatsapp/midia/${phone}/${m.timestamp}-${m.id.replace(/[^\w-]/g, '')}${pagina ? `-p${pagina}` : ''}`);
     if (!arquivo || arquivo.size > MAX_FOTO) return null;
-    return { tamanho: arquivo.size, abrir: async () => ({ data: base64(await arquivo.arrayBuffer()), mimeType: mimeDe(midia) }) };
+    return { tamanho: arquivo.size, abrir: async () => ({ data: base64(await arquivo.arrayBuffer()), mimeType: pagina ? 'image/jpeg' : mimeDe(midia) }) };
   } catch { return null; }
 }
 
 /**
- * As fotos da lista que derem para abrir, numeradas: Map de id da mensagem para { numero, dados }.
+ * As fotos da lista que derem para abrir, numeradas: Map de id da mensagem para { numero, dados }. Pagina de PDF escaneado entra como `id#p2`.
  * Cabem poucas por leitura. `puladas` diz de cada uma que ficou de fora se ja foi vista ou se falta ver, e
  * `proxima` e o fotos_desde da leitura seguinte. Ficar de fora nao e falhar: ela ja disse a um cliente que
  * seis prints bons "nao abriram".
  */
-export async function juntarFotos(env, phone, mensagens, desde = 0) {
+export async function juntarFotos(env, phone, mensagens, desde = 0, leituras = new Map()) {
   const fotos = new Map(), puladas = new Map();
-  const lista = [...new Map(mensagens.filter(m => m && ehFoto(json(m.media))).map(m => [m.id, m])).values()];
+  const lista = [...new Map(mensagens.filter(Boolean).map(m => [m.id, m])).values()].flatMap(m => {
+    const midia = json(m.media);
+    if (ehFoto(midia)) return [{ m, chave: m.id }];
+    return Array.from({ length: paginasDe(midia, leituras.get(m.id)) }, (_, i) => ({ m, chave: `${m.id}#p${i + 1}`, pagina: i + 1 }));
+  });
   const inicio = Math.min(Math.max(Math.trunc(Number(desde)) || 0, 0), lista.length);
   let cabe = MAX_JUNTAS, proxima = null;
-  for (const [i, m] of lista.entries()) {
-    if (i < inicio) { puladas.set(m.id, 'ja_mostrada_antes'); continue; }
-    const f = proxima === null && fotos.size < MAX_FOTOS ? await buscarFoto(env, phone, m) : null;
-    if (proxima !== null || fotos.size >= MAX_FOTOS || (f && f.tamanho > cabe)) { proxima ??= i; puladas.set(m.id, 'falta_ver'); continue; }
+  for (const [i, { m, chave, pagina }] of lista.entries()) {
+    if (i < inicio) { puladas.set(chave, 'ja_mostrada_antes'); continue; }
+    const f = proxima === null && fotos.size < MAX_FOTOS ? await buscarFoto(env, phone, m, pagina) : null;
+    if (proxima !== null || fotos.size >= MAX_FOTOS || (f && f.tamanho > cabe)) { proxima ??= i; puladas.set(chave, 'falta_ver'); continue; }
     if (!f) continue;
     const dados = await f.abrir().catch(() => null);
     if (!dados) continue;
     cabe -= f.tamanho;
-    fotos.set(m.id, { numero: inicio + fotos.size + 1, dados });
+    fotos.set(chave, { numero: inicio + fotos.size + 1, dados });
   }
   return Object.assign(fotos, { puladas, proxima });
 }
@@ -65,8 +73,24 @@ export const anexosDe = fotos => [...fotos.values()].flatMap(f => [{ type: 'text
 /** O que ela ja anotou da foto, ou vazio. */
 export const textoDaFoto = lida => {
   const t = lida?.estado === 'pronta' ? String(lida.texto || '') : '';
-  return (t.startsWith(SO_GUARDADA) ? t.slice(SO_GUARDADA.length) : t).trim();
+  return (t.startsWith(SO_GUARDADA) ? t.slice(SO_GUARDADA.length) : t).replace(PAGINAS, '').trim();
 };
+
+/** O que mostrar no lugar de uma foto, print ou PDF escaneado. Vazio quando a mensagem nao e nada disso. */
+export function fotoDaMensagem(m, fotos, lida, corte) {
+  const midia = json(m.media), paginas = paginasDe(midia, lida);
+  if (!ehFoto(midia) && !paginas) return null;
+  const visto = textoDaFoto(lida);
+  if (paginas) {
+    const chaves = Array.from({ length: paginas }, (_, i) => `${m.id}#p${i + 1}`), abertas = chaves.flatMap(c => (fotos.has(c) ? [fotos.get(c).numero] : []));
+    const resto = chaves.map(c => fotos.puladas.get(c)).find(Boolean);
+    if (abertas.length) return { pdf_escaneado: `primeiras páginas nas fotos ${abertas.join(', ')}`, id_da_foto: m.id, ...(resto === 'falta_ver' ? { foto: resto } : {}) };
+    return visto ? { conteudo: visto.slice(0, corte) } : resto ? { foto: resto, id_da_foto: m.id } : { nao_deu_para_abrir: 'PDF escaneado: as páginas não abriram' };
+  }
+  const foto = fotos.get(m.id);
+  if (foto) return { foto: foto.numero, id_da_foto: m.id };
+  return visto ? { conteudo: visto.slice(0, corte) } : fotos.puladas.has(m.id) ? { foto: fotos.puladas.get(m.id), id_da_foto: m.id } : lida?.estado === 'lendo' || !lida ? null : { nao_deu_para_abrir: lida.motivo || 'a imagem não abriu' };
+}
 
 // Numero comprido (cartao, documento, telefone) e e-mail nao ficam guardados, nem se ela copiar do print.
 const esconder = t => t.replace(/[^\s@]+@[^\s@]+/g, '[e-mail]').replace(/\d(?:[\s.-]?\d){6,}/g, '[número]').replace(/(\b(?:senhas?|cvv|token|c[oó]digo de (?:acesso|verifica[cç][aã]o))\b\s*(?:é|:|=)?\s*)\S+/giu, '$1[oculto]');

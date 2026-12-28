@@ -27,19 +27,20 @@ const FONE = '5592900000001', ID = '11111111-2222-4333-8444-555555555555';
 function ambiente() {
   const CRM_DB = d1(`
     CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER DEFAULT 0, anotacoes TEXT, iniciativa TEXT, criado_em TEXT);
+    CREATE TABLE manitinha_regras (id TEXT PRIMARY KEY, regra TEXT, ligada INTEGER DEFAULT 1, criado_em TEXT, atualizado_em TEXT);
     CREATE TABLE manitinha_aprendizados (id TEXT PRIMARY KEY, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT);
     CREATE TABLE reunioes (id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT);
-    CREATE TABLE secretaria_itens (id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT);
+    CREATE TABLE secretaria_itens (id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT, depende_de TEXT, prazo TEXT, criado_em TEXT);
     CREATE TABLE manitinha_conversas (phone TEXT, esperando_dono INTEGER, motivo TEXT, reativada_em TEXT);
-    CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT, criado_em TEXT, PRIMARY KEY (phone, timestamp, id));
+    CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT, motivo TEXT, criado_em TEXT, PRIMARY KEY (phone, timestamp, id));
     CREATE TABLE manitinha_diario (id TEXT, tipo TEXT, texto TEXT, criado_em TEXT);
     CREATE TABLE whatsapp_chats (phone TEXT, apelido TEXT, name TEXT, push_name TEXT);
     CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER, autor TEXT, media TEXT, quoted TEXT);
     CREATE TABLE settings (key TEXT, value TEXT);
     CREATE TABLE transactions (client_id TEXT, type TEXT, status TEXT);
     CREATE TABLE clients (name TEXT, phone TEXT, whatsapp TEXT, etiqueta TEXT, registered_at TEXT, document TEXT, notes TEXT, monthly_amount REAL, id TEXT);
-    CREATE TABLE secretaria_conversas (phone TEXT, resumo TEXT);
-    CREATE TABLE manitinha_memorias (id TEXT, phone TEXT, texto TEXT, criado_em TEXT);
+    CREATE TABLE secretaria_conversas (phone TEXT, resumo TEXT, atualizado_em TEXT);
+    CREATE TABLE manitinha_memorias (id TEXT, phone TEXT, texto TEXT, criado_em TEXT, tipo TEXT DEFAULT 'fato', quem TEXT DEFAULT 'cliente', mensagem_id TEXT, mensagem_em TEXT, trocada_em TEXT, trocada_por TEXT);
     CREATE TABLE manitinha_emocoes (phone TEXT, sentimento TEXT, intensidade INTEGER, motivo TEXT, em TEXT);
     INSERT INTO settings VALUES ('manitinha', '{"informacoes":"Logo: R$ 500","numeroTeste":"${FONE}"}'), ('company', '{"pixKey":"chave-secreta"}');
     INSERT INTO manitinha_pedidos (id, phone, situacao, ultima_ts) VALUES ('${ID}', '${FONE}', 'aguardando_texto', 1045);
@@ -49,7 +50,7 @@ function ambiente() {
   grava.run('5592900000002', 2000, 'z', 'conversa de outra pessoa', 0, null);
   const DB = d1(`
     CREATE TABLE mcp_audit (kind, tool, detail, subject);
-    CREATE TABLE mcp_actions (id TEXT, tool TEXT, title TEXT, preview TEXT, requested_by TEXT, status TEXT, decided_at TEXT, created_at TEXT);
+    CREATE TABLE mcp_actions (id TEXT, tool TEXT, title TEXT, preview TEXT, payload TEXT, requested_by TEXT, status TEXT, decided_at TEXT, created_at TEXT);
     CREATE TABLE rate_limits (key TEXT, bucket INTEGER, count INTEGER, PRIMARY KEY (key, bucket));
     CREATE TABLE mcp_oauth_clients (client_id, client_secret_hash, client_name, redirect_uris);
     CREATE TABLE mcp_oauth_codes (code_hash, client_id, redirect_uri, code_challenge, scope, subject, expires_at);
@@ -62,7 +63,7 @@ const chamar = async (env, name, args) => (await handleRpc({ id: 1, method: 'too
 test('a porta tem só as ferramentas dela, e a principal não as conhece', async () => {
   const env = ambiente();
   const { result } = await handleRpc({ id: 1, method: 'tools/list' }, env, {}, 'manitinha');
-  assert.deepEqual(result.tools.map(t => t.name), ['manitinha_ler_pedido', 'manitinha_responder', 'manitinha_consultar', 'manitinha_ver_conversa', 'manitinha_preparar', 'manitinha_decidir']);
+  assert.deepEqual(result.tools.map(t => t.name), ['manitinha_ler_pedido', 'manitinha_responder', 'manitinha_buscar_memoria', 'manitinha_pedir_esforco_alto', 'manitinha_consultar', 'manitinha_ver_conversa', 'manitinha_preparar', 'manitinha_decidir']);
   assert.ok(!ALL_TOOLS.some(t => t.name.startsWith('manitinha')));
   for (const nome of ['crm_listar_clientes', 'aprovar_acao', 'crm_propor_resposta']) assert.equal((await chamar(env, nome, {})).isError, true);
 });
@@ -229,7 +230,7 @@ test('responder avisa o CRM só com o id, e a falha do aviso não atrapalha', as
 
 test('agenda: cliente só vê a dele, o dono vê a inteira', async () => {
   const env = ambiente(), { d } = env.CRM_DB;
-  d.exec(`INSERT INTO secretaria_itens VALUES ('i1', 'Reunião', NULL, '2027-01-05T14:00:00.000Z', 'Ana', 'sugerido', '${FONE}'), ('i2', 'Assunto de outro', NULL, NULL, 'Bia', 'aberto', '5592900000002')`);
+  d.exec(`INSERT INTO secretaria_itens (id, titulo, detalhe, quando, nome, situacao, phone) VALUES ('i1', 'Reunião', NULL, '2027-01-05T14:00:00.000Z', 'Ana', 'sugerido', '${FONE}'), ('i2', 'Assunto de outro', NULL, NULL, 'Bia', 'aberto', '5592900000002')`);
   const ler = async () => JSON.parse((await chamar(env, 'manitinha_ler_pedido', PEDIDO)).content[0].text);
   const cliente = await ler();
   assert.deepEqual([cliente.quem_escreve, cliente.agenda], ['cliente', [{ titulo: 'Reunião', quando: '2027-01-05T10:00', situacao: 'esperando o Thiago confirmar' }]]);
@@ -247,7 +248,7 @@ test('anotações: guarda para o CRM conferir e recusa data errada sem perder o 
   }
   assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, resumo: 'Quer logo', urgente: true, agenda: [{ titulo: 'Ligar', quando: '2099-01-05T09:00', phone: '5592' }], nome_da_pessoa: '', duvida: '', concluir: ['a'], lembrar: [], esquecer: [], sentimento: null })).isError);
   assert.deepEqual(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos').get().anotacoes), {
-    resumo: 'Quer logo', prazo: '', urgente: true, quer: '', detalhes: '', falta: '', agenda: [{ titulo: 'Ligar', detalhe: '', quando: '2099-01-05T09:00', avisar_antes_min: 0 }], nome_da_pessoa: '', duvida: '', concluir: ['a'], lembrar: [], esquecer: [], sentimento: null,
+    resumo: 'Quer logo', prazo: '', urgente: true, quer: '', detalhes: '', falta: '', agenda: [{ titulo: 'Ligar', detalhe: '', quando: '2099-01-05T09:00', avisar_antes_min: 0 }], nome_da_pessoa: '', duvida: '', concluir: ['a'], lembrar: [], esquecer: [], sentimento: null, ficha: [], pendencias: [], resolver: [],
   });
 });
 
@@ -258,7 +259,7 @@ test('quem é: cadastro só do telefone do pedido, histórico com a equipe, e na
   assert.equal(lido.quem_e.cadastro, 'não está no cadastro de clientes');
   assert.ok(lido.quem_e.historico.mensagens_da_equipe > 0);
   env.CRM_DB.d.exec("INSERT INTO clients (name, phone, whatsapp, etiqueta, registered_at, document, notes, monthly_amount) VALUES ('Ana Confeitaria', '(92) 90000-0001', NULL, 'em_producao', '2026-03-01 10:00:00', '123.456.789-00', 'deve muito', 900), ('Outra Pessoa', '5592900000002', NULL, NULL, 'x', '', '', 0)");
-  env.CRM_DB.d.exec(`INSERT INTO secretaria_conversas VALUES ('${FONE}', 'Quer cardápio')`);
+  env.CRM_DB.d.exec(`INSERT INTO secretaria_conversas (phone, resumo) VALUES ('${FONE}', 'Quer cardápio')`);
   lido = await ler();
   assert.deepEqual(lido.quem_e.cadastro, { nome: 'Ana Confeitaria', etapa: 'Em produção', cliente_desde: '2026-03-01' });
   assert.equal(lido.quem_e.resumo_anterior, 'Quer cardápio');
@@ -287,7 +288,7 @@ test('falar_com_conhecido: envia como resposta, marca pessoal, exige motivo e n�
   assert.equal((await chamar(env, 'manitinha_responder', { ...args, motivo: '' })).isError, true);
   assert.ok(!(await chamar(env, 'manitinha_responder', args)).isError);
   const p = env.CRM_DB.d.prepare('SELECT acao, texto, anotacoes FROM manitinha_pedidos').get();
-  assert.deepEqual([p.acao, p.texto, p.anotacoes], ['responder', 'Ele já te responde', '{"pessoal":true,"lembrar":[],"esquecer":[],"sentimento":null}']);
+  assert.deepEqual([p.acao, p.texto, p.anotacoes], ['responder', 'Ele já te responde', '{"pessoal":true,"lembrar":[],"esquecer":[],"sentimento":null,"ficha":[],"pendencias":[],"resolver":[]}']);
   const dono = ambiente(); dono.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
   assert.equal((await chamar(dono, 'manitinha_responder', args)).isError, true);
 });
@@ -305,7 +306,7 @@ test('cérebro: cada um só vê a própria memória, e das outras conversas sai 
   const env = ambiente();
   const { d } = env.CRM_DB;
   const agora = new Date().toISOString();
-  d.prepare("INSERT INTO manitinha_memorias VALUES ('a', ?, 'Tem uma cafeteria', ?), ('b', '5592900000002', 'segredo de outra', ?)").run(FONE, agora, agora);
+  d.prepare("INSERT INTO manitinha_memorias (id, phone, texto, criado_em) VALUES ('a', ?, 'Tem uma cafeteria', ?), ('b', '5592900000002', 'segredo de outra', ?)").run(FONE, agora, agora);
   d.prepare("INSERT INTO manitinha_emocoes VALUES ('5592900000002', 'triste', 3, 'motivo de outra', ?), (?, 'feliz', 1, 'fechou o logo', ?)").run(agora, FONE, agora);
   const ler = async () => (await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text;
   const texto = await ler();
@@ -324,7 +325,7 @@ test('sentimento e memória: valem também para conhecido, e sentimento fora da 
   const env = ambiente();
   assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, lembrar: ['É tia do Thiago'], sentimento: { nome: 'carinhosa', intensidade: 9 } })).isError);
   assert.deepEqual(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos').get().anotacoes),
-    { pessoal: true, lembrar: ['É tia do Thiago'], esquecer: [], sentimento: { nome: 'carinhosa', intensidade: 3, motivo: '' } });
+    { pessoal: true, lembrar: ['É tia do Thiago'], esquecer: [], sentimento: { nome: 'carinhosa', intensidade: 3, motivo: '' }, ficha: [], pendencias: [], resolver: [] });
   assert.equal((await chamar(ambiente(), 'manitinha_responder', { ...base, sentimento: { nome: 'furiosa', intensidade: 1 } })).isError, true);
 });
 
@@ -387,4 +388,12 @@ test('chave Pix: só para quem tem cobrança em aberto, escrita pelo servidor e 
   const longa = cena('pendente', true);
   await chamar(longa.env, 'manitinha_responder', { ...pedir, texto: 'Uma.\n\nDuas.\n\nTrês.' });
   assert.equal(longa.linha().texto.split('\n\n').length, 2); assert.ok(longa.linha().texto.endsWith('\n\nchave-secreta'));
+});
+
+test('comprovante do cliente: guardado como veio, só ao passar para o dono', async () => {
+  const env = ambiente(), base = { id: ID, texto: 'Recebi, obrigada! O Thiago confere.', motivo: 'Mandou comprovante' }, comprovante = { valor: 750, data: '2026-12-28', recebedor: 'Fulano', codigo: 'E123 45', situacao: 'pago' };
+  assert.equal((await chamar(env, 'manitinha_responder', { ...base, acao: 'responder', comprovante })).isError, true);
+  assert.equal((await chamar(env, 'manitinha_responder', { ...base, acao: 'passar_para_o_thiago', comprovante: { ...comprovante, valor: 'muito' } })).isError, true);
+  assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, acao: 'passar_para_o_thiago', comprovante })).isError);
+  assert.deepEqual(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos WHERE id = ?').get(ID).anotacoes).comprovante, { valor: 750, data: '2026-12-28', recebedor: 'Fulano', codigo: 'E12345', situacao: 'pago', forma: 'pix' });
 });

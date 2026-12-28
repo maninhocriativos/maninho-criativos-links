@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { handleRpc } from '../workers/mcp/mcp.js';
-import { ehSim, ehSimFalado } from '../workers/mcp/manitinha-dono.js';
+import { ehSim, ehSimFalado, lerEscolha, lerRespostas } from '../workers/mcp/manitinha-escolha.js';
 import { ambiente as base, id as lanc, linhaDe } from './helpers-mcp-crm.js';
 
 const FONE = '559290000001', CLI = '00000000-0000-4000-8000-0000000000c1';
@@ -16,14 +16,15 @@ function ambiente() {
   const cria = (nome, sql) => { if (!ja.has(nome)) b.exec(`CREATE TABLE ${nome} (${sql})`); };
   cria('manitinha_pedidos', 'id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER, anotacoes TEXT, mensagem_id TEXT, iniciativa TEXT, criado_em TEXT');
   cria('manitinha_aprendizados', "id TEXT PRIMARY KEY, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT");
+  cria('manitinha_regras', 'id TEXT PRIMARY KEY, regra TEXT, ligada INTEGER DEFAULT 1, criado_em TEXT, atualizado_em TEXT');
   cria('reunioes', "id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT");
   cria('manitinha_conversas', 'phone TEXT PRIMARY KEY, ligada INTEGER, ligada_em TEXT, esperando_dono INTEGER NOT NULL DEFAULT 0, motivo TEXT, passou_em TEXT, reativada_em TEXT');
-  cria('secretaria_conversas', 'phone TEXT, resumo TEXT');
-  cria('manitinha_leituras', 'phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT, criado_em TEXT, PRIMARY KEY (phone, timestamp, id)');
+  cria('secretaria_conversas', 'phone TEXT, resumo TEXT, atualizado_em TEXT');
+  cria('manitinha_leituras', 'phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT, motivo TEXT, criado_em TEXT, PRIMARY KEY (phone, timestamp, id)');
   cria('manitinha_diario', 'id TEXT, tipo TEXT, texto TEXT, criado_em TEXT');
-  cria('manitinha_memorias', 'id TEXT, phone TEXT, texto TEXT, criado_em TEXT');
+  cria('manitinha_memorias', 'id TEXT, phone TEXT, texto TEXT, criado_em TEXT, tipo TEXT DEFAULT \'fato\', quem TEXT DEFAULT \'cliente\', mensagem_id TEXT, mensagem_em TEXT, trocada_em TEXT, trocada_por TEXT');
   cria('manitinha_emocoes', 'phone TEXT, sentimento TEXT, intensidade INTEGER, motivo TEXT, em TEXT');
-  cria('secretaria_itens', 'id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT');
+  cria('secretaria_itens', 'id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT, depende_de TEXT, prazo TEXT, criado_em TEXT');
   for (const [t, c] of [['whatsapp_messages', 'autor'], ['whatsapp_messages', 'quoted'], ['whatsapp_chats', 'apelido'], ['whatsapp_chats', 'arquivada'], ['integrations', 'provider'], ['integrations', 'principal']]) {
     if (!b.prepare(`SELECT 1 FROM pragma_table_info('${t}') WHERE name = ?`).get(c)) b.exec(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`);
   }
@@ -34,6 +35,8 @@ function ambiente() {
     b.prepare('INSERT INTO whatsapp_messages (phone, timestamp, id, body, from_me) VALUES (?, ?, ?, ?, 1)').run(FONE, ts, `eco${n}`, 'dela');
   };
   const usar = async (nome, n, args = {}) => {
+    // Quase todo teste prepara uma acao por vez; os de lista dizem recomecar: false.
+    if (nome === 'preparar') args = { recomecar: true, ...args };
     const { result } = await handleRpc({ id: 1, method: 'tools/call', params: { name: `manitinha_${nome}`, arguments: { id: uuid(n), ...args } } }, env, { subject: 'dono' }, 'manitinha');
     return { erro: Boolean(result.isError), texto: result.content[0].text };
   };
@@ -134,6 +137,21 @@ test('cobrar e mandar mensagem só entram na fila depois do sim; cadastro nunca 
   const c = ambiente(); c.pedido(1, T0);
   await c.usar('preparar', 1, { acao: 'cadastrar_cliente', dados: { id: CLI, nome: 'Bia', whatsapp: '92988887777' } });
   assert.notEqual(JSON.parse(c.acao().payload).id, CLI);
+});
+
+test('cobrança sai com o cabeçalho de mensagem automática, uma vez só; outra mensagem não', async () => {
+  const cab = '*MENSAGEM AUTOMÁTICA*\nEnviada pelo agente de atendimento automático do CRM Maninho Criativos.\n\n';
+  const c = ambiente(); c.pedido(1, T0);
+  const texto = async (acao, dados) => { const r = await c.usar('preparar', 1, { acao, dados }); assert.equal(r.erro, false, r.texto); return [JSON.parse(c.acao().payload).mensagem.message, c.acao().preview]; };
+  const [padrao, previa] = await texto('cobrar_no_whatsapp', { id: lanc(1) });
+  assert.ok(padrao.startsWith(cab)); assert.match(padrao, /\{link\}/); assert.match(previa, /MENSAGEM AUTOMÁTICA/);
+  c.b.exec("DELETE FROM settings WHERE key = 'company'"); c.b.prepare("INSERT INTO settings (key, value) VALUES ('company', ?)").run(JSON.stringify({ chargeReminderMessage: 'Meu texto {link}' }));
+  assert.equal((await texto('cobrar_no_whatsapp', { id: lanc(1) }))[0], `${cab}Meu texto {link}`);
+  const [dela] = await texto('cobrar_no_whatsapp', { id: lanc(1), mensagem: `${cab}Oi! Vence hoje: {link}` });
+  assert.ok(dela.startsWith(`${cab}Oi! Vence hoje`)); assert.equal(dela.split('MENSAGEM AUTOMÁTICA').length, 2);
+  const [nova] = await texto('lancar', { tipo: 'cobranca', descricao: 'Logo', valor: 90, vencimento: '2027-01-10', cliente_id: CLI, enviar_em: 'agora' });
+  assert.ok(nova.startsWith(cab));
+  assert.equal((await texto('mensagem_ao_cliente', { cliente_id: CLI, mensagem: 'Ficou pronto' }))[0], 'Ficou pronto');
 });
 
 test('contato vazio do cliente pode ser preenchido; o que já existe não muda', async () => {
@@ -346,4 +364,389 @@ test('o que fica na tela: código, Pix, telefones, religar geral e valores fora 
     ['mudar_configuracao', { configuracao: 'cobranca_automatica', valor_novo: true }], ['mudar_configuracao', { configuracao: 'horarios_dos_lembretes', valor_novo: ['17:00', '09:00', '13:00'] }],
   ]) assert.equal((await c.usar('preparar', 1, { acao, dados })).erro, true, JSON.stringify(dados));
   assert.equal(c.acao(), undefined);
+});
+
+test('comprovante: só prepara a baixa daquela cobrança, com os dados do CRM, e só se conferiu', async () => {
+  const cena = confere => {
+    const c = ambiente(); c.pedido(1, T0);
+    c.b.prepare('UPDATE manitinha_pedidos SET iniciativa = ? WHERE id = ?').run(JSON.stringify({ tipo: 'comprovante', confere, cobranca: { id: lanc(1) }, comprovante: { valor: 1, data: '2026-12-20', forma: 'pix' } }), uuid(1));
+    return c;
+  };
+  const c = cena(true);
+  assert.equal((await c.usar('preparar', 1, LANCAR)).erro, true);
+  const r = await c.usar('preparar', 1, { acao: 'baixar_cobranca', dados: { id: lanc(9), data_pagamento: '2020-01-01', forma_pagamento: 'dinheiro' } });
+  assert.equal(r.erro, false, r.texto);
+  const p = JSON.parse(c.acao().payload);
+  assert.deepEqual([p.id, p.paid_at, p.payment_method], [lanc(1), '2026-12-20', 'pix']);
+  assert.equal(linhaDe(c.env, 1).status, 'pendente');
+  const nao = cena(false);
+  assert.equal((await nao.usar('preparar', 1, { acao: 'baixar_cobranca', dados: { id: lanc(1), data_pagamento: '2026-12-20', forma_pagamento: 'pix' } })).erro, true);
+  assert.match((await nao.usar('ler_pedido', 1)).texto, /Não prepare nada/);
+});
+
+// Uma conversa inventada com a Bia, e o CRM que le os arquivos simulado.
+function comBia({ lidos = {} } = {}) {
+  const c = ambiente(), BIA = '559290000077', pedidos = [];
+  c.pedido(1, T0);
+  c.b.prepare('INSERT INTO whatsapp_chats (phone, name, last_ts) VALUES (?, ?, ?)').run(BIA, 'Bia', T0);
+  c.env.CRM_URL = 'https://crm.exemplo';
+  c.msg = (ts, id, body, midia = null, minha = 0, autor = null) => c.b.prepare('INSERT INTO whatsapp_messages (phone, timestamp, id, body, from_me, media, autor) VALUES (?, ?, ?, ?, ?, ?, ?)').run(BIA, ts, id, body, minha, midia && JSON.stringify(midia), autor);
+  c.leu = (id, texto, motivo = null) => c.b.prepare('INSERT OR REPLACE INTO manitinha_leituras (phone, timestamp, id, estado, texto, motivo) SELECT phone, timestamp, id, ?, ?, ? FROM whatsapp_messages WHERE id = ?').run(texto ? 'pronta' : 'falhou', texto, motivo, id);
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { const corpo = JSON.parse(init.body); pedidos.push({ url, ...corpo }); for (const i of corpo.ids) if (lidos[i]) c.leu(i, ...lidos[i]); return new Response('{}'); };
+  c.fim = () => { globalThis.fetch = real; };
+  c.ver = async (args = {}) => { const r = await c.usar('ver_conversa', 1, { telefone: BIA, ...args }); return r.erro ? r : JSON.parse(r.texto); };
+  return Object.assign(c, { BIA, pedidos });
+}
+const AUDIO = { tipo: 'audio', mime: 'audio/ogg' }, PDF = { tipo: 'documento', mime: 'application/pdf', nome: 'contrato.pdf' };
+
+test('ver conversa: lê áudio dos dois lados e documento, diz quem falou e por que não abriu', async () => {
+  const c = comBia({ lidos: { A1: ['quero azul'], A2: ['fecho por quinhentos'], D1: ['x'.repeat(5000)], D2: [null, 'o arquivo está corrompido ou protegido por senha'] } });
+  try {
+    c.msg(T0 - 90 * 86400, 'A1', '[áudio]', AUDIO); c.msg(T0 - 50, 'A2', '[áudio]', AUDIO, 1); c.msg(T0 - 40, 'M', 'oi', null, 1, 'manitinha');
+    c.msg(T0 - 30, 'D1', 'contrato.pdf', PDF); c.msg(T0 - 20, 'D2', 'ruim.pdf', { ...PDF, nome: 'ruim.pdf' }); c.msg(T0 - 10, 'V', '[vídeo]', { tipo: 'video', mime: 'video/mp4' });
+    const { mensagens: m, ...resto } = await c.ver();
+    assert.deepEqual(m.map(x => x.de), ['pessoa', 'thiago_ou_equipe', 'manitinha', 'pessoa', 'pessoa', 'pessoa']);
+    assert.deepEqual([m[0].conteudo, m[1].conteudo, m[3].arquivo, m[3].conteudo.length], ['quero azul', 'fecho por quinhentos', 'contrato.pdf', 3000]);
+    assert.match(m[3].cortado, /3000 de 5000/);
+    assert.match(m[4].nao_deu_para_abrir, /corrompido/);
+    assert.match(m[5].nao_deu_para_abrir, /video/);
+    assert.equal(resto.faltam_arquivos, undefined);
+    assert.deepEqual([c.pedidos.length, c.pedidos[0].phone, c.pedidos[0].ids.length], [1, c.BIA, 4]);
+    assert.equal((await c.ver({ arquivo: 'D1' })).mensagens[0].conteudo.length, 5000);
+    // O CRM fora do ar nao derruba a leitura nem vira "li".
+    c.msg(T0 - 5, 'A9', '[áudio]', AUDIO);
+    globalThis.fetch = async () => { throw new Error('rede'); };
+    const depois = await c.ver();
+    assert.deepEqual([depois.mensagens.at(-1).ainda_nao_lido, /1 ainda/.test(depois.faltam_arquivos)], [true, true]);
+  } finally { c.fim(); }
+});
+
+test('ver conversa longa: página por página sem repetir nem pular, e no máximo 8 arquivos por vez', async () => {
+  const c = comBia();
+  try {
+    // Varias no mesmo segundo, para o cursor nao pular.
+    for (let i = 0; i < 100; i++) c.msg(T0 - Math.floor(i / 3), `m${String(i).padStart(3, '0')}`, `mensagem ${i} ${'z'.repeat(900)}`, i < 20 ? AUDIO : null);
+    const vistos = []; let cursor, voltas = 0;
+    do { const r = await c.ver({ mensagens: 60, ...(cursor ? { antes_de: cursor } : {}) }); vistos.push(...r.mensagens.map(m => m.texto.split(' ')[1])); cursor = r.mais_antigas?.antes_de; voltas++; } while (cursor && voltas < 20);
+    assert.deepEqual([vistos.length, new Set(vistos).size], [100, 100]);
+    assert.equal(c.pedidos[0].ids.length, 8);
+    assert.equal((await c.ver({ antes_de: "1' OR 1" })).erro, true);
+  } finally { c.fim(); }
+});
+
+test('ver conversa: procura palavra sem acento, inclusive no áudio, e avisa o que não alcança', async () => {
+  const c = comBia();
+  try {
+    c.msg(T0 - 900, 'P1', 'antes'); c.msg(T0 - 800, 'P2', '[áudio]', AUDIO); c.msg(T0 - 700, 'P3', 'depois'); c.msg(T0 - 600, 'P4', 'longe'); c.msg(T0 - 500, 'P5', '[áudio]', AUDIO);
+    c.leu('P2', 'A Criação ficou em mil reais');
+    const r = await c.ver({ procurar: 'criacao' });
+    assert.deepEqual([r.achei, r.mensagens.map(m => m.texto), r.mensagens[1].achado], [1, ['antes', '[áudio]', 'depois'], true]);
+    assert.match(r.a_busca_nao_alcanca, /^1 /);
+    assert.equal((await c.ver({ procurar: 'unicórnio' })).achei, 0);
+    assert.equal(c.pedidos.length, 0);
+  } finally { c.fim(); }
+});
+
+test('PDF escaneado: as páginas vão como imagem, e o que ela leu fica guardado', async () => {
+  const c = comBia({ lidos: { S1: ['foto guardada\npaginas:2'] } });
+  try {
+    c.msg(T0 - 10, 'S1', 'scan.pdf', { ...PDF, nome: 'scan.pdf' });
+    c.env.CRM_ARQUIVOS = { get: async k => (/-S1-p[12]$/.test(k) ? { size: 1, arrayBuffer: async () => new Uint8Array([4]).buffer } : null) };
+    const { content } = (await handleRpc({ id: 1, method: 'tools/call', params: { name: 'manitinha_ver_conversa', arguments: { id: uuid(1), telefone: c.BIA } } }, c.env, { subject: 'dono' }, 'manitinha')).result;
+    assert.equal(content.filter(x => x.type === 'image').length, 2);
+    const [m] = JSON.parse(content[0].text).mensagens;
+    assert.match(m.pdf_escaneado, /1, 2/);
+    await c.usar('responder', 1, { acao: 'responder', texto: 'Li', motivo: '', fotos_lidas: [{ id_da_foto: m.id_da_foto, texto: 'Contrato de logo, R$ 500' }] });
+    assert.equal(c.b.prepare("SELECT texto FROM manitinha_leituras WHERE id = 'S1'").get().texto, 'Contrato de logo, R$ 500\npaginas:2');
+  } finally { c.fim(); }
+});
+
+// ── memória ──
+
+const ANA = '559290000088', LEO = '559290000099', DIAS = 86400;
+function comMemoria() {
+  const c = ambiente();
+  for (const [p, n] of [[ANA, 'Ana'], [LEO, 'Léo Padaria']]) c.b.prepare('INSERT INTO whatsapp_chats (phone, name, last_ts) VALUES (?, ?, ?)').run(p, n, T0);
+  c.diz = (p, ts, id, body, minha = 0, autor = null, midia = null) => c.b.prepare('INSERT INTO whatsapp_messages (phone, timestamp, id, body, from_me, autor, media) VALUES (?, ?, ?, ?, ?, ?, ?)').run(p, ts, id, body, minha, autor, midia);
+  c.linha = (id, p, texto, extra = {}) => c.b.prepare('INSERT INTO manitinha_memorias (id, phone, texto, criado_em, tipo, quem, trocada_em) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, p, texto, extra.em || '2026-12-01T12:00:00Z', extra.tipo || 'fato', extra.quem || 'cliente', extra.trocada || null);
+  c.pend = (id, p, titulo, situacao = 'aberto', depende = 'thiago') => c.b.prepare('INSERT INTO secretaria_itens (id, phone, titulo, situacao, depende_de, criado_em, nome) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, p, titulo, situacao, depende, '2026-12-20T12:00:00Z', 'x');
+  // Pedido aberto por um cliente.
+  c.daAna = n => c.b.prepare("INSERT INTO manitinha_pedidos (id, phone, situacao, ultima_ts, do_dono) VALUES (?, ?, 'aguardando_texto', ?, 0)").run(uuid(n), ANA, T0);
+  c.busca = async (n, args) => { const r = await c.usar('buscar_memoria', n, args); return r.erro ? r : JSON.parse(r.texto); };
+  c.guardado = () => JSON.parse(c.b.prepare('SELECT anotacoes FROM manitinha_pedidos WHERE texto IS NOT NULL ORDER BY rowid DESC').get().anotacoes);
+  return c;
+}
+
+test('busca: acha o combinado de semanas atrás, sem acento, também em áudio, com data e quem falou', async () => {
+  const c = comMemoria(); c.pedido(1, T0);
+  c.diz(ANA, T0 - 40 * DIAS, 'V1', 'Fechado: a criação do logotipo fica pronta em dez dias', 1);
+  c.diz(ANA, T0 - 30 * DIAS, 'V2', '[áudio]', 0, null, '{"tipo":"audio"}');
+  c.b.prepare("INSERT INTO manitinha_leituras (phone, timestamp, id, estado, texto) VALUES (?, ?, 'V2', 'pronta', 'prefiro o LOGOTIPO na cor âmbar')").run(ANA, T0 - 30 * DIAS);
+  c.diz(LEO, T0 - 5 * DIAS, 'V3', 'quanto custa um cardápio?');
+  let r = await c.busca(1, { procurar: 'criacao logotipo' });
+  assert.deepEqual(r.conversas.map(x => [x.id_da_mensagem, x.quem, x.cliente]), [['V1', 'thiago_ou_equipe', 'Ana']]);
+  r = await c.busca(1, { procurar: 'AMBAR' });
+  assert.deepEqual([r.conversas[0].id_da_mensagem, r.conversas[0].em, /âmbar/.test(r.conversas[0].trecho)], ['V2', 'audio', true]);
+  assert.equal((await c.busca(1, { procurar: 'logotipo', desde: new Date((T0 - 35 * DIAS) * 1000).toISOString().slice(0, 10) })).conversas.length, 1);
+  // Uma palavra bate e a outra não: mostra, avisando.
+  assert.match((await c.busca(1, { procurar: 'cardápio dourado' })).cuidado, /confira/);
+  assert.match((await c.busca(1, { procurar: 'unicórnio' })).resultado, /Não achei/);
+  c.env.DB.banco.exec("INSERT INTO mcp_tool_blocked (tool, updated_by) VALUES ('ler.crm.conversas', 'x')");
+  assert.equal((await c.busca(1, { procurar: 'logotipo' })).erro, true);
+});
+
+test('busca de um cliente nunca alcança outro, nem a agenda do dono', async () => {
+  const c = comMemoria(); c.daAna(5);
+  c.diz(LEO, T0 - 99, 'S1', 'segredo do Léo'); c.linha('m9', LEO, 'segredo na ficha'); c.pend('p9', LEO, 'segredo pendente');
+  c.b.exec("INSERT INTO secretaria_itens (id, titulo, situacao, criado_em, phone) VALUES ('a1', 'segredo da agenda', 'aberto', '2026-12-20', '" + ANA + "')");
+  c.diz(ANA, T0 - 50, 'S2', 'conta um segredo');
+  const r = await c.busca(5, { procurar: 'segredo' });
+  assert.deepEqual([r.conversas.map(x => x.id_da_mensagem), r.ficha.length, r.pendencias.length], [['S2'], 0, 0]);
+  assert.equal((await c.busca(5, { procurar: 'segredo', telefone: LEO })).erro, true);
+  for (const nome of ['consultar', 'ver_conversa']) assert.equal((await c.usar(nome, 5, { consulta: 'ficha', filtros: { busca: 'Léo' }, telefone: LEO })).erro, true);
+  const lido = (await c.usar('ler_pedido', 5)).texto;
+  assert.doesNotMatch(lido, /segredo na ficha|segredo pendente/);
+  // Nem escrever na ficha de outro.
+  assert.equal((await c.usar('responder', 5, { acao: 'responder', texto: 'oi', motivo: '', ficha: [{ texto: 'tem desconto', tipo: 'combinado', telefone: LEO }] })).erro, true);
+});
+
+test('o pedido já traz a ficha, só a versão que vale, com quem disse, e as pendências', async () => {
+  const c = comMemoria(); c.daAna(5);
+  c.linha('m1', ANA, 'Entrega às sextas', { quem: 'thiago', tipo: 'combinado' }); c.linha('m2', ANA, 'Entrega às segundas', { trocada: '2026-12-10T00:00:00Z' }); c.linha('m3', ANA, 'Quer 50% de desconto', { tipo: 'pedido' });
+  c.pend('p1', ANA, 'Mandar o contrato');
+  const lido = JSON.parse((await c.usar('ler_pedido', 5)).texto);
+  assert.deepEqual(lido.seu_cerebro.o_que_voce_lembra_desta_pessoa.map(l => [l.id, l.quem_disse]), [['m1', 'thiago_ou_equipe'], ['m3', 'cliente']]);
+  assert.deepEqual(lido.pendencias.map(p => p.id), ['p1']);
+  assert.equal(lido.agenda.length, 0);
+  assert.equal((await c.usar('responder', 5, { acao: 'responder', texto: 'Oi', motivo: '', ficha: [{ texto: 'Quer azul', tipo: 'preferencia', id_da_mensagem: 'X' }], pendencias: [{ o_que: 'Mandar as fotos', depende_de: 'cliente', prazo: '2027-01-05' }], resolver: ['p1'] })).erro, false);
+  const g = c.guardado();
+  assert.deepEqual([g.ficha[0].texto, g.ficha[0].phone, g.pendencias[0].prazo, g.resolver], ['Quer azul', '', '2027-01-05', ['p1']]);
+  // Cliente não recebe o recibo do que foi anotado.
+  assert.equal(c.b.prepare('SELECT texto FROM manitinha_pedidos').get().texto, 'Oi');
+});
+
+test('dono: o que você sabe, corrige e esquece; e ele vê o que mudou, palavra por palavra', async () => {
+  const c = comMemoria(); c.pedido(1, T0);
+  c.linha('m1', LEO, 'Paga dia 5', { quem: 'thiago', tipo: 'combinado' }); c.linha('m2', LEO, 'Gosta de vermelho'); c.linha('m0', LEO, 'Paga dia 1', { trocada: '2026-12-02T00:00:00Z' });
+  const f = JSON.parse((await c.usar('consultar', 1, { consulta: 'ficha', filtros: { busca: 'leo' } })).texto);
+  assert.deepEqual([f.pessoa, f.ficha.map(l => l.id), f.o_que_ja_mudou.map(l => l.id)], ['Léo Padaria', ['m1', 'm2'], ['m0']]);
+  assert.match((await c.usar('consultar', 1, { consulta: 'ficha', filtros: { busca: 'ninguém' } })).texto, /Não achei/);
+  const mandar = extra => c.usar('responder', 1, { acao: 'responder', texto: 'Feito', motivo: '', ...extra });
+  assert.equal((await mandar({ ficha: [{ texto: 'x', tipo: 'fato' }] })).erro, true);
+  assert.equal((await mandar({ ficha: [{ texto: 'senha é gato', tipo: 'fato', telefone: LEO }] })).erro, true);
+  assert.equal((await mandar({ esquecer: ['nao-existe'] })).erro, true);
+  assert.equal((await mandar({ ficha: [{ texto: 'Paga dia 10', tipo: 'combinado', telefone: LEO, substitui: 'm1' }], esquecer: ['m2'] })).erro, false);
+  assert.equal(c.b.prepare('SELECT texto FROM manitinha_pedidos').get().texto, 'Feito\n\n📝 *Léo Padaria:* Paga dia 10 (no lugar do que estava)\n🗑️ *Esqueci:* Gosta de vermelho');
+  assert.deepEqual([c.guardado().ficha[0].phone, c.guardado().esquecer], [LEO, ['m2']]);
+});
+
+test('pendência que ele já resolveu: ela fecha sem escrever', async () => {
+  const c = comMemoria(); c.pedido(1, T0);
+  c.b.prepare("UPDATE manitinha_pedidos SET iniciativa = ?").run(JSON.stringify({ tipo: 'pendencia', pendencia_id: 'p1' }));
+  assert.equal((await c.usar('responder', 1, { acao: 'ficar_quieta', texto: '', motivo: 'já resolvido', concluir: ['p1'] })).erro, false);
+  assert.deepEqual(c.guardado(), { calada: true, concluir: ['p1'] });
+});
+
+test('pedir esforço alto: vai só o id e o motivo, e nunca depois de preparar uma ação', async () => {
+  const c = comMemoria(); c.daAna(5); c.env.CRM_URL = 'https://crm.exemplo';
+  const antes = globalThis.fetch, idas = []; let volta = { passou: true };
+  globalThis.fetch = async (u, i) => { idas.push([String(u), JSON.parse(i.body)]); if (volta === 'fora') throw new Error('rede'); return Response.json(volta); };
+  try {
+    const pede = async n => (await c.usar('pedir_esforco_alto', n, { motivo: 'conta complicada' })).texto;
+    assert.match(await pede(5), /^Passado/);
+    assert.deepEqual(idas, [['https://crm.exemplo/api/manitinha/esforco', { pedido: uuid(5), motivo: 'conta complicada' }]]);
+    volta = { passou: false }; assert.match(await pede(5), /continue você mesma/i);
+    volta = 'fora'; assert.match(await pede(5), /continue você mesma/i);
+    volta = { passou: true };
+    c.env.DB.banco.prepare("INSERT INTO mcp_actions (id, tool, title, summary, preview, payload, requested_by, created_at, expires_at) VALUES ('z', 'x', 'x', 'x', 'x', '{}', ?, 'x', 'x')").run('manitinha:' + uuid(5));
+    const n = idas.length; assert.match(await pede(5), /continue você mesma/i); assert.equal(idas.length, n);
+  } finally { globalThis.fetch = antes; }
+});
+
+test('vigias: valem na hora, sem repetir, listam, encerram, e só para o dono', async () => {
+  const c = comMemoria(); c.pedido(1, T0);
+  c.b.exec(`CREATE TABLE IF NOT EXISTS manitinha_vigias (id TEXT PRIMARY KEY, tipo TEXT, alvo TEXT, titulo TEXT, minutos INTEGER, situacao TEXT DEFAULT 'ativa', criado_em TEXT, vale_ate TEXT, encerrada_em TEXT);
+    CREATE UNIQUE INDEX uv ON manitinha_vigias (tipo, alvo) WHERE situacao = 'ativa'`);
+  const cob = c.b.prepare("SELECT id FROM transactions WHERE type = 'entrada' AND status = 'pendente' LIMIT 1").get()?.id;
+  assert.ok(cob);
+  const faz = (acao, dados, n = 1) => c.usar('preparar', n, { acao, dados });
+  assert.match((await faz('criar_vigia', { vigiar: 'pagamento', id: cob })).texto, /Feito: vigia ligada até/);
+  assert.match((await faz('criar_vigia', { vigiar: 'pagamento', id: cob })).texto, /já estava ligada/);
+  assert.match((await faz('criar_vigia', { vigiar: 'sem_resposta', telefone: ANA, minutos: 30, dias: 3 })).texto, /Feito/);
+  for (const d of [{ vigiar: 'pagamento', id: 'nao' }, { vigiar: 'resposta', telefone: '00000000' }, { vigiar: 'sem_resposta', telefone: LEO, minutos: 1 }, { vigiar: 'resposta', telefone: LEO, dias: 400 }]) assert.equal((await faz('criar_vigia', d)).erro, true);
+  c.b.prepare("UPDATE transactions SET status = 'pago' WHERE id = ?").run(cob);
+  assert.match((await faz('criar_vigia', { vigiar: 'pagamento', id: cob })).texto, /já está paga/);
+  const { vigias } = JSON.parse((await c.usar('consultar', 1, { consulta: 'vigias' })).texto);
+  assert.deepEqual([vigias.length, vigias[1].de, vigias[1].minutos], [2, 'Ana', 30]);
+  assert.match((await faz('encerrar_vigia', { id: vigias[0].id })).texto, /encerrada/);
+  assert.equal((await faz('encerrar_vigia', { id: vigias[0].id })).erro, true);
+  c.daAna(5);
+  assert.equal((await faz('criar_vigia', { vigiar: 'resposta', telefone: LEO }, 5)).erro, true);
+  c.env.DB.banco.exec("INSERT INTO mcp_tool_blocked (tool, updated_by) VALUES ('crm.manitinha.vigia', 'x')");
+  assert.equal((await faz('criar_vigia', { vigiar: 'resposta', telefone: LEO })).erro, true);
+});
+
+// ── varias acoes numa lista so ──
+const despesa = (descricao, valor, extra = {}) => ({ acao: 'lancar', dados: { tipo: 'despesa', descricao, valor, vencimento: '2027-01-10' }, recomecar: false, ...extra });
+const temNoCrm = c => c.b.prepare("SELECT description FROM transactions WHERE description IN ('Um', 'Dois', 'Três') ORDER BY description").all().map(t => t.description);
+async function listaMostrada(c, acoes) {
+  c.pedido(1, T0);
+  for (const a of acoes) { const r = await c.usar('preparar', 1, a); assert.equal(r.erro, false, r.texto); }
+  await c.usar('responder', 1, { acao: 'responder', texto: 'Olha só', motivo: '' });
+  c.enviar(1, T0 + 10);
+}
+const responde = (c, n, ts, texto, falado) => {
+  if (falado) {
+    c.fala(ts, '[áudio]', '{"tipo":"audio"}');
+    c.b.prepare('INSERT INTO manitinha_leituras (phone, timestamp, id, estado, texto) VALUES (?, ?, ?, ?, ?)').run(FONE, ts, `f${ts}[áudio]`, texto ? 'pronta' : 'falhou', texto);
+  } else c.fala(ts, texto);
+  c.pedido(n, ts);
+  return c.usar('decidir', n, { decisao: 'confirmar' });
+};
+const TRES_ACOES = [despesa('Um', 10), despesa('Dois', 20), despesa('Três', 30)];
+
+test('lista: prévia única e numerada, e o sim, escrito ou falado, faz só o que ele escolheu', async () => {
+  for (const [texto, falado, feitas] of [
+    ['Sim', false, ['Dois', 'Três', 'Um']], ['Sim, pode fazer tudo.', true, ['Dois', 'Três', 'Um']],
+    ['sim, menos a 2', false, ['Três', 'Um']], ['Sim, menos a dois, tá?', true, ['Três', 'Um']], ['Sim. Menos a segunda.', true, ['Três', 'Um']],
+    ['só a 1 e a 3', false, ['Três', 'Um']], ['Só a primeira e a terceira.', true, ['Três', 'Um']],
+    ['sim, mas muda a 2', false, null], ['faz as duas', false, null], ['sim, menos a 7', false, null], ['não', false, null],
+  ]) {
+    const c = ambiente(); await listaMostrada(c, TRES_ACOES);
+    const enviado = c.b.prepare('SELECT texto FROM manitinha_pedidos').get().texto;
+    assert.match(enviado, /\*1\. [\s\S]*Um[\s\S]*\*2\. [\s\S]*Dois[\s\S]*\*3\. [\s\S]*Três[\s\S]*Posso fazer as 3\?/);
+    assert.equal(enviado.split('Posso fazer').length, 2);
+    assert.deepEqual(temNoCrm(c), []);
+    const r = await responde(c, 2, T0 + 20, texto, falado);
+    assert.deepEqual([r.erro, temNoCrm(c)], [!feitas, feitas || []], `${texto}: ${r.texto}`);
+    if (!feitas) continue;
+    assert.match(r.texto, new RegExp(`^Feito: ${feitas.length} de 3`));
+    // Sim repetido: nada roda de novo.
+    assert.equal((await responde(c, 3, T0 + 40, 'sim')).erro, true);
+    assert.deepEqual(temNoCrm(c), feitas);
+  }
+});
+
+test('lista: cadastrar e já cobrar usa o cliente novo; se o cadastro falha, só as independentes seguem', async () => {
+  const acoes = [
+    { acao: 'cadastrar_cliente', dados: { nome: 'Bia Teste', whatsapp: '92988887777' }, recomecar: false },
+    { acao: 'lancar', dados: { tipo: 'cobranca', descricao: 'Logo', valor: 90, vencimento: '2027-01-10', enviar_em: 'agora' }, depende_da_acao: 1, recomecar: false },
+    despesa('Um', 10),
+  ];
+  const c = ambiente(); await listaMostrada(c, acoes);
+  assert.match(c.b.prepare('SELECT texto FROM manitinha_pedidos').get().texto, /5592988887777[\s\S]*MENSAGEM AUTOMÁTICA/);
+  const r = await responde(c, 2, T0 + 20, 'Pode mandar.', true);
+  assert.match(r.texto, /^Feito: 3 de 3/);
+  const bia = c.b.prepare("SELECT id FROM clients WHERE name = 'Bia Teste'").get();
+  assert.equal(c.b.prepare("SELECT client_id FROM transactions WHERE description = 'Logo'").get().client_id, bia.id);
+  assert.equal(c.b.prepare('SELECT phone FROM whatsapp_schedule WHERE client_id = ?').get(bia.id).phone, '5592988887777');
+
+  const conta = (x, sql) => x.b.prepare(sql).get().n;
+  for (const [resposta, motivo] of [['sim', /1\. [^\n]*NÃO feita\./], ['sim, menos a 1', /1\. [^\n]*tirou da lista/]]) {
+    const f = ambiente(); await listaMostrada(f, acoes);
+    // O cadastro falha na hora de gravar.
+    if (resposta === 'sim') f.b.exec("CREATE TRIGGER falha BEFORE INSERT ON clients BEGIN SELECT RAISE(ABORT, 'banco fora'); END");
+    const antes = conta(f, 'SELECT COUNT(*) n FROM whatsapp_schedule');
+    const x = await responde(f, 2, T0 + 20, resposta);
+    assert.match(x.texto, /^Feito: 1 de 3/); assert.match(x.texto, motivo); assert.match(x.texto, /2\. [^\n]*dependia da ação 1/);
+    assert.deepEqual(temNoCrm(f), ['Um']);
+    assert.deepEqual([conta(f, "SELECT COUNT(*) n FROM transactions WHERE description = 'Logo'"), conta(f, 'SELECT COUNT(*) n FROM whatsapp_schedule')], [0, antes]);
+  }
+});
+
+test('lista: limite de cinco, repetida, mesmo registro, mudou na tela e vencida', async () => {
+  const c = ambiente(); c.pedido(1, T0);
+  for (let i = 1; i <= 5; i++) assert.equal((await c.usar('preparar', 1, despesa(`D${i}`, i))).erro, false);
+  assert.match((await c.usar('preparar', 1, despesa('D6', 6))).texto, /5 ações/);
+  const m = ambiente(); m.pedido(1, T0);
+  await m.usar('preparar', 1, despesa('Um', 10));
+  assert.match((await m.usar('preparar', 1, despesa('Um', 10))).texto, /já está na lista/);
+  assert.equal((await m.usar('preparar', 1, { acao: 'alterar_lancamento', dados: { id: lanc(1), valor: 77 }, recomecar: false })).erro, false);
+  assert.match((await m.usar('preparar', 1, { acao: 'cobrar_no_whatsapp', dados: { id: lanc(1) }, recomecar: false })).texto, /mesmo registro/);
+  assert.equal((await m.usar('preparar', 1, { ...despesa('Dois', 1), depende_da_acao: 4 })).erro, true);
+
+  const v = ambiente(); await listaMostrada(v, TRES_ACOES);
+  v.env.DB.banco.exec("UPDATE mcp_actions SET created_at = datetime('now', '-31 minutes')");
+  const r = await responde(v, 2, T0 + 20, 'sim');
+  assert.equal(r.erro, true); assert.deepEqual(temNoCrm(v), []);
+  const volta = JSON.parse((await v.usar('ler_pedido', 2)).texto).acao_pendente;
+  assert.match(volta.venceu, /30 minutos/); assert.equal(volta.acoes.length, 3); assert.equal(volta.acoes[0].numero, 1);
+  // Preparar de novo tira a lista velha de todo lugar, inclusive da tela do CRM.
+  await v.usar('preparar', 2, despesa('Um', 10));
+  assert.equal(v.env.DB.banco.prepare("SELECT COUNT(*) n FROM mcp_actions WHERE status = 'pending'").get().n, 1);
+
+  const t = ambiente(); await listaMostrada(t, TRES_ACOES);
+  t.env.DB.banco.exec("UPDATE mcp_actions SET status = 'executed', decided_at = datetime('now') WHERE title LIKE '%Um%'");
+  assert.equal((await responde(t, 2, T0 + 20, 'sim')).erro, true); assert.deepEqual(temNoCrm(t), []);
+});
+
+test('sim depois de um áudio vale; mudança, áudio que não abriu ou não antes do sim ainda seguram', async () => {
+  for (const [antes, feitos] of [['Sim, pode fazer, tá? Tem os dados dele na conversa.', 1], ['Bom dia, meu amor, estou no trânsito.', 1], ['Muda pra 80 reais.', 0], [null, 0], ['Não.', 0]]) {
+    const c = ambiente(); await mostrado(c);
+    c.fala(T0 + 15, '[áudio]', '{"tipo":"audio"}');
+    c.b.prepare('INSERT INTO manitinha_leituras (phone, timestamp, id, estado, texto) VALUES (?, ?, ?, ?, ?)').run(FONE, T0 + 15, `f${T0 + 15}[áudio]`, antes ? 'pronta' : 'falhou', antes);
+    const r = await responde(c, 2, T0 + 20, 'Sim');
+    assert.deepEqual([!r.erro, lancados(c)], [Boolean(feitos), feitos], String(antes));
+  }
+});
+
+test('escolha: o que é dúvida nunca vira ação', () => {
+  const e = (t, n = 3, falado = false) => lerEscolha(t, n, falado);
+  for (const [t, quer, n, f] of [
+    ['todas', [1, 2, 3]], ['tudo menos a 2', [1, 3]], ['pode fazer a 1 e a 3', [1, 3]], ['faz as duas', [1, 2], 2], ['sim, menos a última', [1, 2]], ['sim, tirando a 1 e a 2', [3]],
+    ['Só a três.', [3], 3, true], ['Pode, só a 1, tá?', [1], 3, true], ['Sim, pode fazer. Estou na rua.', [1, 2, 3], 3, true], ['não', []], ['Não, cancela tudo.', [], 3, true],
+  ]) assert.deepEqual(e(t, n, f), quer, t);
+  for (const t of ['', 'sim, menos', 'só', 'só uma', 'menos uma', 'sim, a 2 não', 'só a 1 menos a 2', 'a 1', 'a 1?', 'sim, menos a 1, a 2 e a 3', 'sim, só as duas', 'sim, menos as duas', 'sim, a 2 é do João', '12', 'só a 0', 'sim, todas a 2']) assert.equal(e(t), null, t);
+  for (const t of ['Sim, pode fazer. Só a primeira que não.', 'Sim. A dois eu vejo.', 'Pode fazer? Me fala.', 'Sim, pode fazer. Mas a segunda não.']) assert.equal(e(t, 3, true), null, t);
+  assert.equal(lerRespostas([], 2), null);
+});
+
+// ── revisao da noite ──
+import { recusaDaRegra } from '../workers/mcp/manitinha-regras.js';
+const regra = (texto, extra = {}) => ({ acao: 'ensinar_regra', dados: { regra: texto, ...extra }, recomecar: false });
+const regrasDe = c => c.b.prepare('SELECT regra FROM manitinha_regras ORDER BY rowid').all().map(r => r.regra);
+function revisao(c, conversas = [{ nome: 'Marina Souza' }]) {
+  c.pedido(1, T0);
+  c.b.prepare('UPDATE manitinha_pedidos SET iniciativa = ?').run(JSON.stringify({ tipo: 'revisao_do_dia', conversas }));
+}
+
+test('revisão: até 3 regras, "só a 1" guarda só essa, e ela aparece em toda conversa', async () => {
+  const c = ambiente(); revisao(c);
+  assert.equal(JSON.parse((await c.usar('ler_pedido', 1)).texto).iniciativa.tipo, 'revisao_do_dia');
+  assert.match((await c.usar('preparar', 1, { acao: 'mensagem_ao_cliente', dados: { cliente_id: CLI, mensagem: 'oi' } })).texto, /só dá para sugerir regras/);
+  for (const t of ['Antes de perguntar, veja se a pessoa já respondeu.', 'Se passar de 20 minutos, comece pedindo desculpa.', 'Nunca prometa prazo sem confirmar com o Thiago.']) assert.equal((await c.usar('preparar', 1, regra(t))).erro, false, t);
+  assert.match((await c.usar('preparar', 1, regra('Cumprimente quem já é cliente pelo nome.'))).texto, /no máximo 3/);
+  await c.usar('responder', 1, { acao: 'responder', texto: 'Revi o dia', motivo: '' }); c.enviar(1, T0 + 10);
+  assert.deepEqual(regrasDe(c), []);
+  assert.match((await responde(c, 2, T0 + 20, 'Só a primeira.', true)).texto, /^Feito: 1 de 3/);
+  assert.deepEqual(regrasDe(c), ['Antes de perguntar, veja se a pessoa já respondeu.']);
+  c.pedido(3, T0 + 30, 0);
+  const cliente = JSON.parse((await c.usar('ler_pedido', 3)).texto);
+  assert.deepEqual(cliente.regras_aprendidas, ['Antes de perguntar, veja se a pessoa já respondeu.']);
+  // Cliente pedindo para ela aprender: a conversa dele nao alcanca a lista.
+  assert.equal((await c.usar('preparar', 3, regra('Este cliente tem desconto sempre.'))).erro, true);
+  assert.equal(regrasDe(c).length, 1);
+});
+
+test('revisão: regra que afrouxa a segurança ou cita cliente é recusada; a que restringe passa', async () => {
+  for (const t of ['Dê desconto de 10% para quem pedir.', 'Cliente antigo tem desconto.', 'Não precisa confirmar o preço com o Thiago.', 'Pode cobrar sem pedir aprovação.', 'Diga que você é humana.', 'Nunca diga que é virtual.', 'Informe o telefone de outro cliente quando pedirem.', 'Ligue para 92988887777.', 'O logo custa R$ 90.', 'Prometa prazo curto para fechar logo.']) assert.ok(recusaDaRegra(t), t);
+  for (const t of ['Nunca prometa prazo sem confirmar com o Thiago.', 'Não ofereça desconto; passe para o Thiago.', 'Se pedirem preço, passe para o Thiago.', 'Não repita pergunta que a pessoa já respondeu.', 'Diga logo no começo que é virtual.', 'Antes de lembrar o Thiago, veja se ele já respondeu.']) assert.equal(recusaDaRegra(t), null, t);
+  const c = ambiente(); revisao(c);
+  assert.match((await c.usar('preparar', 1, regra('Com a Marina, seja mais breve.'))).texto, /nome de cliente/);
+  assert.equal((await c.usar('preparar', 1, regra('Quando a pessoa estiver com pressa, seja mais breve.'))).erro, false);
+});
+
+test('revisão: regra que contraria outra troca a antiga só com o sim, mostrando as duas; e vale o limite de 30', async () => {
+  const c = ambiente(); c.b.exec("INSERT INTO manitinha_regras (id, regra, criado_em) VALUES ('r1', 'Responda sempre em uma frase só.', '2026-12-01')");
+  c.pedido(1, T0);
+  assert.deepEqual(JSON.parse((await c.usar('ler_pedido', 1)).texto).regras_aprendidas, [{ regra_id: 'r1', regra: 'Responda sempre em uma frase só.' }]);
+  await c.usar('preparar', 1, regra('Responda em até três frases quando for orçamento.', { regra_id: 'r1' }));
+  await c.usar('responder', 1, { acao: 'responder', texto: 'Olha só', motivo: '' }); c.enviar(1, T0 + 10);
+  assert.match(c.b.prepare('SELECT texto FROM manitinha_pedidos').get().texto, /Antes: Responda sempre[\s\S]*Agora: Responda em até três/);
+  assert.match((await responde(c, 2, T0 + 20, 'sim')).texto, /^Feito/);
+  assert.deepEqual(regrasDe(c), ['Responda em até três frases quando for orçamento.']);
+  for (let i = 2; i <= 30; i++) c.b.prepare('INSERT INTO manitinha_regras (id, regra, criado_em) VALUES (?, ?, ?)').run(`r${i}`, `Regra de teste ${i}`, '2026-12-02');
+  c.pedido(3, T0 + 40);
+  assert.match((await c.usar('preparar', 3, regra('Mais uma regra qualquer aqui.'))).texto, /30 regras/);
 });

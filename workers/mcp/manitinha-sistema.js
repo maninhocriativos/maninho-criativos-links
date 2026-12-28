@@ -21,7 +21,7 @@ const registro = (env, entity, id, metadata) => crmDb(env).prepare(
 const NOME = "COALESCE(NULLIF(apelido, ''), NULLIF(name, ''), NULLIF(push_name, ''))";
 
 /** Telefone inteiro ganha. Pelo final, so se houver uma conversa: travar a pessoa errada deixaria um cliente sem resposta. */
-async function conversaCerta(env, telefone) {
+export async function conversaCerta(env, telefone) {
   const numero = String(telefone || '').replace(/\D/g, '');
   if (numero.length < 8) recusa('Informe o telefone da conversa, de manitinha_consultar conversas');
   const { results } = await crmDb(env).prepare(`SELECT phone, ${NOME} AS nome FROM whatsapp_chats WHERE phone = ?1 OR phone LIKE ?2`).bind(numero, `%${numero.slice(-8)}`).all();
@@ -75,6 +75,7 @@ export const AJUSTES = {
   pausa_min: ['manitinha', 'pausaMin', 'Minutos que ela espera quando você entra na conversa', inteiro(10, 1440), 'de 10 a 1440', 120],
   limite_diario: ['manitinha', 'limiteDiario', 'Respostas dela por dia', inteiro(1, 500), 'de 1 a 500', 30],
   iniciativas_por_dia: ['manitinha', 'iniciativasPorDia', 'Vezes por dia que ela puxa assunto com você', inteiro(0, 8), 'de 0 a 8', 0],
+  revisao_da_noite: ['manitinha', 'revisaoDaNoite', 'Revisão do dia às 20h30', simNao, 'true ou false', true],
   cobranca_automatica: ['company', 'billingEnabled', 'Cobrança automática do sistema', simNao, 'true ou false', false],
   horarios_dos_lembretes: ['company', 'billingTimes', 'Horários dos lembretes de cobrança', horarios, 'três horários HH:MM, em ordem, das 08:00 às 20:00', ['09:00', '13:00', '17:00']],
   multa: ['company', 'lateFeePercent', 'Multa por atraso (%)', numero(0, 20), 'de 0 a 20', 0],

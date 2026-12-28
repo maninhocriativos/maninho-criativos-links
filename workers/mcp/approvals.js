@@ -1,6 +1,8 @@
 // Fila de aprovacao. A IA nunca escreve no sistema: ela registra uma proposta
 // aqui, o dono abre a tela, confere e aprova. So a aprovacao executa.
 
+import { guardarRegra } from './manitinha-regras.js';
+import { mudarVigia } from './manitinha-vigias.js';
 import { audit, centsToBRL, McpError, permissoesDesligadas, TELA_APROVACOES } from './_shared.js';
 import { mudarAutomaticaCrm } from './crm-cobranca.js';
 import { baixarCobrancaCrm, baixarDespesaCrm } from './crm.js';
@@ -36,9 +38,11 @@ export const ACOES = [
   { tool: 'crm.cliente.etapa', rotulo: 'Mudar a etapa do cliente', area: CADASTROS },
   { tool: 'crm.orcamento.atualizar', rotulo: 'Atualizar pedido de orçamento', area: CADASTROS },
   { tool: 'crm.manitinha.aprender', rotulo: 'Guardar o que você ensina à Manitinha', area: 'Manitinha' },
+  { tool: 'crm.manitinha.regra', rotulo: 'Guardar regras da revisão da noite', area: 'Manitinha' },
   { tool: 'crm.reuniao.marcar', rotulo: 'Marcar reunião no Google Agenda e enviar o link', area: 'Manitinha' },
   { tool: 'crm.reuniao.cancelar', rotulo: 'Cancelar reunião marcada por ela', area: 'Manitinha' },
   { tool: 'crm.manitinha.conversa', rotulo: 'Travar, liberar ou arquivar uma conversa', area: 'Manitinha' },
+  { tool: 'crm.manitinha.vigia', rotulo: 'Ligar e encerrar vigias (avisos só para você)', area: 'Manitinha' },
   { tool: 'crm.sistema.ajustar', rotulo: 'Mudar configurações do sistema', area: 'Manitinha' },
   { tool: 'crm.sistema.permissao', rotulo: 'Ligar ou desligar outras permissões', area: 'Manitinha' },
   { tool: 'crm.erro.resolver', rotulo: 'Marcar falha do sistema como resolvida', area: 'Manitinha' },
@@ -149,6 +153,12 @@ export async function approveAndRun(env, id, subject, { previamenteAutorizada = 
   }
   const executor = EXECUTORS[action.tool];
   if (!executor) throw new McpError(`Sem executor para "${action.tool}"`, 'sem_executor');
+
+  // Numa lista da Manitinha, a acao que depende de outra so roda depois dela, tambem pela tela.
+  const precisa = action.payload?.includes('"depende_de"') ? JSON.parse(action.payload).depende_de : null;
+  if (precisa && (await getAction(env, precisa))?.status !== 'executed') {
+    throw new McpError('Esta ação depende de outra da mesma lista, que ainda não foi feita', 'dependencia');
+  }
 
   // Reserva antes de executar: a mesma proposta pode ser aprovada na conversa e
   // na tela ao mesmo tempo, e só uma das duas pode passar daqui.
@@ -402,9 +412,11 @@ export const EXECUTORS = {
   'crm.cliente.etapa': mudarEtapaCrm,
   'crm.orcamento.atualizar': atualizarOrcamento,
   'crm.manitinha.aprender': guardarEnsino,
+  'crm.manitinha.regra': guardarRegra,
   'crm.reuniao.marcar': marcarReuniao,
   'crm.reuniao.cancelar': cancelarReuniao,
   'crm.manitinha.conversa': mudarConversa,
+  'crm.manitinha.vigia': mudarVigia,
   'crm.sistema.ajustar': mudarAjuste,
   'crm.sistema.permissao': mudarPermissao,
   'crm.erro.resolver': resolverErro,
