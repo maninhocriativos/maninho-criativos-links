@@ -199,9 +199,9 @@ test('anotações: guarda para o CRM conferir e recusa data errada sem perder o 
     const r = await chamar(env, 'manitinha_responder', { ...base, agenda: [{ titulo: 'x', quando }] });
     assert.match(r.content[0].text, /inválido/);
   }
-  assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, resumo: 'Quer logo', urgente: true, agenda: [{ titulo: 'Ligar', quando: '2099-01-05T09:00', phone: '5592' }], concluir: ['a'] })).isError);
+  assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, resumo: 'Quer logo', urgente: true, agenda: [{ titulo: 'Ligar', quando: '2099-01-05T09:00', phone: '5592' }], concluir: ['a'], lembrar: [] })).isError);
   assert.deepEqual(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos').get().anotacoes), {
-    resumo: 'Quer logo', prazo: '', urgente: true, agenda: [{ titulo: 'Ligar', detalhe: '', quando: '2099-01-05T09:00', avisar_antes_min: 0 }], concluir: ['a'],
+    resumo: 'Quer logo', prazo: '', urgente: true, agenda: [{ titulo: 'Ligar', detalhe: '', quando: '2099-01-05T09:00', avisar_antes_min: 0 }], concluir: ['a'], lembrar: [],
   });
 });
 
@@ -241,4 +241,13 @@ test('falar_com_conhecido: envia como resposta, marca pessoal, exige motivo e n�
   assert.deepEqual([p.acao, p.texto, p.anotacoes], ['responder', 'Ele já te responde', '{"pessoal":true}']);
   const dono = ambiente(); dono.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
   assert.equal((await chamar(dono, 'manitinha_responder', args)).isError, true);
+});
+
+test('sobre_o_thiago: o que é só dele nunca aparece na conversa de outra pessoa', async () => {
+  const env = ambiente();
+  env.CRM_DB.d.prepare("UPDATE settings SET value = ? WHERE key = 'manitinha'").run(JSON.stringify({ informacoes: 'x', sobrePublico: 'Ama design', sobrePrivado: 'Segredo dele' }));
+  const cliente = JSON.stringify(await chamar(env, 'manitinha_ler_pedido', { id: ID }));
+  assert.match(cliente, /Ama design/); assert.doesNotMatch(cliente, /Segredo dele/);
+  env.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
+  assert.match(JSON.stringify(await chamar(env, 'manitinha_ler_pedido', { id: ID })), /Segredo dele/);
 });
