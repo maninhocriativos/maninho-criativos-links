@@ -16,6 +16,7 @@ function ambiente() {
   const cria = (nome, sql) => { if (!ja.has(nome)) b.exec(`CREATE TABLE ${nome} (${sql})`); };
   cria('manitinha_pedidos', 'id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER, anotacoes TEXT, mensagem_id TEXT, iniciativa TEXT, criado_em TEXT');
   cria('manitinha_aprendizados', "id TEXT PRIMARY KEY, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT");
+  cria('manitinha_avisos', 'chave TEXT PRIMARY KEY, phone TEXT, texto TEXT, criado_em TEXT, visto_em TEXT');
   cria('manitinha_regras', 'id TEXT PRIMARY KEY, regra TEXT, ligada INTEGER DEFAULT 1, criado_em TEXT, atualizado_em TEXT');
   cria('reunioes', "id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT");
   cria('manitinha_conversas', 'phone TEXT PRIMARY KEY, ligada INTEGER, ligada_em TEXT, esperando_dono INTEGER NOT NULL DEFAULT 0, motivo TEXT, passou_em TEXT, reativada_em TEXT');
@@ -334,6 +335,26 @@ test('travar: cliente, iniciativa dela, permissão desligada, conversa do dono e
   await tenta(c => c.env.DB.banco.exec("INSERT INTO mcp_tool_blocked (tool) VALUES ('crm.manitinha.conversa')"));
   await tenta(c => c.b.prepare('INSERT INTO whatsapp_chats (phone) VALUES (?)').run(FONE), { telefone: FONE });
   await tenta(c => c.b.exec("INSERT INTO whatsapp_chats (phone) VALUES ('5511999990000')"), { telefone: '99990000' });
+});
+
+test('pausa: "responde você" vale na hora, e o pedido diz quem está esperando', async () => {
+  const c = ambiente(); c.pedido(1, T0);
+  c.b.exec('DELETE FROM whatsapp_messages WHERE from_me = 1'); // as de exemplo têm data no futuro
+  const agora = new Date().toISOString();
+  c.b.prepare('INSERT INTO manitinha_avisos (chave, phone, texto, criado_em) VALUES (?, ?, ?, ?)').run('pausa|' + UM + '|1|x', UM, 'Ana espera: "E o prazo?"', agora);
+  const lido = async n => JSON.parse((await c.usar('ler_pedido', n)).texto).clientes_na_pausa;
+  assert.equal((await lido(1)).pessoas[0].telefone, UM);
+  c.b.prepare('INSERT INTO whatsapp_messages (phone, timestamp, id, body, from_me) VALUES (?, ?, ?, ?, 1)').run(UM, T0 + 60, 'dele', 'Sai amanhã');
+  assert.equal(await lido(1), undefined);
+  c.b.exec("DELETE FROM whatsapp_messages WHERE id = 'dele'");
+  assert.match((await c.usar('preparar', 1, { acao: 'voltar_a_responder', dados: { telefone: UM } })).texto, /^Feito: voltei/);
+  assert.ok(c.b.prepare('SELECT reativada_em r FROM manitinha_conversas WHERE phone = ?').get(UM).r);
+  assert.equal(daConversa(c, UM).ligada, null);
+  assert.equal(await lido(1), undefined);
+  // Cliente e iniciativa nao podem, e a travada so volta por liberar_conversa.
+  const d = ambiente(); d.pedido(1, T0, 0); assert.equal((await d.usar('preparar', 1, { acao: 'voltar_a_responder', dados: { telefone: UM } })).erro, true);
+  const e = ambiente(); e.pedido(1, T0); e.b.prepare('INSERT INTO manitinha_conversas (phone, ligada) VALUES (?, 0)').run(UM);
+  assert.match((await e.usar('preparar', 1, { acao: 'voltar_a_responder', dados: { telefone: UM } })).texto, /travada/);
 });
 
 test('liberar, configuração e permissão só mudam depois do sim', async () => {

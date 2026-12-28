@@ -34,6 +34,7 @@ export async function conversaCerta(env, telefone) {
 const EFEITOS = {
   travar: ['Travar', 'Paro de responder esta conversa até você liberar'],
   liberar: ['Liberar', 'Volto a responder o que a pessoa escrever daqui para a frente'],
+  retomar: ['Voltar a responder', 'Respondo o que a pessoa escreveu enquanto você atendia'],
   arquivar: ['Arquivar', 'Sai da lista. Volta sozinha se a pessoa escrever'],
   desarquivar: ['Desarquivar', 'Volta para a lista'],
 };
@@ -41,6 +42,7 @@ export const prepararConversa = fazer => async (env, args, pedido) => {
   const c = await conversaCerta(env, args.telefone);
   // Travar a conversa dele tiraria dele o jeito de destravar.
   if (c.phone === pedido.phone) recusa('Esta é a conversa dele com você. Para te desligar aqui, ele usa a tela do CRM.', 'so_na_tela');
+  if (fazer === 'retomar' && (await crmDb(env).prepare('SELECT ligada FROM manitinha_conversas WHERE phone = ?').bind(c.phone).first())?.ligada === 0) recusa('Esta conversa está travada. Para voltar, use liberar_conversa.', 'travada');
   const [verbo, efeito] = EFEITOS[fazer];
   return { title: `${verbo} a conversa com ${c.nome || c.phone}`, summary: efeito, preview: `Quem: ${c.nome || 'sem nome'} (${c.phone})\n${efeito}`, payload: { fazer, phone: c.phone, nome: c.nome || c.phone } };
 };
@@ -50,6 +52,12 @@ export async function mudarConversa(env, p) {
   if (p.fazer === 'arquivar' || p.fazer === 'desarquivar') {
     const { meta } = await db.prepare('UPDATE whatsapp_chats SET arquivada = ? WHERE phone = ?').bind(p.fazer === 'arquivar' ? 1 : 0, p.phone).run();
     if (!meta?.changes) throw new Error('A conversa não foi encontrada');
+  } else if (p.fazer === 'retomar') {
+    // O mesmo que o botao Reativar da tela: o CRM pega o que ficou sem resposta no proximo ciclo.
+    await db.prepare(
+      `INSERT INTO manitinha_conversas (phone, reativada_em) VALUES (?1, ?2)
+       ON CONFLICT(phone) DO UPDATE SET reativada_em = excluded.reativada_em, esperando_dono = 0, motivo = NULL`
+    ).bind(p.phone, agora).run();
   } else {
     // O mesmo que a chave da tela faz (functions/api/whatsapp/manitinha.ts, no CRM). Com ligada_em, mensagem antiga nao e respondida.
     await db.prepare(
@@ -59,6 +67,7 @@ export async function mudarConversa(env, p) {
   }
   await registro(env, 'manitinha', p.phone, { fazer: p.fazer }).run();
   if (p.fazer === 'travar') return `conversa com ${p.nome} travada no sistema. Você não responde mais essa pessoa até o Thiago liberar.`;
+  if (p.fazer === 'retomar') return `voltei a cuidar da conversa com ${p.nome}. A resposta sai em um ou dois minutos.`;
   if (p.fazer === 'liberar') return `conversa com ${p.nome} liberada. Você responde o que chegar a partir de agora.`;
   return `conversa com ${p.nome} ${p.fazer === 'arquivar' ? 'arquivada' : 'de volta à lista'}.`;
 }
@@ -73,6 +82,7 @@ export const AJUSTES = {
   manitinha_ligada: ['manitinha', 'ligada', 'Manitinha respondendo o WhatsApp', v => v === false, 'só false: desliga você para todo mundo, e religar é na tela', false],
   manitinha_atende: ['manitinha', 'modo', 'Quem a Manitinha atende', v => ['todas', 'escolhidas'].includes(v), 'todas ou escolhidas', 'escolhidas'],
   pausa_min: ['manitinha', 'pausaMin', 'Minutos que ela espera quando você entra na conversa', inteiro(10, 1440), 'de 10 a 1440', 120],
+  aviso_na_pausa_min: ['manitinha', 'avisoNaPausaMin', 'Minutos até te avisar de cliente sem a sua resposta', inteiro(0, 240), 'de 0 a 240; 0 desliga', 20],
   limite_diario: ['manitinha', 'limiteDiario', 'Respostas dela por dia', inteiro(1, 500), 'de 1 a 500', 30],
   iniciativas_por_dia: ['manitinha', 'iniciativasPorDia', 'Vezes por dia que ela puxa assunto com você', inteiro(0, 8), 'de 0 a 8', 0],
   revisao_da_noite: ['manitinha', 'revisaoDaNoite', 'Revisão do dia às 20h30', simNao, 'true ou false', true],

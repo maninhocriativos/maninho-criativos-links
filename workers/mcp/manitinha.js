@@ -16,7 +16,7 @@ import { agendaParaPedido, ensinamentos } from './manitinha-extras.js';
 import { anexosDe, ehFoto, faltamFotos, fotoDaMensagem, FOTOS_DESDE, guardarFotosLidas, json, juntarFotos, textoDaFoto } from './manitinha-fotos.js';
 import { CAMPOS_DE_MEMORIA, ferramentaDeMemoria, fichaDe, lerMemoria, pendenciasDe } from './manitinha-memoria.js';
 import { regrasAprendidas } from './manitinha-regras.js';
-import { acaoPendente, ferramentasDoDono, jaPreparou, previaDoPedido } from './manitinha-dono.js';
+import { acaoPendente, esperandoVoce, ferramentasDoDono, jaPreparou, previaDoPedido } from './manitinha-dono.js';
 
 const SITUACOES = {
   aguardando_texto: 'aguardando_texto', enviada: 'já respondido', passou_para_mim: 'já passou para o Thiago',
@@ -309,6 +309,7 @@ async function lerPedido(env, args) {
       seu_cerebro: cerebro,
       ...(album ? { seu_album: album } : {}),
       ...(pendente ? { acao_pendente: pendente } : {}),
+      ...(pedido.do_dono && !iniciativa ? await esperandoVoce(db).catch(() => ({})) : {}),
       agora_em_manaus: `${paraLocal(Date.now())} (${new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Manaus', weekday: 'long' })})`,
       agenda: (agenda.results || []).map(i => ({ ...i, quando: i.quando ? paraLocal(Date.parse(i.quando)) : 'sem data', situacao: i.situacao === 'sugerido' ? 'esperando o Thiago confirmar' : 'marcado' })),
       ...(pendencias.length ? { pendencias } : {}),
