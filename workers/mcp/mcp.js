@@ -106,7 +106,7 @@ async function callTool(env, session, params, porta) {
   await audit(env, 'ferramenta', { tool: name, subject: session?.subject || '' });
   if (typeof output === 'string') return { content: [{ type: 'text', text: output }] };
   return {
-    content: [{ type: 'text', text: output.text }],
+    content: [{ type: 'text', text: output.text }, ...(output.anexos || [])],
     ...(output.structured ? { structuredContent: output.structured } : {}),
   };
 }

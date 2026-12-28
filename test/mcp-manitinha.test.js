@@ -26,15 +26,16 @@ function d1(sql) {
 const FONE = '5592900000001', ID = '11111111-2222-4333-8444-555555555555';
 function ambiente() {
   const CRM_DB = d1(`
-    CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT);
+    CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER);
+    CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT);
     CREATE TABLE whatsapp_chats (phone TEXT, apelido TEXT, name TEXT, push_name TEXT);
-    CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER, autor TEXT);
+    CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER, autor TEXT, media TEXT, quoted TEXT);
     CREATE TABLE settings (key TEXT, value TEXT);
     INSERT INTO settings VALUES ('manitinha', '{"informacoes":"Logo: R$ 500","numeroTeste":"${FONE}"}'), ('company', '{"pixKey":"chave-secreta"}');
-    INSERT INTO manitinha_pedidos (id, phone, situacao) VALUES ('${ID}', '${FONE}', 'aguardando_texto');
+    INSERT INTO manitinha_pedidos (id, phone, situacao, ultima_ts) VALUES ('${ID}', '${FONE}', 'aguardando_texto', 1045);
     INSERT INTO whatsapp_chats VALUES ('${FONE}', NULL, 'Ana', 'x');`);
-  const grava = CRM_DB.d.prepare('INSERT INTO whatsapp_messages VALUES (?, ?, ?, ?, ?, ?)');
-  for (let i = 1; i <= 25; i++) grava.run(FONE, 1000 + i, `m${i}`, `texto ${i}`, i % 2, null);
+  const grava = CRM_DB.d.prepare('INSERT INTO whatsapp_messages (phone, timestamp, id, body, from_me, autor) VALUES (?, ?, ?, ?, ?, ?)');
+  for (let i = 1; i <= 45; i++) grava.run(FONE, 1000 + i, `m${i}`, `texto ${i}`, (i + 1) % 2, null);
   grava.run('5592900000002', 2000, 'z', 'conversa de outra pessoa', 0, null);
   const DB = d1(`
     CREATE TABLE mcp_audit (kind, tool, detail, subject);
@@ -55,14 +56,14 @@ test('a porta tem só as duas ferramentas, e a principal não as conhece', async
   for (const nome of ['crm_listar_clientes', 'aprovar_acao', 'crm_propor_resposta']) assert.equal((await chamar(env, nome, {})).isError, true);
 });
 
-test('ler: 20 últimas mensagens da conversa, sem telefone nem dados de outros', async () => {
+test('ler: 40 últimas mensagens da conversa, sem telefone nem dados de outros', async () => {
   const env = ambiente();
   const texto = (await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text;
   const lido = JSON.parse(texto);
   assert.equal(lido.contato, 'Ana');
   assert.equal(lido.informacoes_da_empresa, 'Logo: R$ 500');
-  assert.equal(lido.mensagens.length, 20);
-  assert.equal(lido.mensagens.at(-1).texto, 'texto 25');
+  assert.equal(lido.mensagens.length, 40);
+  assert.equal(lido.mensagens.at(-1).texto, 'texto 45');
   assert.ok(!/55929|outra pessoa|chave-secreta/.test(texto));
   env.CRM_DB.d.exec("UPDATE whatsapp_chats SET name = '+55 92 90000-0001'");
   assert.equal(JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text).contato, '');
@@ -114,4 +115,65 @@ test('a descoberta aponta cada porta para o próprio endereço', async () => {
   assert.equal((await ler('')).resource, 'https://mcp.exemplo/mcp');
   assert.equal((await ler('/mcp')).resource, 'https://mcp.exemplo/mcp');
   assert.match(unauthorized(new Request('https://x'), env, '/manitinha/mcp').headers.get('WWW-Authenticate'), /oauth-protected-resource\/manitinha\/mcp"/);
+});
+
+const PEDIDO = { id: ID };
+function comMidia() {
+  const env = ambiente();
+  const guardados = new Map(), pedidas = [];
+  env.CRM_ARQUIVOS = { get: async k => { pedidas.push(k); const b = guardados.get(k); return b ? { size: b.length, arrayBuffer: async () => b.buffer } : null; } };
+  const { d } = env.CRM_DB;
+  d.exec('DELETE FROM whatsapp_messages');
+  d.exec("INSERT INTO manitinha_pedidos (id, phone, situacao, ultima_ts) VALUES ('velho', '" + FONE + "', 'enviada', 900)");
+  const msg = (id, timestamp, body, { de = 0, autor = null, media = null, quoted = null, phone = FONE } = {}) =>
+    d.prepare('INSERT INTO whatsapp_messages VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(phone, timestamp, id, body, de, autor, media && JSON.stringify(media), quoted && JSON.stringify(quoted));
+  const lida = (id, estado, texto = null) => d.prepare('INSERT INTO manitinha_leituras VALUES (?, 1, ?, ?, ?)').run(FONE, id, estado, texto);
+  const ler = async () => { const { content } = await chamar(env, 'manitinha_ler_pedido', PEDIDO); return { content, ...JSON.parse(content[0].text) }; };
+  return { env, guardados, pedidas, msg, lida, ler };
+}
+
+test('ler: áudio, link e citação chegam em texto; só o que falta responder é novo', async () => {
+  const c = comMidia();
+  c.msg('a', 800, '[áudio]', { media: { tipo: 'audio' } }); c.lida('a', 'pronta', 'x'.repeat(5000));
+  c.msg('b', 950, 'Temos dois modelos', { de: 1, autor: '{"jid":"manitinha"}' });
+  c.msg('c', 1000, '[áudio]', { media: { tipo: 'audio' }, quoted: { id: 'b', texto: 'Temos dois modelos', fromMe: true } }); c.lida('c', 'pronta', 'Quero o segundo');
+  c.msg('d', 1001, '[áudio]', { media: { tipo: 'audio' } }); c.lida('d', 'falhou');
+  c.msg('e', 1002, 'https://x.com'); c.lida('e', 'falhou');
+  const { mensagens: [a, b, cc, d, e] } = await c.ler();
+  assert.deepEqual([a.nova, a.conteudo.length, b.nova, b.de], [undefined, 600, undefined, 'manitinha']);
+  assert.deepEqual([cc.nova, cc.conteudo, cc.respondendo_a], [true, 'Quero o segundo', { de: 'manitinha', texto: 'Temos dois modelos' }]);
+  assert.deepEqual([d.nao_deu_para_abrir, e.nao_deu_para_abrir], [true, 'o link']);
+});
+
+test('ler: fotos novas e a citada vão como imagem, sempre da conversa do pedido', async () => {
+  const c = comMidia();
+  const foto = { tipo: 'imagem', mime: 'image/jpeg' };
+  c.msg('ANTIGA/1', 100, '[imagem]', { de: 1, media: foto });
+  for (let i = 0; i < 40; i++) c.msg('t' + i, 200 + i, 'conversa');
+  c.msg('n1', 1000, 'quero igual', { quoted: { id: 'ANTIGA/1', texto: '[imagem]', fromMe: true } });
+  c.msg('n2', 1001, '[imagem]', { media: foto });
+  c.msg('n3', 1002, '[imagem]', { media: foto });
+  c.msg('n4', 1003, 'essa', { quoted: { id: 'ALHEIA', texto: 'z', fromMe: false } });
+  c.msg('ALHEIA', 50, '[imagem]', { media: foto, phone: '5592900000002' });
+  c.guardados.set(`whatsapp/midia/${FONE}/100-ANTIGA1`, new Uint8Array([1, 2, 3]));
+  c.guardados.set(`whatsapp/midia/${FONE}/1001-n2`, new Uint8Array([4]));
+  c.guardados.set(`whatsapp/midia/${FONE}/1002-n3`, new Uint8Array(4 * 1024 * 1024));
+  const { content, mensagens } = await c.ler();
+  const de = t => mensagens.find(m => m.texto === t);
+  assert.deepEqual(content.slice(1), [
+    { type: 'text', text: 'Foto 1:' }, { type: 'image', data: 'BA==', mimeType: 'image/jpeg' },
+    { type: 'text', text: 'Foto 2:' }, { type: 'image', data: 'AQID', mimeType: 'image/jpeg' },
+  ]);
+  assert.equal(de('quero igual').respondendo_a.foto, 2);
+  assert.equal(mensagens.filter(m => m.nao_deu_para_abrir).length, 1);
+  assert.ok(c.pedidas.every(k => k.startsWith(`whatsapp/midia/${FONE}/`)));
+  assert.doesNotMatch(content[0].text, /55929/);
+});
+
+test('responder avisa o CRM só com o id, e a falha do aviso não atrapalha', async t => {
+  const env = { ...ambiente(), CRM_URL: 'https://crm.exemplo' };
+  const chamadas = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => { chamadas.push([url, init.body]); throw new Error('fora'); });
+  assert.ok(!(await chamar(env, 'manitinha_responder', { id: ID, acao: 'responder', texto: 'Oi!', motivo: '' })).isError);
+  assert.deepEqual(chamadas, [['https://crm.exemplo/api/manitinha/pronto', JSON.stringify({ pedido: ID })]]);
 });

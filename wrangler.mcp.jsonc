@@ -26,7 +26,15 @@
       "database_id": "df68e901-741a-40a1-9489-3656b511fc29"
     }
   ],
+  // Arquivos do CRM: so a porta da Manitinha usa, para mostrar as fotos da conversa do pedido.
+  "r2_buckets": [
+    {
+      "binding": "CRM_ARQUIVOS",
+      "bucket_name": "maninhos-gestor-files"
+    }
+  ],
   "vars": {
+    "CRM_URL": "https://crm.maninhocriativos.com.br",
     "PUBLIC_MCP_URL": "https://mcp.maninhocriativos.com.br",
     "CF_ACCOUNT_ID": "375b2294ff94a6b815441e2a764e7413"
   },
