@@ -177,7 +177,7 @@ async function lerPedido(env, args) {
   if (pedido.situacao !== 'aguardando_texto' || pedido.texto) {
     return { text: JSON.stringify({ situacao: pedido.texto && pedido.situacao === 'aguardando_texto' ? 'texto já recebido' : SITUACOES[pedido.situacao], orientacao: 'Nada a fazer. Encerre.' }) };
   }
-  const [contato, config, achadas, feito, lidas, agenda, cerebro, google, ensinado] = await Promise.all([
+  const [contato, config, achadas, feito, lidas, agenda, cerebro, google, ensinado, conversa] = await Promise.all([
     db.prepare("SELECT COALESCE(NULLIF(apelido, ''), name, push_name) AS nome FROM whatsapp_chats WHERE phone = ?").bind(pedido.phone).first(),
     db.prepare("SELECT value ->> 'informacoes' AS informacoes, value ->> 'sobrePublico' AS publico, value ->> 'sobrePrivado' AS privado, value ->> 'acordar' AS acordar, value ->> 'dormir' AS dormir FROM settings WHERE key = 'manitinha'").first(),
     db.prepare("SELECT id, body, timestamp, from_me, autor, media, quoted FROM whatsapp_messages WHERE phone = ? AND body <> '' ORDER BY timestamp DESC, id DESC LIMIT 40").bind(pedido.phone).all(),
@@ -190,6 +190,7 @@ async function lerPedido(env, args) {
     cerebroDe(db, pedido),
     agendaParaPedido(db, Boolean(pedido.do_dono)),
     ensinamentos(db),
+    db.prepare('SELECT esperando_dono, motivo, reativada_em FROM manitinha_conversas WHERE phone = ?').bind(pedido.phone).first(),
   ]);
   const iniciativa = pedido.do_dono ? json(pedido.iniciativa) : null;
   const quem = pedido.do_dono ? null : await quemE(db, pedido);
@@ -241,6 +242,9 @@ async function lerPedido(env, args) {
       ...(iniciativa ? { iniciativa } : {}),
       ...(pedido.do_dono ? { rotina_dele: { acordar: config?.acordar || 'não combinado', dormir: config?.dormir || 'não combinado' } } : {}),
       ...(quem ? { quem_e: quem } : {}),
+      // Passar para o dono nao encerra a conversa: ela continua atendendo.
+      ...(!pedido.do_dono && conversa?.esperando_dono === 1 ? { ja_passou_para_o_thiago: { motivo: conversa.motivo || '', orientacao: 'O Thiago já foi avisado disto e ainda não respondeu. Continue atendendo com a ação responder: tire dúvidas e junte o que falta. Não repita que vai confirmar com ele. Só passe de novo se surgir um assunto diferente que dependa dele.' } } : {}),
+      ...(!pedido.do_dono && Date.parse(conversa?.reativada_em || '') > Date.now() - 3600000 ? { o_thiago_liberou: 'O Thiago pediu que você responda esta conversa agora. Não use ficar_quieta.' } : {}),
       seu_cerebro: cerebro,
       ...(pendente ? { acao_pendente: pendente } : {}),
       agora_em_manaus: `${paraLocal(Date.now())} (${new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Manaus', weekday: 'long' })})`,
@@ -285,7 +289,7 @@ async function responder(env, args) {
   const { meta } = await db.prepare(
     `UPDATE manitinha_pedidos SET acao = ?, texto = ?, motivo = ?, anotacoes = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL`
-  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true } : pessoal ? { pessoal: true, ...lerCerebro(args) } : lerAnotacoes(args)), id).run();
+  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args) } : lerAnotacoes(args)), id).run();
   if (!meta?.changes) throw new McpError('Este pedido não está mais aguardando texto. Encerre sem tentar de novo.', 'pedido_fechado');
   await avisarCrm(env, id);
   return { text: 'Texto recebido. O CRM confere e envia. Encerre.' };
@@ -311,6 +315,7 @@ export const MANITINHA_TOOLS = [
         acao: { type: 'string', enum: ['responder', 'passar_para_o_thiago', 'falar_com_conhecido', 'ficar_quieta'], description: 'falar_com_conhecido: família ou amigo do Thiago. O texto é enviado e a conversa continua marcada para ele. ficar_quieta: não é com você nem é atendimento. Nada é enviado e a conversa fica com o Thiago' },
         texto: { type: 'string', maxLength: 1000, description: 'O que a pessoa vai ler. Vazio em ficar_quieta' },
         motivo: { type: 'string', maxLength: 300, description: 'Obrigatório ao passar para o Thiago, em falar_com_conhecido e em ficar_quieta: quem parece ser, o que o cliente quer e o que falta saber' },
+        propaganda: { type: 'boolean', description: 'Só com ficar_quieta. true quando a mensagem nova é propaganda, golpe, disparo automático ou alguém vendendo algo ao Thiago: a conversa fica marcada e você não é mais chamada nela. Nunca para um oi, um conhecido ou quem possa ser cliente' },
         resumo: { type: 'string', maxLength: 500, description: 'Só cliente: quem é, o que quer, o que já contou e o que falta' },
         nome_da_pessoa: { type: 'string', maxLength: 80, description: 'Só cliente: o nome que a própria pessoa disse, para o CRM mostrar. Só o nome' },
         duvida: { type: 'string', maxLength: 300, description: 'Só ao passar para o Thiago por não saber: a pergunta geral, sem nome nem dado do cliente. Ex.: Vocês fazem cardápio digital?' },

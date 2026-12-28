@@ -79,7 +79,7 @@ async function consultar(env, id, args, session) {
   if (qual === 'esperando_voce') {
     const { results } = await env.CRM_DB.prepare(
       `SELECT COALESCE(NULLIF(c.apelido, ''), c.name, c.push_name, 'Sem nome') AS nome, k.motivo, k.passou_em FROM manitinha_conversas k
-         LEFT JOIN whatsapp_chats c ON c.phone = k.phone WHERE k.esperando_dono > 0 ORDER BY k.passou_em DESC LIMIT 30`
+         LEFT JOIN whatsapp_chats c ON c.phone = k.phone WHERE k.esperando_dono IN (1, 3) ORDER BY k.passou_em DESC LIMIT 30`
     ).all();
     return JSON.stringify({ conversas_esperando_o_thiago: results || [] });
   }

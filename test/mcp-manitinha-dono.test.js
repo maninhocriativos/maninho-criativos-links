@@ -17,7 +17,7 @@ function ambiente() {
   cria('manitinha_pedidos', 'id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER, anotacoes TEXT, mensagem_id TEXT, iniciativa TEXT');
   cria('manitinha_aprendizados', "id TEXT PRIMARY KEY, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT");
   cria('reunioes', "id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT");
-  cria('manitinha_conversas', 'phone TEXT, esperando_dono INTEGER, motivo TEXT, passou_em TEXT');
+  cria('manitinha_conversas', 'phone TEXT, esperando_dono INTEGER, motivo TEXT, passou_em TEXT, reativada_em TEXT');
   cria('secretaria_conversas', 'phone TEXT, resumo TEXT');
   cria('manitinha_leituras', 'phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT');
   cria('manitinha_memorias', 'id TEXT, phone TEXT, texto TEXT, criado_em TEXT');

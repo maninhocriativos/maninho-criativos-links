@@ -30,6 +30,7 @@ function ambiente() {
     CREATE TABLE manitinha_aprendizados (id TEXT PRIMARY KEY, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT);
     CREATE TABLE reunioes (id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT);
     CREATE TABLE secretaria_itens (id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT);
+    CREATE TABLE manitinha_conversas (phone TEXT, esperando_dono INTEGER, motivo TEXT, reativada_em TEXT);
     CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT);
     CREATE TABLE whatsapp_chats (phone TEXT, apelido TEXT, name TEXT, push_name TEXT);
     CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER, autor TEXT, media TEXT, quoted TEXT);
@@ -233,6 +234,9 @@ test('ficar_quieta: exige motivo, marca calada, e não vale para o dono', async 
   assert.ok(!(await chamar(env, 'manitinha_responder', args)).isError);
   const p = env.CRM_DB.d.prepare('SELECT acao, motivo, anotacoes FROM manitinha_pedidos').get();
   assert.deepEqual([p.acao, p.motivo, p.anotacoes], ['passar_para_o_thiago', 'Parece a mãe', '{"calada":true}']);
+  const anuncio = ambiente();
+  assert.ok(!(await chamar(anuncio, 'manitinha_responder', { ...args, propaganda: true })).isError);
+  assert.equal(anuncio.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos').get().anotacoes, '{"calada":true,"propaganda":true}');
   const dono = ambiente(); dono.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
   assert.equal((await chamar(dono, 'manitinha_responder', args)).isError, true);
 });
