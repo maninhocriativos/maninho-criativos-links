@@ -409,7 +409,7 @@ test('prova: mesmo formato da conversa real, e nada sai da tabela dela', async t
   const lida = await chamar(env, 'manitinha_ler_pedido', { id: PROVA }), prova = JSON.parse(lida.content[0].text);
   for (const k of Object.keys(real)) assert.ok(k in prova || ['pode_mandar_pix'].includes(k), k);
   for (const k of Object.keys(prova)) assert.ok(k in real || ['pendencias'].includes(k), k);
-  assert.deepEqual([prova.informacoes_da_empresa, prova.aviso], [real.informacoes_da_empresa, real.aviso]);
+  assert.deepEqual([prova.informacoes_da_empresa, prova.aviso, prova.cuidados], [real.informacoes_da_empresa, real.aviso, real.cuidados]);
   assert.equal(lida.content.filter(c => c.type === 'image').length, 1);
   assert.doesNotMatch(lida.content[0].text, /\bprova\b|teste/i);
   const fotos = () => JSON.stringify(['manitinha_pedidos', 'manitinha_memorias', 'manitinha_emocoes', 'manitinha_leituras', 'secretaria_itens'].map(x => d.prepare('SELECT * FROM ' + x).all()));

@@ -30,7 +30,7 @@ export async function lerProva(db, prova, textos) {
       ...(c.do_dono ? { rotina_dele: { acordar: 'não combinado', dormir: 'não combinado' } } : {
         quem_e: { cadastro: c.cadastro, historico: { primeira_mensagem: deManaus(c.mensagens[0].em), mensagens_da_pessoa: c.historico.pessoa, mensagens_da_equipe: c.historico.equipe, ultima_da_equipe: c.historico.equipe ? deManaus(c.mensagens.find(m => m.de === 'equipe')?.em ?? c.agora - 30 * 864e5) : 'a equipe nunca escreveu' } },
       }),
-      ...(c.do_dono ? {} : { se_mandar_comprovante: textos.comprovante }),
+      ...(c.do_dono ? {} : { se_mandar_comprovante: textos.comprovante, cuidados: textos.cuidados }),
       seu_cerebro: {
         seu_humor: SENTIMENTOS.tranquila ?? Object.values(SENTIMENTOS)[0],
         proximidade: c.mensagens.some(m => m.de === 'manitinha') ? 'vocês estão se conhecendo' : 'primeira conversa com você',
