@@ -27,6 +27,35 @@ function banco(env) {
   return env.CRM_DB;
 }
 
+// "2026-12-28T09:00" em Manaus (UTC-4 o ano inteiro).
+const paraLocal = ms => new Date(ms - 4 * 3600e3).toISOString().slice(0, 16);
+function lerQuando(valor) {
+  const v = requireText(valor, 'quando', { max: 16, required: false });
+  if (!v) return null;
+  const ms = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(v) ? Date.parse(`${v}:00-04:00`) : NaN;
+  if (!Number.isFinite(ms) || paraLocal(ms) !== v) throw new McpError('Campo inválido: quando deve ser AAAA-MM-DDTHH:MM', 'campo_invalido');
+  if (ms <= Date.now()) throw new McpError('Campo inválido: quando já passou', 'campo_invalido');
+  return v;
+}
+
+// O CRM confere tudo de novo antes de gravar (packages/shared/secretaria.ts).
+function lerAnotacoes(args) {
+  const agenda = Array.isArray(args.agenda) ? args.agenda : [];
+  if (agenda.length > 5) throw new McpError('Campo inválido: no máximo 5 itens em agenda', 'campo_invalido');
+  return {
+    resumo: requireText(args.resumo, 'resumo', { max: 500, required: false }) || '',
+    prazo: requireText(args.prazo, 'prazo', { max: 100, required: false }) || '',
+    urgente: args.urgente === true,
+    agenda: agenda.map(i => ({
+      titulo: requireText(i?.titulo, 'titulo', { max: 120 }),
+      detalhe: requireText(i?.detalhe, 'detalhe', { max: 500, required: false }) || '',
+      quando: lerQuando(i?.quando),
+      avisar_antes_min: Math.min(Math.max(Math.trunc(Number(i?.avisar_antes_min)) || 0, 0), 10080),
+    })),
+    concluir: (Array.isArray(args.concluir) ? args.concluir : []).slice(0, 10).map(id => String(id).slice(0, 64)),
+  };
+}
+
 const deManaus = segundos => new Date(segundos * 1000).toLocaleString('pt-BR', { timeZone: 'America/Manaus', dateStyle: 'short', timeStyle: 'short' });
 
 const MAX_FOTOS = 4, MAX_FOTO = 3.5 * 1024 * 1024;
@@ -67,18 +96,22 @@ async function avisarCrm(env, id) {
 async function lerPedido(env, args) {
   const db = banco(env);
   const id = lerId(args.id);
-  const pedido = await db.prepare('SELECT phone, situacao, texto, ultima_ts FROM manitinha_pedidos WHERE id = ?').bind(id).first();
+  const pedido = await db.prepare('SELECT phone, situacao, texto, ultima_ts, do_dono FROM manitinha_pedidos WHERE id = ?').bind(id).first();
   if (!pedido) throw new McpError('Pedido não encontrado', 'nao_encontrado');
   // Pedido encerrado nao mostra mais a conversa.
   if (pedido.situacao !== 'aguardando_texto' || pedido.texto) {
     return { text: JSON.stringify({ situacao: pedido.texto && pedido.situacao === 'aguardando_texto' ? 'texto já recebido' : SITUACOES[pedido.situacao], orientacao: 'Nada a fazer. Encerre.' }) };
   }
-  const [contato, config, achadas, feito, lidas] = await Promise.all([
+  const [contato, config, achadas, feito, lidas, agenda] = await Promise.all([
     db.prepare("SELECT COALESCE(NULLIF(apelido, ''), name, push_name) AS nome FROM whatsapp_chats WHERE phone = ?").bind(pedido.phone).first(),
     db.prepare("SELECT value ->> 'informacoes' AS informacoes FROM settings WHERE key = 'manitinha'").first(),
     db.prepare("SELECT id, body, timestamp, from_me, autor, media, quoted FROM whatsapp_messages WHERE phone = ? AND body <> '' ORDER BY timestamp DESC, id DESC LIMIT 40").bind(pedido.phone).all(),
     db.prepare("SELECT MAX(ultima_ts) AS ts FROM manitinha_pedidos WHERE phone = ? AND situacao IN ('enviada', 'passou_para_mim')").bind(pedido.phone).first(),
     db.prepare('SELECT id, timestamp, estado, texto FROM manitinha_leituras WHERE phone = ? ORDER BY timestamp DESC LIMIT 40').bind(pedido.phone).all(),
+    // A agenda inteira so aparece quando quem escreve e o dono (quem decide e o CRM).
+    pedido.do_dono
+      ? db.prepare("SELECT id, titulo, detalhe, quando, nome, situacao FROM secretaria_itens WHERE situacao = 'aberto' ORDER BY quando IS NULL, quando LIMIT 40").all()
+      : db.prepare("SELECT titulo, quando, situacao FROM secretaria_itens WHERE phone = ? AND situacao IN ('sugerido', 'aberto') ORDER BY quando LIMIT 10").bind(pedido.phone).all(),
   ]);
   const nome = String(contato?.nome || '').trim();
   const mensagens = (achadas.results || []).reverse();
@@ -123,7 +156,9 @@ async function lerPedido(env, args) {
   return {
     text: JSON.stringify({
       situacao: 'aguardando_texto',
-      agora_em_manaus: deManaus(Date.now() / 1000),
+      quem_escreve: pedido.do_dono ? 'thiago' : 'cliente',
+      agora_em_manaus: `${paraLocal(Date.now())} (${new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Manaus', weekday: 'long' })})`,
+      agenda: (agenda.results || []).map(i => ({ ...i, quando: i.quando ? paraLocal(Date.parse(i.quando)) : 'sem data', situacao: i.situacao === 'sugerido' ? 'esperando o Thiago confirmar' : 'marcado' })),
       // Sem nome, o WhatsApp as vezes mostra o proprio numero no lugar.
       contato: /\d{6,}/.test(nome.replace(/[\s()+-]/g, '')) ? '' : nome.slice(0, 80),
       informacoes_da_empresa: config?.informacoes || '',
@@ -149,9 +184,9 @@ async function responder(env, args) {
   const texto = requireText(args.texto, 'texto', { max: 1000, required: !passa }) || VOU_CONFIRMAR;
   const motivo = requireText(args.motivo, 'motivo', { max: 300, required: passa });
   const { meta } = await db.prepare(
-    `UPDATE manitinha_pedidos SET acao = ?, texto = ?, motivo = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    `UPDATE manitinha_pedidos SET acao = ?, texto = ?, motivo = ?, anotacoes = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL`
-  ).bind(acao, texto, motivo || null, id).run();
+  ).bind(acao, texto, motivo || null, JSON.stringify(lerAnotacoes(args)), id).run();
   if (!meta?.changes) throw new McpError('Este pedido não está mais aguardando texto. Encerre sem tentar de novo.', 'pedido_fechado');
   await avisarCrm(env, id);
   return { text: 'Texto recebido. O CRM confere e envia. Encerre.' };
@@ -177,6 +212,22 @@ export const MANITINHA_TOOLS = [
         acao: { type: 'string', enum: ['responder', 'passar_para_o_thiago'] },
         texto: { type: 'string', maxLength: 1000, description: 'O que o cliente vai ler' },
         motivo: { type: 'string', maxLength: 300, description: 'Obrigatório ao passar para o Thiago: o que o cliente quer e o que falta saber' },
+        resumo: { type: 'string', maxLength: 500, description: 'Só cliente: quem é, o que quer, o que já contou e o que falta' },
+        prazo: { type: 'string', maxLength: 100, description: 'Só cliente: para quando ele precisa' },
+        urgente: { type: 'boolean' },
+        agenda: {
+          type: 'array', maxItems: 5, description: 'Compromissos e lembretes novos. Do cliente, viram sugestão para o Thiago confirmar',
+          items: {
+            type: 'object', required: ['titulo'], additionalProperties: false,
+            properties: {
+              titulo: { type: 'string', maxLength: 120 },
+              detalhe: { type: 'string', maxLength: 500 },
+              quando: { type: 'string', description: 'AAAA-MM-DDTHH:MM em Manaus. Vazio se for tarefa sem data' },
+              avisar_antes_min: { type: 'integer', description: 'Minutos de antecedência de um aviso extra. 0 se não pediram' },
+            },
+          },
+        },
+        concluir: { type: 'array', maxItems: 10, items: { type: 'string' }, description: 'Só quando é o Thiago: ids da agenda já feitos ou cancelados' },
       },
       required: ['id', 'acao', 'texto', 'motivo'],
     },

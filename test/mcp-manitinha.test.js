@@ -26,7 +26,8 @@ function d1(sql) {
 const FONE = '5592900000001', ID = '11111111-2222-4333-8444-555555555555';
 function ambiente() {
   const CRM_DB = d1(`
-    CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER);
+    CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER DEFAULT 0, anotacoes TEXT);
+    CREATE TABLE secretaria_itens (id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT);
     CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT);
     CREATE TABLE whatsapp_chats (phone TEXT, apelido TEXT, name TEXT, push_name TEXT);
     CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER, autor TEXT, media TEXT, quoted TEXT);
@@ -176,4 +177,28 @@ test('responder avisa o CRM só com o id, e a falha do aviso não atrapalha', as
   t.mock.method(globalThis, 'fetch', async (url, init) => { chamadas.push([url, init.body]); throw new Error('fora'); });
   assert.ok(!(await chamar(env, 'manitinha_responder', { id: ID, acao: 'responder', texto: 'Oi!', motivo: '' })).isError);
   assert.deepEqual(chamadas, [['https://crm.exemplo/api/manitinha/pronto', JSON.stringify({ pedido: ID })]]);
+});
+
+test('agenda: cliente só vê a dele, o dono vê a inteira', async () => {
+  const env = ambiente(), { d } = env.CRM_DB;
+  d.exec(`INSERT INTO secretaria_itens VALUES ('i1', 'Reunião', NULL, '2027-01-05T14:00:00.000Z', 'Ana', 'sugerido', '${FONE}'), ('i2', 'Assunto de outro', NULL, NULL, 'Bia', 'aberto', '5592900000002')`);
+  const ler = async () => JSON.parse((await chamar(env, 'manitinha_ler_pedido', PEDIDO)).content[0].text);
+  const cliente = await ler();
+  assert.deepEqual([cliente.quem_escreve, cliente.agenda], ['cliente', [{ titulo: 'Reunião', quando: '2027-01-05T10:00', situacao: 'esperando o Thiago confirmar' }]]);
+  d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
+  const dono = await ler();
+  assert.deepEqual([dono.quem_escreve, dono.agenda.map(i => i.id)], ['thiago', ['i2']]);
+});
+
+test('anotações: guarda para o CRM conferir e recusa data errada sem perder o pedido', async () => {
+  const env = ambiente();
+  const base = { id: ID, acao: 'responder', texto: 'Anotado', motivo: '' };
+  for (const quando of ['amanhã', '2027-02-31T10:00', '2020-01-01T10:00']) {
+    const r = await chamar(env, 'manitinha_responder', { ...base, agenda: [{ titulo: 'x', quando }] });
+    assert.match(r.content[0].text, /inválido/);
+  }
+  assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, resumo: 'Quer logo', urgente: true, agenda: [{ titulo: 'Ligar', quando: '2099-01-05T09:00', phone: '5592' }], concluir: ['a'] })).isError);
+  assert.deepEqual(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos').get().anotacoes), {
+    resumo: 'Quer logo', prazo: '', urgente: true, agenda: [{ titulo: 'Ligar', detalhe: '', quando: '2099-01-05T09:00', avisar_antes_min: 0 }], concluir: ['a'],
+  });
 });
