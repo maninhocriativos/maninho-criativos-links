@@ -207,18 +207,19 @@ async function lerPedido(env, args) {
 async function responder(env, args) {
   const db = banco(env);
   const id = lerId(args.id);
-  const pedida = oneOf(args.acao, ['responder', 'passar_para_o_thiago', 'ficar_quieta'], 'acao');
-  const calada = pedida === 'ficar_quieta';
-  if (calada && (await db.prepare('SELECT do_dono FROM manitinha_pedidos WHERE id = ?').bind(id).first())?.do_dono) throw new McpError('Campo inválido: quem escreveu foi o Thiago, responda a ele', 'campo_invalido');
+  const pedida = oneOf(args.acao, ['responder', 'passar_para_o_thiago', 'falar_com_conhecido', 'ficar_quieta'], 'acao');
+  const calada = pedida === 'ficar_quieta', pessoal = pedida === 'falar_com_conhecido';
+  if ((calada || pessoal) && (await db.prepare('SELECT do_dono FROM manitinha_pedidos WHERE id = ?').bind(id).first())?.do_dono) throw new McpError('Campo inválido: quem escreveu foi o Thiago, responda a ele', 'campo_invalido');
   // Calada e um "passar" com a marca nas anotacoes: o CRM nao envia nada.
-  const acao = calada ? 'passar_para_o_thiago' : pedida;
+  // Conhecido e um "responder" marcado: o CRM envia e deixa a conversa com o Thiago.
+  const acao = calada ? 'passar_para_o_thiago' : pessoal ? 'responder' : pedida;
   const passa = acao === 'passar_para_o_thiago';
   const texto = calada ? '(sem resposta)' : requireText(args.texto, 'texto', { max: 1000, required: !passa }) || VOU_CONFIRMAR;
-  const motivo = requireText(args.motivo, 'motivo', { max: 300, required: passa });
+  const motivo = requireText(args.motivo, 'motivo', { max: 300, required: passa || pessoal });
   const { meta } = await db.prepare(
     `UPDATE manitinha_pedidos SET acao = ?, texto = ?, motivo = ?, anotacoes = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL`
-  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true } : lerAnotacoes(args)), id).run();
+  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true } : pessoal ? { pessoal: true } : lerAnotacoes(args)), id).run();
   if (!meta?.changes) throw new McpError('Este pedido não está mais aguardando texto. Encerre sem tentar de novo.', 'pedido_fechado');
   await avisarCrm(env, id);
   return { text: 'Texto recebido. O CRM confere e envia. Encerre.' };
@@ -241,9 +242,9 @@ export const MANITINHA_TOOLS = [
       type: 'object',
       properties: {
         id: { type: 'string', description: 'O mesmo id do pedido' },
-        acao: { type: 'string', enum: ['responder', 'passar_para_o_thiago', 'ficar_quieta'], description: 'ficar_quieta: assunto pessoal ou que não é da Maninho. Nada é enviado e a conversa fica com o Thiago' },
+        acao: { type: 'string', enum: ['responder', 'passar_para_o_thiago', 'falar_com_conhecido', 'ficar_quieta'], description: 'falar_com_conhecido: família ou amigo do Thiago. O texto é enviado e a conversa continua marcada para ele. ficar_quieta: não é com você nem é atendimento. Nada é enviado e a conversa fica com o Thiago' },
         texto: { type: 'string', maxLength: 1000, description: 'O que a pessoa vai ler. Vazio em ficar_quieta' },
-        motivo: { type: 'string', maxLength: 300, description: 'Obrigatório ao passar para o Thiago e em ficar_quieta: quem parece ser, o que o cliente quer e o que falta saber' },
+        motivo: { type: 'string', maxLength: 300, description: 'Obrigatório ao passar para o Thiago, em falar_com_conhecido e em ficar_quieta: quem parece ser, o que o cliente quer e o que falta saber' },
         resumo: { type: 'string', maxLength: 500, description: 'Só cliente: quem é, o que quer, o que já contou e o que falta' },
         prazo: { type: 'string', maxLength: 100, description: 'Só cliente: para quando ele precisa' },
         urgente: { type: 'boolean' },

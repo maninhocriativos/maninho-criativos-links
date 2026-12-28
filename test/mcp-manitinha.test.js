@@ -231,3 +231,14 @@ test('ficar_quieta: exige motivo, marca calada, e não vale para o dono', async 
   const dono = ambiente(); dono.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
   assert.equal((await chamar(dono, 'manitinha_responder', args)).isError, true);
 });
+
+test('falar_com_conhecido: envia como resposta, marca pessoal, exige motivo e não vale para o dono', async () => {
+  const env = ambiente();
+  const args = { id: ID, acao: 'falar_com_conhecido', texto: 'Ele já te responde', motivo: 'Mãe', resumo: 'não guardar' };
+  assert.equal((await chamar(env, 'manitinha_responder', { ...args, motivo: '' })).isError, true);
+  assert.ok(!(await chamar(env, 'manitinha_responder', args)).isError);
+  const p = env.CRM_DB.d.prepare('SELECT acao, texto, anotacoes FROM manitinha_pedidos').get();
+  assert.deepEqual([p.acao, p.texto, p.anotacoes], ['responder', 'Ele já te responde', '{"pessoal":true}']);
+  const dono = ambiente(); dono.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
+  assert.equal((await chamar(dono, 'manitinha_responder', args)).isError, true);
+});
