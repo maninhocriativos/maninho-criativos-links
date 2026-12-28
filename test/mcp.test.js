@@ -293,7 +293,7 @@ test('cada ferramenta de escrita tem um executor correspondente', () => {
     assert.equal(typeof EXECUTORS[executor], 'function', `sem executor para ${executor}`);
   }
   // Estas so existem na porta da Manitinha.
-  const daManitinha = ['crm.manitinha.aprender', 'crm.reuniao.marcar', 'crm.reuniao.cancelar'];
+  const daManitinha = ['crm.manitinha.aprender', 'crm.reuniao.marcar', 'crm.reuniao.cancelar', 'crm.manitinha.conversa', 'crm.sistema.ajustar', 'crm.sistema.permissao', 'crm.erro.resolver'];
   assert.deepEqual(Object.keys(EXECUTORS).sort(), [...new Set(Object.values(ferramentasDeEscrita)), ...daManitinha].sort());
 });
 

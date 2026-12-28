@@ -17,14 +17,14 @@ function ambiente() {
   cria('manitinha_pedidos', 'id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER, anotacoes TEXT, mensagem_id TEXT, iniciativa TEXT, criado_em TEXT');
   cria('manitinha_aprendizados', "id TEXT PRIMARY KEY, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT");
   cria('reunioes', "id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT");
-  cria('manitinha_conversas', 'phone TEXT, esperando_dono INTEGER, motivo TEXT, passou_em TEXT, reativada_em TEXT');
+  cria('manitinha_conversas', 'phone TEXT PRIMARY KEY, ligada INTEGER, ligada_em TEXT, esperando_dono INTEGER NOT NULL DEFAULT 0, motivo TEXT, passou_em TEXT, reativada_em TEXT');
   cria('secretaria_conversas', 'phone TEXT, resumo TEXT');
   cria('manitinha_leituras', 'phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT, criado_em TEXT, PRIMARY KEY (phone, timestamp, id)');
   cria('manitinha_diario', 'id TEXT, tipo TEXT, texto TEXT, criado_em TEXT');
   cria('manitinha_memorias', 'id TEXT, phone TEXT, texto TEXT, criado_em TEXT');
   cria('manitinha_emocoes', 'phone TEXT, sentimento TEXT, intensidade INTEGER, motivo TEXT, em TEXT');
   cria('secretaria_itens', 'id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT');
-  for (const [t, c] of [['whatsapp_messages', 'autor'], ['whatsapp_messages', 'quoted'], ['whatsapp_chats', 'apelido']]) {
+  for (const [t, c] of [['whatsapp_messages', 'autor'], ['whatsapp_messages', 'quoted'], ['whatsapp_chats', 'apelido'], ['whatsapp_chats', 'arquivada'], ['integrations', 'provider'], ['integrations', 'principal']]) {
     if (!b.prepare(`SELECT 1 FROM pragma_table_info('${t}') WHERE name = ?`).get(c)) b.exec(`ALTER TABLE ${t} ADD COLUMN ${c} TEXT`);
   }
   const pedido = (n, ts, dono = 1) => b.prepare("INSERT INTO manitinha_pedidos (id, phone, situacao, ultima_ts, do_dono) VALUES (?, ?, 'aguardando_texto', ?, ?)").run(uuid(n), FONE, ts, dono);
@@ -260,4 +260,58 @@ test('contato já cadastrado e o número do dono não mudam por conversa; permis
   assert.equal((await c.usar('preparar', 1, { acao: 'alterar_cliente', dados: { cliente_id: CLI, observacoes: 'Prefere manhã' } })).erro, false);
   c.env.DB.banco.exec("INSERT INTO mcp_tool_blocked (tool, updated_by) VALUES ('crm.lancamento.alterar', 'x')");
   assert.match((await c.usar('preparar', 1, { acao: 'alterar_lancamento', dados: { id: lanc(1), cancelar: true } })).texto, /desligou/);
+});
+
+const UM = '5592999990000', OUTRA = '5592988887777';
+const daConversa = (c, fone) => c.b.prepare('SELECT ligada, ligada_em, esperando_dono FROM manitinha_conversas WHERE phone = ?').get(fone);
+async function confirmado(c, acao) { await mostrado(c, acao); c.fala(T0 + 20, 'sim'); c.pedido(2, T0 + 20); return c.usar('decidir', 2, { decisao: 'confirmar' }); }
+
+test('travar conversa vale na hora, só naquela, e fica no histórico', async () => {
+  const c = ambiente(); c.pedido(1, T0);
+  c.b.prepare("INSERT INTO manitinha_conversas (phone, esperando_dono, motivo) VALUES (?, 1, 'Pedido')").run(UM);
+  const r = await c.usar('preparar', 1, { acao: 'travar_conversa', dados: { telefone: UM } });
+  assert.match(r.texto, /^Feito: .*travada/);
+  assert.deepEqual([daConversa(c, UM).ligada, daConversa(c, UM).esperando_dono, daConversa(c, OUTRA)], [0, 0, undefined]);
+  assert.deepEqual([c.acao().status, c.acao().auto_executed], ['executed', 1]);
+  assert.match((await c.usar('consultar', 1, { consulta: 'configuracoes' })).texto, new RegExp(UM));
+});
+
+test('travar: cliente, iniciativa dela, permissão desligada, conversa do dono e número em dúvida são recusados', async () => {
+  const TRAVAR = { acao: 'travar_conversa', dados: { telefone: UM } };
+  const tenta = async (muda, dados = TRAVAR.dados, dono = 1) => { const c = ambiente(); c.pedido(1, T0, dono); muda(c); const r = await c.usar('preparar', 1, { acao: 'travar_conversa', dados }); assert.equal(r.erro, true, r.texto); assert.equal(c.b.prepare('SELECT COUNT(*) n FROM manitinha_conversas').get().n, 0); };
+  await tenta(() => {}, TRAVAR.dados, 0);
+  await tenta(c => c.b.exec("UPDATE manitinha_pedidos SET iniciativa = '{}'"));
+  await tenta(c => c.env.DB.banco.exec("INSERT INTO mcp_tool_blocked (tool) VALUES ('crm.manitinha.conversa')"));
+  await tenta(c => c.b.prepare('INSERT INTO whatsapp_chats (phone) VALUES (?)').run(FONE), { telefone: FONE });
+  await tenta(c => c.b.exec("INSERT INTO whatsapp_chats (phone) VALUES ('5511999990000')"), { telefone: '99990000' });
+});
+
+test('liberar, configuração e permissão só mudam depois do sim', async () => {
+  const c = ambiente(); c.b.prepare('INSERT INTO manitinha_conversas (phone, ligada) VALUES (?, 0)').run(UM);
+  assert.match((await confirmado(c, { acao: 'liberar_conversa', dados: { telefone: UM } })).texto, /^Feito/);
+  assert.equal(daConversa(c, UM).ligada, 1); assert.ok(daConversa(c, UM).ligada_em);
+
+  const d = ambiente(); d.b.prepare("INSERT INTO settings (key, value) VALUES ('manitinha', ?)").run('{"ligada":true,"pausaMin":30,"sobrePrivado":"fica"}');
+  const cfg = k => JSON.parse(d.b.prepare('SELECT value FROM settings WHERE key = ?').get(k).value);
+  await mostrado(d, { acao: 'mudar_configuracao', dados: { configuracao: 'pausa_min', valor_novo: 60 } });
+  assert.equal(cfg('manitinha').pausaMin, 30);
+  d.fala(T0 + 20, 'sim'); d.pedido(2, T0 + 20);
+  assert.match((await d.usar('decidir', 2, { decisao: 'confirmar' })).texto, /^Feito/);
+  assert.deepEqual(cfg('manitinha'), { ligada: true, pausaMin: 60, sobrePrivado: 'fica' });
+
+  const e = ambiente(); e.env.DB.banco.exec("INSERT INTO mcp_tool_blocked (tool) VALUES ('crm.recibo.criar')");
+  assert.match((await confirmado(e, { acao: 'mudar_permissao', dados: { permissao: 'crm.recibo.criar', ligar: true } })).texto, /^Feito/);
+  assert.equal(e.env.DB.banco.prepare('SELECT COUNT(*) n FROM mcp_tool_blocked').get().n, 0);
+  assert.equal(e.env.DB.banco.prepare("SELECT mode FROM mcp_tool_policy WHERE tool = 'crm.recibo.criar'").get().mode, 'aprovacao');
+});
+
+test('o que fica na tela: código, Pix, telefones, religar geral e valores fora da faixa', async () => {
+  const c = ambiente(); c.pedido(1, T0); c.b.prepare("INSERT INTO settings (key, value) VALUES ('manitinha', ?)").run('{"ligada":true}');
+  for (const [acao, dados] of [
+    ['mudar_permissao', { permissao: 'codigo.commit', ligar: false }], ['mudar_permissao', { permissao: 'nao.existe', ligar: true }],
+    ['mudar_configuracao', { configuracao: 'pixKey', valor_novo: 'x' }], ['mudar_configuracao', { configuracao: 'expenseAlertPhone', valor_novo: '92988887777' }],
+    ['mudar_configuracao', { configuracao: 'manitinha_ligada', valor_novo: true }], ['mudar_configuracao', { configuracao: 'multa', valor_novo: 50 }],
+    ['mudar_configuracao', { configuracao: 'cobranca_automatica', valor_novo: true }], ['mudar_configuracao', { configuracao: 'horarios_dos_lembretes', valor_novo: ['17:00', '09:00', '13:00'] }],
+  ]) assert.equal((await c.usar('preparar', 1, { acao, dados })).erro, true, JSON.stringify(dados));
+  assert.equal(c.acao(), undefined);
 });

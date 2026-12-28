@@ -274,7 +274,7 @@ async function listarClientes(env, args) {
 async function listarErros(env, args) {
   const onde = oneOf(args.onde, ['todos', 'servidor', 'tela'], 'onde', 'todos');
   const { results } = await crmDb(env).prepare(
-    `SELECT onde, rota, metodo, mensagem, vezes, primeira_em, ultima_em
+    `SELECT impressao, onde, rota, metodo, mensagem, vezes, primeira_em, ultima_em
        FROM erros WHERE ? = 'todos' OR onde = ? ORDER BY ultima_em DESC LIMIT ?`
   ).bind(onde, onde, limite(args.limite, 30)).all();
   if (!results.length) return `## Falhas do CRM (0)\n\nNada quebrou${onde === 'todos' ? '' : ` ${onde === 'tela' ? 'na tela' : 'no servidor'}`}.`;
@@ -295,6 +295,7 @@ async function listarErros(env, args) {
       ['Vezes', l => l.vezes],
       ['Última', l => l.ultima_em?.slice(0, 16).replace('T', ' ')],
       ['Mensagem', l => l.mensagem],
+      ['Código', l => l.impressao],
     ]),
   ].join('\n');
 }

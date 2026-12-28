@@ -10,6 +10,7 @@ import {
   salvarClienteCrm,
 } from './crm-escrita.js';
 import { cancelarReuniao, guardarEnsino, marcarReuniao } from './manitinha-extras.js';
+import { mudarAjuste, mudarConversa, mudarPermissao, resolverErro } from './manitinha-sistema.js';
 
 const ACTION_TTL_HOURS = 72;
 
@@ -37,6 +38,10 @@ export const ACOES = [
   { tool: 'crm.manitinha.aprender', rotulo: 'Guardar o que você ensina à Manitinha', area: 'Manitinha' },
   { tool: 'crm.reuniao.marcar', rotulo: 'Marcar reunião no Google Agenda e enviar o link', area: 'Manitinha' },
   { tool: 'crm.reuniao.cancelar', rotulo: 'Cancelar reunião marcada por ela', area: 'Manitinha' },
+  { tool: 'crm.manitinha.conversa', rotulo: 'Travar, liberar ou arquivar uma conversa', area: 'Manitinha' },
+  { tool: 'crm.sistema.ajustar', rotulo: 'Mudar configurações do sistema', area: 'Manitinha' },
+  { tool: 'crm.sistema.permissao', rotulo: 'Ligar ou desligar outras permissões', area: 'Manitinha' },
+  { tool: 'crm.erro.resolver', rotulo: 'Marcar falha do sistema como resolvida', area: 'Manitinha' },
   { tool: 'cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: 'Clientes e projetos do site' },
   { tool: 'projeto.salvar', rotulo: 'Criar ou atualizar projeto', area: 'Clientes e projetos do site' },
   { tool: 'cobranca.criar', rotulo: 'Criar cobrança', area: 'Financeiro do site' },
@@ -399,6 +404,10 @@ export const EXECUTORS = {
   'crm.manitinha.aprender': guardarEnsino,
   'crm.reuniao.marcar': marcarReuniao,
   'crm.reuniao.cancelar': cancelarReuniao,
+  'crm.manitinha.conversa': mudarConversa,
+  'crm.sistema.ajustar': mudarAjuste,
+  'crm.sistema.permissao': mudarPermissao,
+  'crm.erro.resolver': resolverErro,
   'despesa.criar': criarDespesa,
   'projeto.salvar': salvarProjeto,
   'papelaria.salvar': salvarPapelaria,
