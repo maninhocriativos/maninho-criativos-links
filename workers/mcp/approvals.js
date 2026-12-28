@@ -9,6 +9,7 @@ import {
   enviarLivreCrm, enviarMensagemCrm, criarReciboCrm, enviarReciboCrm, mudarEtapaCrm,
   salvarClienteCrm,
 } from './crm-escrita.js';
+import { cancelarReuniao, guardarEnsino, marcarReuniao } from './manitinha-extras.js';
 
 const ACTION_TTL_HOURS = 72;
 
@@ -33,6 +34,9 @@ export const ACOES = [
   { tool: 'crm.cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: CADASTROS },
   { tool: 'crm.cliente.etapa', rotulo: 'Mudar a etapa do cliente', area: CADASTROS },
   { tool: 'crm.orcamento.atualizar', rotulo: 'Atualizar pedido de orçamento', area: CADASTROS },
+  { tool: 'crm.manitinha.aprender', rotulo: 'Guardar o que você ensina à Manitinha', area: 'Manitinha' },
+  { tool: 'crm.reuniao.marcar', rotulo: 'Marcar reunião no Google Agenda e enviar o link', area: 'Manitinha' },
+  { tool: 'crm.reuniao.cancelar', rotulo: 'Cancelar reunião marcada por ela', area: 'Manitinha' },
   { tool: 'cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: 'Clientes e projetos do site' },
   { tool: 'projeto.salvar', rotulo: 'Criar ou atualizar projeto', area: 'Clientes e projetos do site' },
   { tool: 'cobranca.criar', rotulo: 'Criar cobrança', area: 'Financeiro do site' },
@@ -392,6 +396,9 @@ export const EXECUTORS = {
   'crm.cliente.salvar': salvarClienteCrm,
   'crm.cliente.etapa': mudarEtapaCrm,
   'crm.orcamento.atualizar': atualizarOrcamento,
+  'crm.manitinha.aprender': guardarEnsino,
+  'crm.reuniao.marcar': marcarReuniao,
+  'crm.reuniao.cancelar': cancelarReuniao,
   'despesa.criar': criarDespesa,
   'projeto.salvar': salvarProjeto,
   'papelaria.salvar': salvarPapelaria,

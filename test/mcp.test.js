@@ -292,7 +292,9 @@ test('cada ferramenta de escrita tem um executor correspondente', () => {
   for (const executor of Object.values(ferramentasDeEscrita)) {
     assert.equal(typeof EXECUTORS[executor], 'function', `sem executor para ${executor}`);
   }
-  assert.deepEqual(Object.keys(EXECUTORS).sort(), [...new Set(Object.values(ferramentasDeEscrita))].sort());
+  // Estas so existem na porta da Manitinha.
+  const daManitinha = ['crm.manitinha.aprender', 'crm.reuniao.marcar', 'crm.reuniao.cancelar'];
+  assert.deepEqual(Object.keys(EXECUTORS).sort(), [...new Set(Object.values(ferramentasDeEscrita)), ...daManitinha].sort());
 });
 
 test('metodo desconhecido vira erro JSON-RPC', async () => {

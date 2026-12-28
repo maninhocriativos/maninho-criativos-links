@@ -26,7 +26,9 @@ function d1(sql) {
 const FONE = '5592900000001', ID = '11111111-2222-4333-8444-555555555555';
 function ambiente() {
   const CRM_DB = d1(`
-    CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER DEFAULT 0, anotacoes TEXT);
+    CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER DEFAULT 0, anotacoes TEXT, iniciativa TEXT);
+    CREATE TABLE manitinha_aprendizados (id TEXT PRIMARY KEY, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT);
+    CREATE TABLE reunioes (id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT);
     CREATE TABLE secretaria_itens (id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT);
     CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT);
     CREATE TABLE whatsapp_chats (phone TEXT, apelido TEXT, name TEXT, push_name TEXT);
@@ -202,9 +204,9 @@ test('anotações: guarda para o CRM conferir e recusa data errada sem perder o 
     const r = await chamar(env, 'manitinha_responder', { ...base, agenda: [{ titulo: 'x', quando }] });
     assert.match(r.content[0].text, /inválido/);
   }
-  assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, resumo: 'Quer logo', urgente: true, agenda: [{ titulo: 'Ligar', quando: '2099-01-05T09:00', phone: '5592' }], concluir: ['a'], lembrar: [], esquecer: [], sentimento: null })).isError);
+  assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, resumo: 'Quer logo', urgente: true, agenda: [{ titulo: 'Ligar', quando: '2099-01-05T09:00', phone: '5592' }], nome_da_pessoa: '', duvida: '', concluir: ['a'], lembrar: [], esquecer: [], sentimento: null })).isError);
   assert.deepEqual(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos').get().anotacoes), {
-    resumo: 'Quer logo', prazo: '', urgente: true, agenda: [{ titulo: 'Ligar', detalhe: '', quando: '2099-01-05T09:00', avisar_antes_min: 0 }], concluir: ['a'], lembrar: [], esquecer: [], sentimento: null,
+    resumo: 'Quer logo', prazo: '', urgente: true, agenda: [{ titulo: 'Ligar', detalhe: '', quando: '2099-01-05T09:00', avisar_antes_min: 0 }], nome_da_pessoa: '', duvida: '', concluir: ['a'], lembrar: [], esquecer: [], sentimento: null,
   });
 });
 

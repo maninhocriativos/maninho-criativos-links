@@ -14,8 +14,11 @@ function ambiente() {
   const env = base(), b = env.CRM_DB.banco;
   const ja = new Set(b.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(t => t.name));
   const cria = (nome, sql) => { if (!ja.has(nome)) b.exec(`CREATE TABLE ${nome} (${sql})`); };
-  cria('manitinha_pedidos', 'id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER, anotacoes TEXT, mensagem_id TEXT');
+  cria('manitinha_pedidos', 'id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER, anotacoes TEXT, mensagem_id TEXT, iniciativa TEXT');
+  cria('manitinha_aprendizados', "id TEXT PRIMARY KEY, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT");
+  cria('reunioes', "id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT");
   cria('manitinha_conversas', 'phone TEXT, esperando_dono INTEGER, motivo TEXT, passou_em TEXT');
+  cria('secretaria_conversas', 'phone TEXT, resumo TEXT');
   cria('manitinha_leituras', 'phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT');
   cria('manitinha_memorias', 'id TEXT, phone TEXT, texto TEXT, criado_em TEXT');
   cria('manitinha_emocoes', 'phone TEXT, sentimento TEXT, intensidade INTEGER, motivo TEXT, em TEXT');
@@ -135,4 +138,64 @@ test('cobrar e mandar mensagem só entram na fila depois do sim; cadastro nunca 
 test('o que vale como sim', () => {
   for (const t of ['sim', 'Sim!', 'SIM 👍', 'pode', 'Pode mandar', 'confirmo', 'sim meu amor']) assert.equal(ehSim(t), true, t);
   for (const t of ['', 'não', 'sim?', 'acho que sim', 'pode não', 'ok', 'manda depois', 'sim e cobra o João', 'se ela disser sim manda']) assert.equal(ehSim(t), false, t);
+});
+
+// ── aprender, reuniao e iniciativa ──
+import { horariosLivres } from '../workers/mcp/manitinha-extras.js';
+
+const guarda = (c, k, v) => c.b.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(k, JSON.stringify(v));
+// Daqui a tres dias, 15h em Manaus.
+const DIA = new Date(Date.now() + 3 * 864e5 - 4 * 36e5).toISOString().slice(0, 10), TRES = `${DIA}T15:00`;
+
+test('iniciativa: chega como assunto dela, aceita ficar quieta, e aprender so vale depois do sim', async () => {
+  const c = ambiente(); c.pedido(1, T0);
+  c.b.prepare('UPDATE manitinha_pedidos SET iniciativa = ?').run(JSON.stringify({ tipo: 'aprender', duvida_id: 'd1', pergunta: 'Fazem cardápio?' }));
+  assert.equal(JSON.parse((await c.usar('ler_pedido', 1)).texto).iniciativa.duvida_id, 'd1');
+  await c.usar('preparar', 1, { acao: 'aprender', dados: { pergunta: 'Fazem cardápio?', resposta: 'Sim, por orçamento', duvida_id: 'd1' } });
+  await c.usar('responder', 1, { acao: 'responder', texto: 'Posso guardar?', motivo: '' });
+  c.enviar(1, T0 + 10);
+  assert.equal(c.b.prepare('SELECT COUNT(*) n FROM manitinha_aprendizados').get().n, 0);
+  c.fala(T0 + 20, 'sim'); c.pedido(2, T0 + 20);
+  assert.match((await c.usar('decidir', 2, { decisao: 'confirmar' })).texto, /^Feito/);
+  c.pedido(3, T0 + 30, 0);
+  const cliente = JSON.parse((await c.usar('ler_pedido', 3)).texto);
+  assert.match(cliente.informacoes_da_empresa, /Fazem cardápio\? → Sim, por orçamento/);
+  assert.equal(cliente.iniciativa ?? cliente.google_agenda ?? cliente.reunioes, undefined);
+
+  const q = ambiente(); q.pedido(1, T0);
+  assert.equal((await q.usar('responder', 1, { acao: 'ficar_quieta', texto: '', motivo: 'x' })).erro, true);
+  q.b.exec("UPDATE manitinha_pedidos SET iniciativa = '{}'");
+  assert.equal((await q.usar('responder', 1, { acao: 'ficar_quieta', texto: '', motivo: 'x' })).erro, false);
+});
+
+test('reuniao: precisa do Google, nao marca em cima de outra, e o link vai para quem pediu', async () => {
+  const c = ambiente(); c.pedido(1, T0);
+  const pedir = dados => c.usar('preparar', 1, { acao: 'marcar_reuniao', dados: { inicio: TRES, ...dados } });
+  assert.match((await pedir({})).texto, /não está conectada/);
+  guarda(c, 'google_conta', { em: 'x' });
+  guarda(c, 'google_agenda', { em: new Date().toISOString(), eventos: [{ titulo: 'Dentista', inicio: `${DIA}T14:00:00.000Z`, fim: `${DIA}T15:00:00.000Z` }] });
+  c.b.prepare("INSERT INTO secretaria_itens (id, titulo, situacao, phone, nome) VALUES ('s1', 'Reunião', 'sugerido', ?, 'Ana Lima')").run('559290000002');
+  assert.match((await pedir({ inicio: `${DIA}T10:30` })).texto, /Dentista/);
+  assert.equal((await pedir({ inicio: '2020-01-01T10:00' })).erro, true);
+  assert.equal((await pedir({ sugestao_id: 's1', telefone: FONE })).erro, false);
+  const { preview, payload } = c.acao();
+  assert.match(preview, /Oi Ana! Sua reunião com a Maninho/);
+  assert.equal(JSON.parse(payload).phone, '559290000002');
+  assert.equal(c.b.prepare('SELECT COUNT(*) n FROM reunioes').get().n, 0);
+  await c.usar('responder', 1, { acao: 'responder', texto: 'Marco?', motivo: '' }); c.enviar(1, T0 + 10);
+  c.fala(T0 + 20, 'Sim'); c.pedido(2, T0 + 20);
+  assert.match((await c.usar('decidir', 2, { decisao: 'confirmar' })).texto, /^Feito/);
+  const r = c.b.prepare('SELECT * FROM reunioes').get();
+  assert.deepEqual([r.situacao, r.item_id, r.inicio], ['a_marcar', 's1', new Date(`${TRES}:00-04:00`).toISOString()]);
+  // Cliente ve so horario livre, nunca o que ocupa.
+  c.pedido(3, T0 + 30, 0);
+  const visto = (await c.usar('ler_pedido', 3)).texto;
+  assert.ok(JSON.parse(visto).horarios_livres_para_reuniao.length);
+  assert.doesNotMatch(visto, /Dentista/);
+});
+
+test('horarios livres: dia util, fora do almoco, sem o que ja esta ocupado', () => {
+  const sexta = Date.parse('2027-01-08T12:00:00-04:00');
+  const livres = horariosLivres([{ inicio: '2027-01-11T13:00:00Z', fim: '2027-01-11T14:00:00Z' }], sexta);
+  assert.deepEqual(livres, ['2027-01-08T15:00', '2027-01-08T16:00', '2027-01-11T10:00', '2027-01-11T11:00', '2027-01-12T09:00', '2027-01-12T10:00']);
 });
