@@ -637,7 +637,7 @@ export async function prepararCliente(env, args) {
     if (!dados[campo]) continue;
     if (!telefoneValido(dados[campo])) recusa('Confira o telefone: com DDD, ou com + e o código do país');
     // GUARDAR já normalizado. Validar e gravar o texto cru deixava o cadastro
-    // com a máscara ("(92) 99230-0807") e a conversa do WhatsApp não casava
+    // com a máscara ("(92) 90000-0000") e a conversa do WhatsApp não casava
     // com o cliente, porque a chave de pareamento sai do número completo.
     dados[campo] = normalizarTelefone(dados[campo]);
   }

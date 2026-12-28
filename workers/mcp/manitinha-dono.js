@@ -54,10 +54,13 @@ const ACOES_DO_DONO = {
   lancar: ['crm.lancamento.criar', prepararLancamento],
   // Sem id: por aqui so cadastra. Trocar o telefone de um cliente desviaria cobrancas.
   cadastrar_cliente: ['crm.cliente.salvar', (env, d) => prepararCliente(env, { ...d, id: undefined })],
-  alterar_cliente: ['crm.cliente.salvar', (env, d) => {
+  alterar_cliente: ['crm.cliente.salvar', async (env, d) => {
     if (!d.id && !d.cliente_id) throw new McpError('Informe o cliente_id', 'campo_ausente');
-    soNaTela(d, ['telefone', 'whatsapp', 'email']);
-    return prepararCliente(env, { ...d, id: d.cliente_id || d.id });
+    const id = d.cliente_id || d.id;
+    // Contato vazio pode ser preenchido. O numero conta como um so: por um segundo campo a cobranca tambem mudaria de destino.
+    const c = await env.CRM_DB.prepare('SELECT phone, whatsapp, email FROM clients WHERE id = ?').bind(id).first();
+    soNaTela(d, [...(c?.phone || c?.whatsapp ? ['telefone', 'whatsapp'] : []), ...(c?.email ? ['email'] : [])]);
+    return prepararCliente(env, { ...d, id });
   }],
   mudar_etapa: ['crm.cliente.etapa', prepararEtapa],
   alterar_lancamento: ['crm.lancamento.alterar', prepararAlteracao],

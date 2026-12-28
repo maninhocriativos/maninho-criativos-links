@@ -136,6 +136,19 @@ test('cobrar e mandar mensagem só entram na fila depois do sim; cadastro nunca 
   assert.notEqual(JSON.parse(c.acao().payload).id, CLI);
 });
 
+test('contato vazio do cliente pode ser preenchido; o que já existe não muda', async () => {
+  const c = ambiente(), so = campos => c.b.prepare('UPDATE clients SET phone = ?, whatsapp = ?, email = ? WHERE id = ?').run(...campos, CLI);
+  const pode = async dados => !(await c.usar('preparar', 1, { acao: 'alterar_cliente', dados: { cliente_id: CLI, ...dados } })).erro;
+  c.pedido(1, T0);
+  so(['5592999990000', null, 'a@exemplo.com']);
+  assert.deepEqual([await pode({ email: 'b@exemplo.com' }), await pode({ whatsapp: '92988887777' })], [false, false]);
+  so(['5592999990000', null, null]);
+  assert.deepEqual([await pode({ email: 'b@exemplo.com' }), await pode({ whatsapp: '92988887777' })], [true, false]);
+  so([null, null, null]);
+  assert.equal(await pode({ whatsapp: '92988887777' }), true);
+  assert.equal(c.b.prepare('SELECT email FROM clients WHERE id = ?').get(CLI).email, null, 'sem o sim nada muda');
+});
+
 test('o que vale como sim', () => {
   for (const t of ['sim', 'Sim!', 'SIM 👍', 'pode', 'Pode mandar', 'confirmo', 'sim meu amor']) assert.equal(ehSim(t), true, t);
   for (const t of ['', 'não', 'sim?', 'acho que sim', 'pode não', 'ok', 'manda depois', 'sim e cobra o João', 'se ela disser sim manda']) assert.equal(ehSim(t), false, t);

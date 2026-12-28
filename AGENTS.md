@@ -167,6 +167,8 @@ Foi feito em Worker próprio de propósito: assim publicar o MCP nunca mexe no s
 
   - **Controlar o sistema (2026-12-28, `manitinha-sistema.js`):** `travar_conversa` vale **na hora**, sem o "sim": é a única, porque só cala ela mesma (grava `manitinha_conversas.ligada = 0`, igual à chave da tela), e nunca numa iniciativa dela nem na conversa do dono. Liberar, arquivar, `mudar_configuracao` (lista fechada `AJUSTES`), `mudar_permissao` e `resolver_erro` esperam o "sim". Pix, telefones, senhas, acessos da equipe, código, publicação, modo "direto" e religar a chave geral seguem só na tela. Ordem: este Worker, depois a rotina do Claude.
 
+  - **Contato vazio (2026-12-28):** `alterar_cliente` preenche e-mail, telefone ou WhatsApp que estejam vazios, com o "sim". O que já existe segue só na tela, e o número conta como um só campo.
+
 **A tela e o login ficam no CRM.** Ele chama este Worker por service binding (`ASSISTENTE`, classe `Painel` em `index.js`, funções em `painel.js`), que não tem endereço público. `/oauth/authorize` só confere o pedido e manda para `crm…/conectar`; o CRM faz o login e devolve a decisão. `public/mcp.html` e `/aprovacoes` só redirecionam. As APIs antigas do painel (`mcp-actions.js`, `mcp-policy.js`, `mcp-access.js`) continuam e importam os mesmos executores. **Publique o Worker antes do CRM.** Para testar os dois juntos, use a mesma versão do wrangler nos dois, senão o binding dá "Network connection lost".
 
 Arquivos:
