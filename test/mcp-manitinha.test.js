@@ -1,4 +1,4 @@
-// Porta /manitinha/mcp: duas ferramentas, um pedido por vez, e nenhum caminho para o resto.
+// Porta /manitinha/mcp: um pedido por vez, e o CRM so quando o pedido e do dono.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
@@ -42,6 +42,7 @@ function ambiente() {
   grava.run('5592900000002', 2000, 'z', 'conversa de outra pessoa', 0, null);
   const DB = d1(`
     CREATE TABLE mcp_audit (kind, tool, detail, subject);
+    CREATE TABLE mcp_actions (id TEXT, tool TEXT, title TEXT, preview TEXT, requested_by TEXT, status TEXT, decided_at TEXT, created_at TEXT);
     CREATE TABLE rate_limits (key TEXT, bucket INTEGER, count INTEGER, PRIMARY KEY (key, bucket));
     CREATE TABLE mcp_oauth_clients (client_id, client_secret_hash, client_name, redirect_uris);
     CREATE TABLE mcp_oauth_codes (code_hash, client_id, redirect_uri, code_challenge, scope, subject, expires_at);
@@ -51,10 +52,10 @@ function ambiente() {
 }
 const chamar = async (env, name, args) => (await handleRpc({ id: 1, method: 'tools/call', params: { name, arguments: args } }, env, { subject: 'x' }, 'manitinha')).result;
 
-test('a porta tem só as duas ferramentas, e a principal não as conhece', async () => {
+test('a porta tem só as ferramentas dela, e a principal não as conhece', async () => {
   const env = ambiente();
   const { result } = await handleRpc({ id: 1, method: 'tools/list' }, env, {}, 'manitinha');
-  assert.deepEqual(result.tools.map(t => t.name), ['manitinha_ler_pedido', 'manitinha_responder']);
+  assert.deepEqual(result.tools.map(t => t.name), ['manitinha_ler_pedido', 'manitinha_responder', 'manitinha_consultar', 'manitinha_preparar', 'manitinha_decidir']);
   assert.ok(!ALL_TOOLS.some(t => t.name.startsWith('manitinha')));
   for (const nome of ['crm_listar_clientes', 'aprovar_acao', 'crm_propor_resposta']) assert.equal((await chamar(env, nome, {})).isError, true);
 });
