@@ -347,7 +347,7 @@ Projeto Pages **próprio** (`maninho-criativos`), em `site/`: `site/public` (HTM
 - **Vídeo:** ainda não existe. A capa abre uma janela avisando que está em produção. Para ligar, ponha o caminho em `data-video` no `index.html` (a CSP só aceita arquivo do próprio site; YouTube/Vimeo exigem ajustar `_headers` e `script.js`).
 - CSS e JS são referenciados com `?v=N`; imagens em `/assets` ficam 7 dias em cache, então imagem trocada precisa de nome novo.
 - O `.pages.dev` sai com `noindex`; o www é o endereço indexável.
-- **Política de privacidade do app Google (2026-12-28, publicada em `/privacidade`):** `privacidade.html` + `privacidade.css`, em px. O Google a exige para publicar o app Maninho (Agenda, Meet e envio de e-mail do CRM). Descreve o que o CRM faz de verdade com os dados: mudou `google.ts` ou `emails.ts` lá, mude aqui. A do Hub é outra, só do Instagram.
+- **Política de privacidade do app Google (2026-12-28, publicada em `/privacidade`):** `privacidade.html` + `privacidade.css`, em px. O Google a exige para publicar o app Maninho (Agenda, Meet, envio de e-mail e, desde 2026-12-28, Drive do CRM). Descreve o que o CRM faz de verdade com os dados: mudou `google.ts` ou `emails.ts` lá, mude aqui. A do Hub é outra, só do Instagram.
 
 ## 7.9 Página de links (`links.maninhocriativos.com.br`)
 
