@@ -3,6 +3,7 @@
 // Em pedido de cliente, tudo aqui fica preso ao telefone do pedido. Quem garante e este arquivo, nao a instrucao.
 // Quem grava e o CRM (functions/api/_lib/ficha.ts): ele decide quem disse pela mensagem apontada.
 
+import { provaAberta } from './manitinha-provas.js';
 import { McpError, oneOf, requireText } from './_shared.js';
 import { naoGuardar } from './cerebro.js';
 import { acharConversa } from './crm.js';
@@ -208,6 +209,8 @@ export const ferramentaDeMemoria = lerId => ({
   handler: async (env, a) => {
     if (!env.CRM_DB) throw new McpError('O banco do CRM não está ligado', 'sem_banco');
     const pedido = await env.CRM_DB.prepare("SELECT phone, do_dono FROM manitinha_pedidos WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL").bind(lerId(a.id)).first();
+    // Numa prova nao ha conversa para procurar.
+    if (!pedido && (await provaAberta(env.CRM_DB, lerId(a.id)))) return { text: 'Nada encontrado com essas palavras.' };
     if (!pedido) throw new McpError('Este pedido não está mais aberto. Encerre.', 'pedido_fechado');
     return buscar(env, pedido, a);
   },

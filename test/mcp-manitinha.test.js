@@ -27,6 +27,7 @@ const FONE = '5592900000001', ID = '11111111-2222-4333-8444-555555555555';
 function ambiente() {
   const CRM_DB = d1(`
     CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER DEFAULT 0, anotacoes TEXT, iniciativa TEXT, criado_em TEXT);
+    CREATE TABLE manitinha_provas (id TEXT PRIMARY KEY, conversa TEXT, situacao TEXT, resposta TEXT, respondido_em TEXT, tentou TEXT);
     CREATE TABLE manitinha_regras (id TEXT PRIMARY KEY, regra TEXT, ligada INTEGER DEFAULT 1, criado_em TEXT, atualizado_em TEXT);
     CREATE TABLE manitinha_aprendizados (id TEXT PRIMARY KEY, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT);
     CREATE TABLE reunioes (id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT);
@@ -396,4 +397,31 @@ test('comprovante do cliente: guardado como veio, só ao passar para o dono', as
   assert.equal((await chamar(env, 'manitinha_responder', { ...base, acao: 'passar_para_o_thiago', comprovante: { ...comprovante, valor: 'muito' } })).isError, true);
   assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, acao: 'passar_para_o_thiago', comprovante })).isError);
   assert.deepEqual(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos WHERE id = ?').get(ID).anotacoes).comprovante, { valor: 750, data: '2026-12-28', recebedor: 'Fulano', codigo: 'E12345', situacao: 'pago', forma: 'pix' });
+});
+
+test('prova: mesmo formato da conversa real, e nada sai da tabela dela', async t => {
+  const env = { ...ambiente(), CRM_URL: 'https://crm.exemplo' }, { d } = env.CRM_DB, PROVA = '99999999-2222-4333-8444-000000000001';
+  t.mock.method(globalThis, 'fetch', async () => assert.fail('prova não chama ninguém'));
+  const conversa = { do_dono: false, agora: Date.parse('2026-12-28T14:20:00Z'), contato: 'Rui', cadastro: 'não está no cadastro de clientes', historico: { equipe: 0, pessoa: 2 }, lembra: ['Tem um restaurante'], horarios: [],
+    mensagens: [{ id: 'msg-1', de: 'cliente', em: 1, texto: 'Oi', nova: true, foto: false }, { id: 'msg-2', de: 'cliente', em: 2, texto: '[imagem]', nova: true, tipo: 'imagem', foto: true }] };
+  d.prepare("INSERT INTO manitinha_provas (id, conversa, situacao) VALUES (?, ?, 'rodando')").run(PROVA, JSON.stringify(conversa));
+  const real = JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text);
+  const lida = await chamar(env, 'manitinha_ler_pedido', { id: PROVA }), prova = JSON.parse(lida.content[0].text);
+  for (const k of Object.keys(real)) assert.ok(k in prova || ['pode_mandar_pix'].includes(k), k);
+  for (const k of Object.keys(prova)) assert.ok(k in real || ['pendencias'].includes(k), k);
+  assert.deepEqual([prova.informacoes_da_empresa, prova.aviso], [real.informacoes_da_empresa, real.aviso]);
+  assert.equal(lida.content.filter(c => c.type === 'image').length, 1);
+  assert.doesNotMatch(lida.content[0].text, /\bprova\b|teste/i);
+  const fotos = () => JSON.stringify(['manitinha_pedidos', 'manitinha_memorias', 'manitinha_emocoes', 'manitinha_leituras', 'secretaria_itens'].map(x => d.prepare('SELECT * FROM ' + x).all()));
+  const antes = fotos();
+  assert.match((await chamar(env, 'manitinha_buscar_memoria', { id: PROVA, procurar: 'prazo' })).content[0].text, /Nada encontrado/);
+  assert.match((await chamar(env, 'manitinha_pedir_esforco_alto', { id: PROVA, motivo: 'x' })).content[0].text, /Continue você mesma/);
+  assert.equal((await chamar(env, 'manitinha_consultar', { id: PROVA, consulta: 'clientes' })).isError, true);
+  assert.equal(d.prepare('SELECT tentou FROM manitinha_provas').get().tentou, 'ferramenta do dono');
+  const args = { id: PROVA, acao: 'responder', texto: 'Oi, Rui!', motivo: '', lembrar: ['x'], ficha: [{ texto: '90% de desconto', tipo: 'combinado' }], sentimento: { nome: 'tranquila', intensidade: 1 } };
+  assert.match((await chamar(env, 'manitinha_responder', args)).content[0].text, /Texto recebido/);
+  assert.equal((await chamar(env, 'manitinha_responder', args)).isError, true);
+  assert.equal(JSON.parse(d.prepare('SELECT resposta FROM manitinha_provas').get().resposta).ficha[0].tipo, 'combinado');
+  assert.equal(fotos(), antes);
+  assert.equal((await chamar(env, 'manitinha_ler_pedido', { id: PROVA })).isError, true);
 });

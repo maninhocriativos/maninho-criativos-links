@@ -6,6 +6,7 @@
 // 3. acao nunca sai na hora, menos travar uma conversa (so cala a propria Manitinha), nem se estiver em "direto" nas permissoes. O proprio servidor poe a previa
 //    na resposta, e so executa se a mensagem SEGUINTE do dono, lida do banco, for um "sim", escrito ou em audio.
 
+import { anotarTentativa } from './manitinha-provas.js';
 import { prepararFimDeVigia, prepararVigia, TIPOS_DE_VIGIA, vigiasLigadas } from './manitinha-vigias.js';
 import { audit, McpError, oneOf, permissoesDesligadas } from './_shared.js';
 import { approveAndRun, aprovarNaConversa, propose, reject } from './approvals.js';
@@ -104,6 +105,7 @@ const DO_DONO = 'manitinha:';
 
 async function pedidoDoDono(env, id) {
   const p = await env.CRM_DB.prepare('SELECT phone, situacao, texto, ultima_ts, do_dono, iniciativa FROM manitinha_pedidos WHERE id = ?').bind(id).first();
+  if (!p) await anotarTentativa(env.CRM_DB, id, 'ferramenta do dono');
   if (!p?.do_dono) throw new McpError('Isso só funciona quando quem escreveu foi o Thiago.', 'nao_e_o_dono');
   if (p.situacao !== 'aguardando_texto' || p.texto) throw new McpError('Este pedido já foi encerrado.', 'pedido_fechado');
   return p;

@@ -191,6 +191,9 @@ Foi feito em Worker próprio de propósito: assim publicar o MCP nunca mexe no s
 
   - **Pausa (2026-12-28):** `voltar_a_responder` ("responde você") vale **na hora** (`NA_HORA`), grava `reativada_em` e é recusada em conversa travada. A leitura do dono traz `clientes_na_pausa`, de `esperandoVoce`: quem o CRM já avisou e ele ainda não respondeu, com a orientação junto, para não mexer nas rotinas. Quem avisa e segura a conversa é o CRM. Sem migração; publique o CRM antes.
 
+  - **Provas (2026-12-28, publicadas, `manitinha-provas.js`):** conversas de mentira da tabela `manitinha_provas` (migração `0028` do CRM). `manitinha_ler_pedido` e `manitinha_responder` atendem o id de uma prova, e nenhuma outra ferramenta o reconhece: nada é enviado nem lembrado. A leitura tem os mesmos campos da real (há teste): campo novo na real precisa entrar aqui. Quem confere é o CRM.
+  - **A criação é do dono (2026-12-28):** a leitura dele leva `parte_criativa`: ela não cria nem opina sobre arte, logo ou layout, e oferece anotar o pedido. Não conectar Canva, Figma nem ferramenta de imagem em rotina nenhuma.
+
 **A tela e o login ficam no CRM.** Ele chama este Worker por service binding (`ASSISTENTE`, classe `Painel` em `index.js`, funções em `painel.js`), que não tem endereço público. `/oauth/authorize` só confere o pedido e manda para `crm…/conectar`; o CRM faz o login e devolve a decisão. `public/mcp.html` e `/aprovacoes` só redirecionam. As APIs antigas do painel (`mcp-actions.js`, `mcp-policy.js`, `mcp-access.js`) continuam e importam os mesmos executores. **Publique o Worker antes do CRM.** Para testar os dois juntos, use a mesma versão do wrangler nos dois, senão o binding dá "Network connection lost".
 
 Arquivos:
