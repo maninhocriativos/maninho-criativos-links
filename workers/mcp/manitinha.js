@@ -9,6 +9,7 @@
 // Aqui so se guarda o texto. Quem confere e envia e o CRM (functions/api/_lib/manitinha.ts).
 
 import { McpError, oneOf, requireText } from './_shared.js';
+import { ALBUM } from './album.js';
 import { SENTIMENTOS, humorDe, passou } from './cerebro.js';
 import { etiquetaDe } from './etiquetas.js';
 import { agendaParaPedido, ensinamentos } from './manitinha-extras.js';
@@ -62,6 +63,7 @@ function lerAnotacoes(args) {
     quer: String(args.quer || '').trim().slice(0, 200),
     detalhes: String(args.detalhes || '').trim().slice(0, 300),
     falta: String(args.falta || '').trim().slice(0, 200),
+    ...(args.sua_foto ? { sua_foto: oneOf(args.sua_foto, Object.keys(ALBUM), 'sua_foto') } : {}),
     agenda: agenda.map(i => ({
       titulo: requireText(i?.titulo, 'titulo', { max: 120 }),
       detalhe: requireText(i?.detalhe, 'detalhe', { max: 500, required: false }) || '',
@@ -171,6 +173,14 @@ async function quemE(db, pedido) {
   };
 }
 
+// As fotos dela, para quando o dono pedir. As que ainda nao foram vem primeiro.
+async function albumDela(db, phone) {
+  const { results } = await db.prepare("SELECT anotacoes ->> 'sua_foto' AS foto, MAX(criado_em) AS em FROM manitinha_pedidos WHERE phone = ? AND situacao = 'enviada' AND anotacoes ->> 'sua_foto' <> '' GROUP BY 1").bind(phone).all();
+  const idas = new Map((results || []).map(r => [r.foto, r.em]));
+  return Object.entries(ALBUM).map(([nome, descricao]) => ({ nome, descricao, ...(idas.has(nome) ? { ja_mandou_em: paraLocal(Date.parse(idas.get(nome))) } : {}) }))
+    .sort((a, b) => (a.ja_mandou_em || '').localeCompare(b.ja_mandou_em || ''));
+}
+
 async function lerPedido(env, args) {
   const db = banco(env);
   const id = lerId(args.id);
@@ -198,6 +208,7 @@ async function lerPedido(env, args) {
   const iniciativa = pedido.do_dono ? json(pedido.iniciativa) : null;
   const quem = pedido.do_dono ? null : await quemE(db, pedido);
   const pendente = pedido.do_dono ? await acaoPendente(env, id) : null;
+  const album = pedido.do_dono && !iniciativa ? await albumDela(db, pedido.phone) : null;
   const nome = String(contato?.nome || '').trim();
   const mensagens = (achadas.results || []).reverse();
   const leituras = new Map((lidas.results || []).map(l => [l.id, l]));
@@ -249,6 +260,7 @@ async function lerPedido(env, args) {
       ...(!pedido.do_dono && conversa?.esperando_dono === 1 ? { ja_passou_para_o_thiago: { motivo: conversa.motivo || '', orientacao: 'O Thiago já foi avisado disto e ainda não respondeu. Continue atendendo com a ação responder: tire dúvidas e junte o que falta. Não repita que vai confirmar com ele. Só passe de novo se surgir um assunto diferente que dependa dele.' } } : {}),
       ...(!pedido.do_dono && Date.parse(conversa?.reativada_em || '') > Date.now() - 3600000 ? { o_thiago_liberou: 'O Thiago pediu que você responda esta conversa agora. Não use ficar_quieta.' } : {}),
       seu_cerebro: cerebro,
+      ...(album ? { seu_album: album } : {}),
       ...(pendente ? { acao_pendente: pendente } : {}),
       agora_em_manaus: `${paraLocal(Date.now())} (${new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Manaus', weekday: 'long' })})`,
       agenda: (agenda.results || []).map(i => ({ ...i, quando: i.quando ? paraLocal(Date.parse(i.quando)) : 'sem data', situacao: i.situacao === 'sugerido' ? 'esperando o Thiago confirmar' : 'marcado' })),
@@ -280,6 +292,7 @@ async function responder(env, args) {
   const pedido = await db.prepare('SELECT do_dono, iniciativa FROM manitinha_pedidos WHERE id = ?').bind(id).first();
   const doDono = Boolean(pedido?.do_dono);
   if (doDono && (pessoal || (calada && !pedido.iniciativa))) throw new McpError('Campo inválido: quem escreveu foi o Thiago, responda a ele', 'campo_invalido');
+  if (args.sua_foto && !doDono) throw new McpError('Campo inválido: sua_foto só vale quando quem escreveu foi o Thiago', 'campo_invalido');
   // Calada e um "passar" com a marca nas anotacoes: o CRM nao envia nada.
   // Conhecido e um "responder" marcado: o CRM envia e deixa a conversa com o Thiago.
   const acao = calada ? 'passar_para_o_thiago' : pessoal ? 'responder' : pedida;
@@ -327,6 +340,7 @@ export const MANITINHA_TOOLS = [
         detalhes: { type: 'string', maxLength: 300, description: 'Ao passar para o Thiago: o que ele já contou (ramo, estilo, uso, referência)' },
         falta: { type: 'string', maxLength: 200, description: 'Ao passar para o Thiago: o que ainda falta saber' },
         urgente: { type: 'boolean' },
+        sua_foto: { type: 'string', enum: Object.keys(ALBUM), description: 'Só quando o Thiago pediu uma foto sua: o nome dela em seu_album. Vai junto com o texto, que vira a legenda' },
         agenda: {
           type: 'array', maxItems: 5, description: 'Compromissos e lembretes novos. Do cliente, viram sugestão para o Thiago confirmar',
           items: {

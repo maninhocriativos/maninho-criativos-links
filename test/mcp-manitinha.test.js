@@ -26,7 +26,7 @@ function d1(sql) {
 const FONE = '5592900000001', ID = '11111111-2222-4333-8444-555555555555';
 function ambiente() {
   const CRM_DB = d1(`
-    CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER DEFAULT 0, anotacoes TEXT, iniciativa TEXT);
+    CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER DEFAULT 0, anotacoes TEXT, iniciativa TEXT, criado_em TEXT);
     CREATE TABLE manitinha_aprendizados (id TEXT PRIMARY KEY, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT);
     CREATE TABLE reunioes (id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT);
     CREATE TABLE secretaria_itens (id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT);
@@ -286,4 +286,19 @@ test('sentimento e memória: valem também para conhecido, e sentimento fora da 
   assert.deepEqual(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos').get().anotacoes),
     { pessoal: true, lembrar: ['É tia do Thiago'], esquecer: [], sentimento: { nome: 'carinhosa', intensidade: 3, motivo: '' } });
   assert.equal((await chamar(ambiente(), 'manitinha_responder', { ...base, sentimento: { nome: 'furiosa', intensidade: 1 } })).isError, true);
+});
+
+test('álbum: só o dono vê e pede foto, e as já enviadas vão para o fim', async () => {
+  const env = ambiente();
+  const ler = async () => JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text);
+  const base = { id: ID, acao: 'responder', texto: 'Olha essa', motivo: '' };
+  assert.equal((await ler()).seu_album, undefined);
+  assert.match((await chamar(env, 'manitinha_responder', { ...base, sua_foto: 'selfie' })).content[0].text, /inválido/);
+  env.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
+  assert.ok((await ler()).seu_album.some(f => f.nome === 'selfie' && f.descricao));
+  env.CRM_DB.d.exec(`INSERT INTO manitinha_pedidos (id, phone, situacao, anotacoes, criado_em) VALUES ('antes', '${FONE}', 'enviada', '{"sua_foto":"pose"}', '2026-12-27T10:00:00Z')`);
+  assert.deepEqual((await ler()).seu_album.at(-1), { nome: 'pose', descricao: 'Vestido rosa, mão na cintura', ja_mandou_em: '2026-12-27T06:00' });
+  assert.match((await chamar(env, 'manitinha_responder', { ...base, sua_foto: 'outra' })).content[0].text, /deve ser um de/);
+  assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, sua_foto: 'selfie' })).isError);
+  assert.equal(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos WHERE id = ?').get(ID).anotacoes).sua_foto, 'selfie');
 });
