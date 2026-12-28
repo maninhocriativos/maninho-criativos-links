@@ -191,6 +191,7 @@ Foi feito em Worker próprio de propósito: assim publicar o MCP nunca mexe no s
 
   - **Pausa (2026-12-28):** `voltar_a_responder` ("responde você") vale **na hora** (`NA_HORA`), grava `reativada_em` e é recusada em conversa travada. A leitura do dono traz `clientes_na_pausa`, de `esperandoVoce`: quem o CRM já avisou e ele ainda não respondeu, com a orientação junto, para não mexer nas rotinas. Quem avisa e segura a conversa é o CRM. Sem migração; publique o CRM antes.
 
+  - **Documento inteiro (2026-12-28):** documento novo vai com até 20 mil letras (40 mil somando os da mesma leitura), e o que passa vem com `cortado`, para ela procurar o resto em `manitinha_buscar_memoria`. O que já estava na conversa vem com 900 letras.
   - **Provas (2026-12-28, publicadas, `manitinha-provas.js`):** conversas de mentira da tabela `manitinha_provas` (migração `0028` do CRM). `manitinha_ler_pedido` e `manitinha_responder` atendem o id de uma prova, e nenhuma outra ferramenta o reconhece: nada é enviado nem lembrado. A leitura tem os mesmos campos da real (há teste): campo novo na real precisa entrar aqui. Quem confere é o CRM.
   - **A criação é do dono (2026-12-28):** a leitura dele leva `parte_criativa`: ela não cria nem opina sobre arte, logo ou layout, e oferece anotar o pedido. Não conectar Canva, Figma nem ferramenta de imagem em rotina nenhuma.
 

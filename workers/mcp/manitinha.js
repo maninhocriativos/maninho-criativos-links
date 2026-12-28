@@ -279,6 +279,13 @@ async function lerPedido(env, args) {
   const novas = mensagens.filter(nova).reverse();
   const fotos = await juntarFotos(env, pedido.phone, [...novas, ...novas.map(n => porId.get(json(n.quoted)?.id))], args.fotos_desde, leituras);
 
+  // Documento novo do cliente vai inteiro; varios juntos dividem o espaco, para a leitura nao ficar enorme.
+  let espaco = 40000;
+  const trecho = (texto, inteiro) => {
+    const cabe = inteiro ? Math.max(Math.min(20500, espaco), 1000) : 900;
+    if (inteiro) espaco -= Math.min(texto.length, cabe);
+    return { conteudo: texto.slice(0, cabe), ...(texto.length > cabe ? { cortado: 'Tem mais texto. Se precisar do resto, procure com manitinha_buscar_memoria.' } : {}) };
+  };
   const de = m => (!m.from_me ? 'cliente' : m.autor ? 'manitinha' : 'equipe');
   const anexo = (m, inteiro) => {
     const midia = json(m.media), tipo = midia?.tipo;
@@ -291,7 +298,7 @@ async function lerPedido(env, args) {
     }
     const paginas = fotoDaMensagem(m, fotos, lida, 1200);
     if (paginas) return { tipo, ...(inteiro || paginas.conteudo ? paginas : {}) };
-    if (tipo !== 'imagem' && lida?.estado === 'pronta' && lida.texto) return { ...(tipo ? { tipo } : {}), conteudo: lida.texto.slice(0, inteiro ? 6000 : 600) };
+    if (tipo !== 'imagem' && lida?.estado === 'pronta' && lida.texto) return { ...(tipo ? { tipo } : {}), ...trecho(lida.texto, inteiro) };
     if (tipo) return { tipo, ...(inteiro ? { nao_deu_para_abrir: true } : {}) };
     return lida && inteiro ? { nao_deu_para_abrir: 'o link' } : {};
   };

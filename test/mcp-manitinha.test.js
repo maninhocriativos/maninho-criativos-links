@@ -153,7 +153,7 @@ test('ler: áudio, link e citação chegam em texto; só o que falta responder �
   c.msg('d', 1001, '[áudio]', { media: { tipo: 'audio' } }); c.lida('d', 'falhou');
   c.msg('e', 1002, 'https://x.com'); c.lida('e', 'falhou');
   const { mensagens: [a, b, cc, d, e] } = await c.ler();
-  assert.deepEqual([a.nova, a.conteudo.length, b.nova, b.de], [undefined, 600, undefined, 'manitinha']);
+  assert.deepEqual([a.nova, a.conteudo.length, b.nova, b.de], [undefined, 900, undefined, 'manitinha']);
   assert.deepEqual([cc.nova, cc.conteudo, cc.respondendo_a], [true, 'Quero o segundo', { de: 'manitinha', texto: 'Temos dois modelos' }]);
   assert.deepEqual([d.nao_deu_para_abrir, e.nao_deu_para_abrir], [true, 'o link']);
 });
@@ -424,4 +424,15 @@ test('prova: mesmo formato da conversa real, e nada sai da tabela dela', async t
   assert.equal(JSON.parse(d.prepare('SELECT resposta FROM manitinha_provas').get().resposta).ficha[0].tipo, 'combinado');
   assert.equal(fotos(), antes);
   assert.equal((await chamar(env, 'manitinha_ler_pedido', { id: PROVA })).isError, true);
+});
+
+test('ler: documento novo do cliente vai inteiro, o antigo vem em resumo e diz que tem mais', async () => {
+  const env = ambiente(), { d } = env.CRM_DB, doc = JSON.stringify({ tipo: 'documento', mime: 'application/pdf', nome: 'a.pdf' });
+  d.prepare("UPDATE whatsapp_messages SET media = ? WHERE id IN ('m44', 'm45', 'm10')").run(doc);
+  const guarda = d.prepare("INSERT INTO manitinha_leituras (phone, timestamp, id, estado, texto) VALUES (?, ?, ?, 'pronta', ?)");
+  for (const n of [10, 44, 45]) guarda.run(FONE, 1000 + n, 'm' + n, n + 'x'.repeat(19000) + 'FIM');
+  const { mensagens } = JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text);
+  const de = id => mensagens.find(m => m.id === id), novas = ['m44', 'm45'].map(de).filter(m => m.nova);
+  assert.ok(novas.length); for (const m of novas) { assert.match(m.conteudo, /FIM$/); assert.equal(m.cortado, undefined); }
+  assert.equal(de('m10').conteudo.length, 900); assert.match(de('m10').cortado, /Tem mais/);
 });
