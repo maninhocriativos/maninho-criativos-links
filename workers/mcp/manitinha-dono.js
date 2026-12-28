@@ -4,7 +4,7 @@
 // 1. so funciona num pedido aberto que o CRM marcou como do dono (pelo numero);
 // 2. consultas e acoes sao listas fechadas: nada de pesquisa livre, exclusao, senha, codigo ou publicacao;
 // 3. acao nunca sai na hora, menos travar uma conversa (so cala a propria Manitinha), nem se estiver em "direto" nas permissoes. O proprio servidor poe a previa
-//    na resposta, e so executa se a mensagem SEGUINTE do dono, lida do banco, for um "sim" escrito.
+//    na resposta, e so executa se a mensagem SEGUINTE do dono, lida do banco, for um "sim", escrito ou em audio.
 
 import { audit, McpError, oneOf, permissoesDesligadas } from './_shared.js';
 import { approveAndRun, aprovarNaConversa, propose, reject } from './approvals.js';
@@ -100,7 +100,7 @@ const pendentes = async env => (await env.DB.prepare(
     WHERE status = 'pending' AND decided_at IS NULL AND requested_by LIKE 'manitinha:%' AND created_at > datetime('now', ?) ORDER BY rowid DESC LIMIT 20`
 ).bind(`-${VALIDADE_MIN} minutes`).all()).results || [];
 
-export const blocoDaPrevia = a => `*${a.title}*\n${a.preview}\n\nPosso fazer? Me responde só *sim* ou *não*.`;
+export const blocoDaPrevia = a => `*${a.title}*\n${a.preview}\n\nPosso fazer? Me responde só *sim* ou *não*, escrito ou por áudio.`;
 
 /** A previa que o servidor junta a resposta deste pedido. */
 export async function previaDoPedido(env, id) {
@@ -119,6 +119,18 @@ const ENFEITE = new Set('pode mandar enviar fazer lancar cadastrar cobrar isso a
 export function ehSim(texto) {
   const palavras = String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}\s?]/gu, ' ').trim().split(/\s+/);
   return palavras.length <= 8 && palavras.some(p => SIM.has(p)) && palavras.every(p => SIM.has(p) || ENFEITE.has(p));
+}
+
+// Falando, ninguem diz so "sim": o audio vale se a PRIMEIRA frase for inteira um sim e o resto nao mudar nada.
+// Negacao, correcao, espera ou numero no resto derrubam: ele pode estar pedindo outra coisa. O que roda e sempre a previa que ele viu.
+const FALADO = new Set('oi ola entao beleza perfeito certinho tudo bem obrigado obrigada valeu vai la com certeza fazer confirmar pra mim mim o a'.split(' '));
+const MUDA = /\d|\b(nao|nem|mas|porem|so que|espera|calma|antes|depois|amanha|mud\w*|troc\w*|alter\w*|corrig\w*|coloc\w*|bot[ae]\w*|tir[ae]\w*|acrescent\w*|adicion\w*|cancel\w*|deix\w*|outr[oa]s?|errad[oa]|em vez|ao inves|se)\b/;
+export function ehSimFalado(texto) {
+  const limpo = String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  // "Pode fazer, ta?" e um sim; "pode fazer?" e uma pergunta.
+  const [primeira = '', ...resto] = limpo.replace(/\b(ta|ta bom|ok|viu|ne|beleza)\s*\?/g, '$1.').split(/(?<=[.!?…])\s+/);
+  const palavras = primeira.replace(/[^\p{L}\p{N}\s?]/gu, ' ').trim().split(/\s+/);
+  return palavras.length <= 12 && palavras.some(p => SIM.has(p)) && palavras.every(p => SIM.has(p) || ENFEITE.has(p) || FALADO.has(p)) && !MUDA.test(resto.join(' '));
 }
 
 async function consultar(env, id, args, session) {
@@ -218,13 +230,15 @@ async function decidir(env, id, args, session) {
     throw new McpError('A prévia não chegou ao Thiago. Prepare de novo para ele ver antes.', 'sem_previa');
   }
   const { results } = await env.CRM_DB.prepare(
-    'SELECT body, media FROM whatsapp_messages WHERE phone = ? AND from_me = 0 AND timestamp >= ? AND timestamp <= ? ORDER BY timestamp, id'
+    `SELECT m.body, m.media, m.media ->> 'tipo' AS tipo, l.texto AS ouvido FROM whatsapp_messages m
+       LEFT JOIN manitinha_leituras l ON l.phone = m.phone AND l.timestamp = m.timestamp AND l.id = m.id AND l.estado = 'pronta'
+      WHERE m.phone = ? AND m.from_me = 0 AND m.timestamp >= ? AND m.timestamp <= ? ORDER BY m.timestamp, m.id`
   ).bind(atual.phone, anterior.enviado, atual.ultima_ts).all();
   const falas = results || [];
-  if (!falas.length || falas.some(m => m.media || !ehSim(m.body))) {
-    throw new McpError('Ele ainda não confirmou com um "sim" escrito, sozinho na mensagem. Nada foi feito. Se era um sim em áudio ou junto com outro assunto, peça para escrever só "sim".', 'sem_confirmacao');
+  if (!falas.length || falas.some(m => !(m.tipo === 'audio' ? ehSimFalado(m.ouvido) : !m.media && ehSim(m.body)))) {
+    throw new McpError('Ele ainda não confirmou com um "sim" claro, escrito ou em áudio. Nada foi feito. Se ele pediu mudança, prepare com a mudança. Se era um sim junto com outro assunto, prepare a mesma ação de novo agora, para a prévia voltar, e peça só o "sim". Sem preparar de novo, o próximo "sim" não vale.', 'sem_confirmacao');
   }
-  const { result } = await aprovarNaConversa(env, acao.id, `${session?.subject || 'Thiago'} pela Manitinha`, falas.map(m => m.body).join(' / '));
+  const { result } = await aprovarNaConversa(env, acao.id, `${session?.subject || 'Thiago'} pela Manitinha`, falas.map(m => (m.tipo === 'audio' ? `(áudio) ${m.ouvido}` : m.body)).join(' / ').slice(0, 500));
   await audit(env, 'manitinha_dono', { tool: acao.tool, detail: acao.id, subject: session?.subject || '' });
   return `Feito: ${result}`;
 }
@@ -310,7 +324,7 @@ export const ferramentasDoDono = lerId => [
   {
     name: 'manitinha_decidir',
     title: 'Executar ou cancelar o que o Thiago decidiu',
-    description: 'Só quando há acao_pendente e o Thiago respondeu a ela. O servidor confere o "sim" escrito dele antes de executar.',
+    description: 'Só quando há acao_pendente e o Thiago respondeu a ela. O servidor confere o "sim" dele, escrito ou em áudio, antes de executar.',
     inputSchema: { type: 'object', required: ['id', 'decisao'], properties: { id: ID, decisao: { type: 'string', enum: ['confirmar', 'cancelar'] } } },
     leitura: false,
     handler: (env, a, s) => decidir(env, lerId(a.id), a, s),

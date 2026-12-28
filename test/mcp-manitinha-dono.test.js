@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { handleRpc } from '../workers/mcp/mcp.js';
-import { ehSim } from '../workers/mcp/manitinha-dono.js';
+import { ehSim, ehSimFalado } from '../workers/mcp/manitinha-dono.js';
 import { ambiente as base, id as lanc, linhaDe } from './helpers-mcp-crm.js';
 
 const FONE = '559290000001', CLI = '00000000-0000-4000-8000-0000000000c1';
@@ -152,6 +152,25 @@ test('contato vazio do cliente pode ser preenchido; o que já existe não muda',
 test('o que vale como sim', () => {
   for (const t of ['sim', 'Sim!', 'SIM 👍', 'pode', 'Pode mandar', 'confirmo', 'sim meu amor']) assert.equal(ehSim(t), true, t);
   for (const t of ['', 'não', 'sim?', 'acho que sim', 'pode não', 'ok', 'manda depois', 'sim e cobra o João', 'se ela disser sim manda']) assert.equal(ehSim(t), false, t);
+});
+
+test('sim falado: a primeira frase decide, e pedido de mudança não passa', () => {
+  for (const t of ['Sim.', 'Sim, pode fazer, tá? Tem os dados dele na conversa, verifica lá.', 'Pode mandar, meu amor.', 'Oi Manitinha, pode fazer sim, obrigado!', 'Sim, pode fazer. Valeu!', 'Confirmo.']) assert.equal(ehSimFalado(t), true, t);
+  for (const t of ['', null, 'Não.', 'Não, pode deixar.', 'Pode fazer?', 'Pode ser que ele pague amanhã.', 'Sim, ele pagou ontem.', 'Sim. Mas muda o valor.', 'Sim, pode fazer. Coloca 800 reais.', 'Sim. Espera, esse não.', 'Pode ver se ele pagou?', 'Acho que sim.', 'Beleza.', 'Pode fazer. Só que é outro cliente.']) assert.equal(ehSimFalado(t), false, String(t));
+});
+
+test('áudio do dono confirma a ação; sem transcrição ou com mudança, nada é feito', async () => {
+  const audio = (c, ts, texto) => {
+    c.fala(ts, '[áudio]', '{"tipo":"audio","mime":"audio/ogg"}');
+    c.b.prepare('INSERT INTO manitinha_leituras (phone, timestamp, id, estado, texto) VALUES (?, ?, ?, ?, ?)').run(FONE, ts, `f${ts}[áudio]`, texto ? 'pronta' : 'falhou', texto);
+    c.pedido(2, ts);
+  };
+  for (const [texto, feitos] of [['Sim, pode fazer, tá? Depois te conto.', 0], ['Sim, pode fazer, tá? Está tudo na conversa.', 1], ['Sim. Muda pra 80 reais.', 0], [null, 0]]) {
+    const c = ambiente(); await mostrado(c); audio(c, T0 + 20, texto);
+    const r = await c.usar('decidir', 2, { decisao: 'confirmar' });
+    assert.equal(r.erro, !feitos, r.texto); assert.equal(lancados(c), feitos);
+    if (!feitos) assert.match(r.texto, /prepare a mesma ação de novo/);
+  }
 });
 
 // ── aprender, reuniao e iniciativa ──

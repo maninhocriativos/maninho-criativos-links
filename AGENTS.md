@@ -169,6 +169,8 @@ Foi feito em Worker próprio de propósito: assim publicar o MCP nunca mexe no s
 
   - **Contato vazio (2026-12-28):** `alterar_cliente` preenche e-mail, telefone ou WhatsApp que estejam vazios, com o "sim". O que já existe segue só na tela, e o número conta como um só campo.
 
+  - **O "sim" vale por áudio (2026-12-28):** `ehSimFalado` lê a transcrição de `manitinha_leituras`: a primeira frase tem de ser inteira um sim, e negação, mudança ou número no resto derrubam. Escrito continua com `ehSim`. Áudio encaminhado por ele não se distingue de áudio gravado por ele.
+
   - **Chave Pix (2026-12-28):** com `mandar_pix`, o servidor junta à resposta a chave de Configurações, só para quem tem cobrança em aberto e sempre passando para o dono, porque Pix direto não dá baixa sozinho. O modelo nunca recebe nem escreve a chave. O CRM troca a chave por um cartão com QR Code e pelo copia e cola já com o valor (marca `anotacoes.pix`); se não conseguir, sai a chave. Testes: `test/mcp-manitinha.test.js`. Publicado em 2026-12-28.
 
 **A tela e o login ficam no CRM.** Ele chama este Worker por service binding (`ASSISTENTE`, classe `Painel` em `index.js`, funções em `painel.js`), que não tem endereço público. `/oauth/authorize` só confere o pedido e manda para `crm…/conectar`; o CRM faz o login e devolve a decisão. `public/mcp.html` e `/aprovacoes` só redirecionam. As APIs antigas do painel (`mcp-actions.js`, `mcp-policy.js`, `mcp-access.js`) continuam e importam os mesmos executores. **Publique o Worker antes do CRM.** Para testar os dois juntos, use a mesma versão do wrangler nos dois, senão o binding dá "Network connection lost".
