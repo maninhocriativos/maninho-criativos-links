@@ -10,9 +10,10 @@
 
 import { McpError, oneOf, requireText } from './_shared.js';
 import { ALBUM } from './album.js';
-import { SENTIMENTOS, humorDe, passou } from './cerebro.js';
+import { SENTIMENTOS, carinhoDe, humorDe, passou } from './cerebro.js';
 import { etiquetaDe } from './etiquetas.js';
 import { agendaParaPedido, ensinamentos } from './manitinha-extras.js';
+import { anexosDe, ehFoto, guardarFotosLidas, json, juntarFotos, textoDaFoto } from './manitinha-fotos.js';
 import { acaoPendente, ferramentasDoDono, previaDoPedido } from './manitinha-dono.js';
 
 const SITUACOES = {
@@ -53,7 +54,7 @@ function lerRotina(r) {
 }
 
 // O CRM confere tudo de novo antes de gravar (packages/shared/secretaria.ts).
-function lerAnotacoes(args) {
+function lerAnotacoes(args, doDono) {
   const agenda = Array.isArray(args.agenda) ? args.agenda : [];
   if (agenda.length > 5) throw new McpError('Campo inválido: no máximo 5 itens em agenda', 'campo_invalido');
   return {
@@ -75,6 +76,9 @@ function lerAnotacoes(args) {
     ...(args.rotina && typeof args.rotina === 'object' ? { rotina: lerRotina(args.rotina) } : {}),
     concluir: (Array.isArray(args.concluir) ? args.concluir : []).slice(0, 10).map(id => String(id).slice(0, 64)),
     ...lerCerebro(args),
+    // So a conversa do dono tem diario.
+    ...(doDono && args.diario ? { diario: String(args.diario).trim().slice(0, 300) } : {}),
+    ...(doDono && args.elogio ? { elogio: String(args.elogio).trim().slice(0, 200) } : {}),
   };
 }
 
@@ -95,10 +99,12 @@ function lerCerebro(args) {
 // So as memorias do telefone do pedido. Das outras conversas sai apenas o humor, sem motivo nem de quem veio.
 async function cerebroDe(db, pedido) {
   const agora = Date.now();
-  const [memorias, emocoes, dias] = await Promise.all([
-    db.prepare('SELECT id, texto, criado_em FROM manitinha_memorias WHERE phone = ? ORDER BY criado_em DESC, rowid DESC LIMIT 40').bind(pedido.phone).all(),
-    db.prepare('SELECT phone, sentimento, intensidade, motivo, em FROM manitinha_emocoes WHERE em > ? ORDER BY em DESC LIMIT 200').bind(new Date(agora - 864e5).toISOString()).all(),
+  const [memorias, emocoes, dias, diario] = await Promise.all([
+    db.prepare('SELECT id, texto, criado_em FROM manitinha_memorias WHERE phone = ? ORDER BY criado_em DESC, rowid DESC LIMIT 120').bind(pedido.phone).all(),
+    // O que ela sente com o dono nao colore a conversa de mais ninguem.
+    db.prepare('SELECT phone, sentimento, intensidade, motivo, em FROM manitinha_emocoes WHERE em > ?1 AND (?2 = 1 OR phone NOT IN (SELECT phone FROM manitinha_pedidos WHERE do_dono = 1)) ORDER BY em DESC LIMIT 200').bind(new Date(agora - 864e5).toISOString(), pedido.do_dono ? 1 : 0).all(),
     db.prepare('SELECT COUNT(DISTINCT (timestamp - 14400) / 86400) AS n FROM whatsapp_messages WHERE phone = ? AND from_me = 1 AND autor IS NOT NULL').bind(pedido.phone).first(),
+    pedido.do_dono ? diarioDeVoces(db, agora) : null,
   ]);
   const todas = emocoes.results || [];
   const aqui = todas.find(e => e.phone === pedido.phone && !passou(e, agora));
@@ -107,38 +113,26 @@ async function cerebroDe(db, pedido) {
     seu_humor: SENTIMENTOS[humorDe(todas, agora)],
     ...(aqui ? { como_ficou_com_esta_pessoa: { sentimento: SENTIMENTOS[aqui.sentimento] || '', motivo: aqui.motivo || '' } } : {}),
     proximidade: n === 0 ? 'primeira conversa com você' : n <= 2 ? 'vocês estão se conhecendo' : n <= 9 ? 'vocês já se conhecem' : 'vocês são próximas de tanto conversar',
-    ...(pedido.do_dono ? {} : { o_que_voce_lembra_desta_pessoa: (memorias.results || []).map(m => ({ id: m.id, fato: m.texto, desde: String(m.criado_em).slice(0, 10) })) }),
+    ...(pedido.do_dono ? diario : { o_que_voce_lembra_desta_pessoa: (memorias.results || []).map(m => ({ id: m.id, fato: m.texto, desde: String(m.criado_em).slice(0, 10) })) }),
+  };
+}
+
+// Os ultimos momentos e alguns antigos sorteados, para ela poder lembrar de algo de longe.
+async function diarioDeVoces(db, agora) {
+  const [recentes, elogios] = await Promise.all([
+    db.prepare("SELECT id, texto, criado_em FROM manitinha_diario WHERE tipo = 'momento' ORDER BY criado_em DESC, rowid DESC LIMIT 40").all(),
+    db.prepare("SELECT texto, criado_em AS em FROM manitinha_diario WHERE tipo = 'elogio' ORDER BY criado_em DESC, rowid DESC LIMIT 30").all(),
+  ]);
+  const novos = recentes.results || [], ditos = elogios.results || [];
+  const antigos = novos.length < 40 ? [] : (await db.prepare("SELECT texto, criado_em FROM manitinha_diario WHERE tipo = 'momento' AND criado_em < ? ORDER BY RANDOM() LIMIT 8").bind(novos.at(-1).criado_em).all()).results || [];
+  return {
+    carinho: carinhoDe(ditos, agora),
+    ultimos_elogios_dele: ditos.slice(0, 5).map(e => ({ dia: paraLocal(Date.parse(e.em)).slice(0, 10), o_que_ele_disse: e.texto })),
+    diario_de_voces: [...novos, ...antigos].map(p => ({ dia: paraLocal(Date.parse(p.criado_em)).slice(0, 10), o_que_viveram: p.texto })),
   };
 }
 
 const deManaus = segundos => new Date(segundos * 1000).toLocaleString('pt-BR', { timeZone: 'America/Manaus', dateStyle: 'short', timeStyle: 'short' });
-
-const MAX_FOTOS = 4, MAX_FOTO = 3.5 * 1024 * 1024;
-
-function json(texto) {
-  try { return texto ? JSON.parse(texto) : null; } catch { return null; }
-}
-
-function base64(dados) {
-  const b = new Uint8Array(dados);
-  if (b.toBase64) return b.toBase64();
-  let s = '';
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-
-// O CRM ja baixou a foto antes de chamar a rotina. A chave e a de chaveDaMidia
-// (functions/api/_lib/conversas.ts, no CRM) e sai sempre do telefone do pedido.
-async function buscarFoto(env, phone, m) {
-  const midia = json(m.media);
-  const mimeType = String(midia?.mime || '').split(';')[0].toLowerCase();
-  if (!env.CRM_ARQUIVOS || midia?.tipo !== 'imagem' || !/^image\/(jpeg|png|webp)$/.test(mimeType)) return null;
-  try {
-    const arquivo = await env.CRM_ARQUIVOS.get(`whatsapp/midia/${phone}/${m.timestamp}-${m.id.replace(/[^\w-]/g, '')}`);
-    if (!arquivo || arquivo.size > MAX_FOTO) return null;
-    return { data: base64(await arquivo.arrayBuffer()), mimeType };
-  } catch { return null; }
-}
 
 // Adianta o envio. Se falhar, o relogio de um minuto do CRM faz o mesmo.
 async function avisarCrm(env, id) {
@@ -193,9 +187,9 @@ async function lerPedido(env, args) {
   const [contato, config, achadas, feito, lidas, agenda, cerebro, google, ensinado, conversa] = await Promise.all([
     db.prepare("SELECT COALESCE(NULLIF(apelido, ''), name, push_name) AS nome FROM whatsapp_chats WHERE phone = ?").bind(pedido.phone).first(),
     db.prepare("SELECT value ->> 'informacoes' AS informacoes, value ->> 'sobrePublico' AS publico, value ->> 'sobrePrivado' AS privado, value ->> 'acordar' AS acordar, value ->> 'dormir' AS dormir FROM settings WHERE key = 'manitinha'").first(),
-    db.prepare("SELECT id, body, timestamp, from_me, autor, media, quoted FROM whatsapp_messages WHERE phone = ? AND body <> '' ORDER BY timestamp DESC, id DESC LIMIT 40").bind(pedido.phone).all(),
+    db.prepare("SELECT id, body, timestamp, from_me, autor, media, quoted FROM whatsapp_messages WHERE phone = ? AND body <> '' ORDER BY timestamp DESC, id DESC LIMIT ?").bind(pedido.phone, pedido.do_dono ? 80 : 40).all(),
     db.prepare("SELECT MAX(ultima_ts) AS ts FROM manitinha_pedidos WHERE phone = ? AND situacao IN ('enviada', 'passou_para_mim')").bind(pedido.phone).first(),
-    db.prepare('SELECT id, timestamp, estado, texto FROM manitinha_leituras WHERE phone = ? ORDER BY timestamp DESC LIMIT 40').bind(pedido.phone).all(),
+    db.prepare('SELECT id, timestamp, estado, texto FROM manitinha_leituras WHERE phone = ? ORDER BY timestamp DESC LIMIT 80').bind(pedido.phone).all(),
     // A agenda inteira so aparece quando quem escreve e o dono (quem decide e o CRM).
     pedido.do_dono
       ? db.prepare("SELECT id, titulo, detalhe, quando, nome, situacao FROM secretaria_itens WHERE situacao = 'aberto' ORDER BY quando IS NULL, quando LIMIT 40").all()
@@ -224,20 +218,19 @@ async function lerPedido(env, args) {
     if (m) porId.set(citada, m);
   }
 
-  const fotos = new Map();
   const novas = mensagens.filter(nova).reverse();
-  for (const m of [...novas, ...novas.map(n => porId.get(json(n.quoted)?.id))]) {
-    if (!m || fotos.has(m.id) || fotos.size >= MAX_FOTOS) continue;
-    const dados = await buscarFoto(env, pedido.phone, m);
-    if (dados) fotos.set(m.id, { numero: fotos.size + 1, dados });
-  }
+  const fotos = await juntarFotos(env, pedido.phone, [...novas, ...novas.map(n => porId.get(json(n.quoted)?.id))]);
 
   const de = m => (!m.from_me ? 'cliente' : m.autor ? 'manitinha' : 'equipe');
   const anexo = (m, inteiro) => {
-    const tipo = json(m.media)?.tipo;
+    const midia = json(m.media), tipo = midia?.tipo;
     const lida = leituras.get(m.id);
     const foto = fotos.get(m.id);
-    if (foto) return { tipo, foto: foto.numero };
+    if (foto) return { tipo, foto: foto.numero, id_da_foto: m.id };
+    if (ehFoto(midia)) {
+      const visto = textoDaFoto(lida);
+      return { tipo, ...(visto ? { conteudo: visto.slice(0, 1200) } : inteiro ? { nao_deu_para_abrir: true } : {}) };
+    }
     if (tipo !== 'imagem' && lida?.estado === 'pronta' && lida.texto) return { ...(tipo ? { tipo } : {}), conteudo: lida.texto.slice(0, inteiro ? 6000 : 600) };
     if (tipo) return { tipo, ...(inteiro ? { nao_deu_para_abrir: true } : {}) };
     return lida && inteiro ? { nao_deu_para_abrir: 'o link' } : {};
@@ -280,7 +273,7 @@ async function lerPedido(env, args) {
         ...citacao(m),
       })),
     }, null, 1),
-    anexos: [...fotos.values()].flatMap(f => [{ type: 'text', text: `Foto ${f.numero}:` }, { type: 'image', ...f.dados }]),
+    anexos: anexosDe(fotos),
   };
 }
 
@@ -289,7 +282,7 @@ async function responder(env, args) {
   const id = lerId(args.id);
   const pedida = oneOf(args.acao, ['responder', 'passar_para_o_thiago', 'falar_com_conhecido', 'ficar_quieta'], 'acao');
   const calada = pedida === 'ficar_quieta', pessoal = pedida === 'falar_com_conhecido';
-  const pedido = await db.prepare('SELECT do_dono, iniciativa FROM manitinha_pedidos WHERE id = ?').bind(id).first();
+  const pedido = await db.prepare('SELECT phone, do_dono, iniciativa FROM manitinha_pedidos WHERE id = ?').bind(id).first();
   const doDono = Boolean(pedido?.do_dono);
   if (doDono && (pessoal || (calada && !pedido.iniciativa))) throw new McpError('Campo inválido: quem escreveu foi o Thiago, responda a ele', 'campo_invalido');
   if (args.sua_foto && !doDono) throw new McpError('Campo inválido: sua_foto só vale quando quem escreveu foi o Thiago', 'campo_invalido');
@@ -305,8 +298,10 @@ async function responder(env, args) {
   const { meta } = await db.prepare(
     `UPDATE manitinha_pedidos SET acao = ?, texto = ?, motivo = ?, anotacoes = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL`
-  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args) } : lerAnotacoes(args)), id).run();
+  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args) } : lerAnotacoes(args, doDono)), id).run();
   if (!meta?.changes) throw new McpError('Este pedido não está mais aguardando texto. Encerre sem tentar de novo.', 'pedido_fechado');
+  // Lembrar da foto e um extra: se falhar, a resposta sai do mesmo jeito.
+  await guardarFotosLidas(db, pedido, args.fotos_lidas).catch(e => console.error('[fotos lidas]', e?.message));
   await avisarCrm(env, id);
   return { text: 'Texto recebido. O CRM confere e envia. Encerre.' };
 }
@@ -360,6 +355,12 @@ export const MANITINHA_TOOLS = [
         concluir: { type: 'array', maxItems: 10, items: { type: 'string' }, description: 'Só quando é o Thiago: ids da agenda já feitos ou cancelados' },
         lembrar: { type: 'array', maxItems: 5, items: { type: 'string', maxLength: 300 }, description: 'Fatos importantes que a própria pessoa contou, uma frase cada. Nunca senha, documento, telefone, valor ou assunto de saúde, religião ou política' },
         esquecer: { type: 'array', maxItems: 10, items: { type: 'string' }, description: 'Ids de o_que_voce_lembra_desta_pessoa que mudaram ou que ela pediu para esquecer' },
+        fotos_lidas: {
+          type: 'array', maxItems: 12, description: 'O que cada foto ou print que você viu mostra, para você lembrar depois. Copie o texto importante. Nunca senha, código, cartão ou documento',
+          items: { type: 'object', required: ['id_da_foto', 'texto'], additionalProperties: false, properties: { id_da_foto: { type: 'string', description: 'Copiado da mensagem' }, texto: { type: 'string', maxLength: 800 } } },
+        },
+        diario: { type: 'string', maxLength: 300, description: 'Só quando é o Thiago e houve algo que mereça ser lembrado: uma frase sobre o que vocês viveram nesta conversa' },
+        elogio: { type: 'string', maxLength: 200, description: 'Só quando é o Thiago e ele elogiou ou foi carinhoso com você: o que ele disse, em poucas palavras' },
         sentimento: {
           type: 'object', required: ['nome', 'intensidade'], additionalProperties: false, description: 'Como você ficou com esta conversa',
           properties: {

@@ -19,7 +19,8 @@ function ambiente() {
   cria('reunioes', "id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT");
   cria('manitinha_conversas', 'phone TEXT, esperando_dono INTEGER, motivo TEXT, passou_em TEXT, reativada_em TEXT');
   cria('secretaria_conversas', 'phone TEXT, resumo TEXT');
-  cria('manitinha_leituras', 'phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT');
+  cria('manitinha_leituras', 'phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT, criado_em TEXT, PRIMARY KEY (phone, timestamp, id)');
+  cria('manitinha_diario', 'id TEXT, tipo TEXT, texto TEXT, criado_em TEXT');
   cria('manitinha_memorias', 'id TEXT, phone TEXT, texto TEXT, criado_em TEXT');
   cria('manitinha_emocoes', 'phone TEXT, sentimento TEXT, intensidade INTEGER, motivo TEXT, em TEXT');
   cria('secretaria_itens', 'id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT');
@@ -52,7 +53,7 @@ async function mostrado(c, acao = LANCAR) {
 test('pedido de cliente, encerrado ou inexistente não alcança nada do CRM', async () => {
   const c = ambiente();
   c.pedido(1, T0, 0); c.pedido(2, T0); c.enviar(2, T0);
-  for (const n of [1, 2, 9]) for (const [nome, args] of [['consultar', { consulta: 'clientes' }], ['preparar', LANCAR], ['decidir', { decisao: 'confirmar' }]]) {
+  for (const n of [1, 2, 9]) for (const [nome, args] of [['consultar', { consulta: 'clientes' }], ['ver_conversa', {}], ['preparar', LANCAR], ['decidir', { decisao: 'confirmar' }]]) {
     const r = await c.usar(nome, n, args);
     assert.equal(r.erro, true, `${nome} ${n}`);
     assert.doesNotMatch(r.texto, /Cliente \\\| Um/);
@@ -198,4 +199,65 @@ test('horarios livres: dia util, fora do almoco, sem o que ja esta ocupado', () 
   const sexta = Date.parse('2027-01-08T12:00:00-04:00');
   const livres = horariosLivres([{ inicio: '2027-01-11T13:00:00Z', fim: '2027-01-11T14:00:00Z' }], sexta);
   assert.deepEqual(livres, ['2027-01-08T15:00', '2027-01-08T16:00', '2027-01-11T10:00', '2027-01-11T11:00', '2027-01-12T09:00', '2027-01-12T10:00']);
+});
+
+test('ver conversa: traz mensagens e imagens da pessoa pedida, e respeita a permissão', async () => {
+  const c = ambiente(), OUTRA = '559290000777';
+  c.pedido(1, T0);
+  c.b.prepare('INSERT INTO whatsapp_chats (phone, name, last_ts) VALUES (?, ?, ?)').run(OUTRA, 'Bia', T0);
+  c.b.prepare('INSERT INTO whatsapp_messages (phone, timestamp, id, body, from_me, media) VALUES (?, ?, ?, ?, 0, ?)').run(OUTRA, T0, 'IMG', '[imagem]', '{"tipo":"imagem","mime":"image/jpeg"}');
+  c.env.CRM_ARQUIVOS = { get: async k => (k === `whatsapp/midia/${OUTRA}/${T0}-IMG` ? { size: 1, arrayBuffer: async () => new Uint8Array([4]).buffer } : null) };
+  const pedir = () => handleRpc({ id: 1, method: 'tools/call', params: { name: 'manitinha_ver_conversa', arguments: { id: uuid(1), telefone: OUTRA } } }, c.env, { subject: 'dono' }, 'manitinha');
+  const { content } = (await pedir()).result;
+  assert.deepEqual(content.map(x => x.type), ['text', 'text', 'image']);
+  const lido = JSON.parse(content[0].text);
+  assert.deepEqual([lido.conversa_com, lido.mensagens[0].id_da_foto], ['Bia', 'IMG']);
+  c.env.DB.banco.exec("INSERT INTO mcp_tool_blocked (tool, updated_by) VALUES ('ler.crm.conversas', 'x')");
+  assert.equal((await pedir()).result.isError, true);
+});
+
+test('gerenciar o sistema: baixa, alteração e cancelamento só depois do sim', async () => {
+  const hoje = new Date(Date.now() - 4 * 36e5).toISOString().slice(0, 10);
+  const casos = [
+    [{ acao: 'baixar_cobranca', dados: { id: lanc(1), data_pagamento: hoje, forma_pagamento: 'pix' } }, l => l.status === 'pago'],
+    [{ acao: 'alterar_lancamento', dados: { id: lanc(1), cancelar: true } }, l => l.status === 'cancelado'],
+    [{ acao: 'alterar_lancamento', dados: { id: lanc(1), descricao: 'Nome novo' } }, l => l.description === 'Nome novo'],
+  ];
+  for (const [acao, mudou] of casos) {
+    const c = ambiente(); await mostrado(c, acao);
+    assert.equal(mudou(linhaDe(c.env, 1)), false);
+    c.fala(T0 + 20, 'sim'); c.pedido(2, T0 + 20);
+    assert.match((await c.usar('decidir', 2, { decisao: 'confirmar' })).texto, /^Feito/);
+    assert.equal(mudou(linhaDe(c.env, 1)), true);
+  }
+});
+
+test('cada ação nova devolve prévia, sem gravar nada antes do sim', async () => {
+  const hoje = new Date(Date.now() - 4 * 36e5).toISOString().slice(0, 10), c = ambiente(); c.pedido(1, T0);
+  const DESP = '00000000-0000-4000-8000-0000000000d9';
+  c.b.prepare("INSERT INTO transactions (id, type, description, amount, due_date, competence_date, status, recurrence) VALUES (?, 'saida', 'Internet', 100, '2026-12-10', '2026-12-10', 'pendente', 'monthly')").run(DESP);
+  const foto = () => JSON.stringify(['transactions', 'receipts', 'categories', 'clients', 'whatsapp_schedule', 'settings'].map(t => c.b.prepare(`SELECT * FROM ${t}`).all()));
+  const antes = foto();
+  for (const [acao, dados, ver] of [
+    ['baixar_despesa', { id: DESP, data_pagamento: hoje, forma_pagamento: 'pix' }, /Internet|100,00/], ['gerar_proxima', { id: DESP }, /10\/01\/2027/],
+    ['cobranca_automatica', { cliente_id: CLI, ligar: true }, /ligada/], ['emitir_recibo', { cliente_id: CLI, servico: 'Logo', valor: 500, forma_pagamento: 'pix' }, /500,00/],
+    ['categoria', { tipo: 'despesa', nome: 'Viagem' }, /Viagem/], ['ajustar_avisos', { dias_antes_contas: 5 }, /5/],
+  ]) {
+    const r = await c.usar('preparar', 1, { acao, dados });
+    assert.equal(r.erro, false, `${acao}: ${r.texto}`);
+    assert.match(c.acao().preview, ver, acao);
+  }
+  assert.equal(foto(), antes);
+  for (const consulta of ['mensagens_programadas', 'recibos', 'cobranca_automatica', 'erros_do_sistema']) assert.equal((await c.usar('consultar', 1, { consulta })).erro, false, consulta);
+});
+
+test('contato já cadastrado e o número do dono não mudam por conversa; permissão desligada vale', async () => {
+  const c = ambiente(); c.pedido(1, T0);
+  for (const [acao, dados] of [['alterar_cliente', { cliente_id: CLI, whatsapp: '92988887777' }], ['alterar_cliente', { cliente_id: CLI, email: 'a@b.com' }], ['ajustar_avisos', { whatsapp_aviso: '92988887777' }]]) {
+    assert.match((await c.usar('preparar', 1, { acao, dados })).texto, /tela do CRM/);
+  }
+  assert.equal(c.acao(), undefined);
+  assert.equal((await c.usar('preparar', 1, { acao: 'alterar_cliente', dados: { cliente_id: CLI, observacoes: 'Prefere manhã' } })).erro, false);
+  c.env.DB.banco.exec("INSERT INTO mcp_tool_blocked (tool, updated_by) VALUES ('crm.lancamento.alterar', 'x')");
+  assert.match((await c.usar('preparar', 1, { acao: 'alterar_lancamento', dados: { id: lanc(1), cancelar: true } })).texto, /desligou/);
 });

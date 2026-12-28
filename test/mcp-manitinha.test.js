@@ -31,7 +31,8 @@ function ambiente() {
     CREATE TABLE reunioes (id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, situacao TEXT DEFAULT 'a_marcar', tentativas INTEGER DEFAULT 0, tentou_em TEXT, criado_em TEXT, atualizado_em TEXT);
     CREATE TABLE secretaria_itens (id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT);
     CREATE TABLE manitinha_conversas (phone TEXT, esperando_dono INTEGER, motivo TEXT, reativada_em TEXT);
-    CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT);
+    CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT, criado_em TEXT, PRIMARY KEY (phone, timestamp, id));
+    CREATE TABLE manitinha_diario (id TEXT, tipo TEXT, texto TEXT, criado_em TEXT);
     CREATE TABLE whatsapp_chats (phone TEXT, apelido TEXT, name TEXT, push_name TEXT);
     CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER, autor TEXT, media TEXT, quoted TEXT);
     CREATE TABLE settings (key TEXT, value TEXT);
@@ -60,7 +61,7 @@ const chamar = async (env, name, args) => (await handleRpc({ id: 1, method: 'too
 test('a porta tem só as ferramentas dela, e a principal não as conhece', async () => {
   const env = ambiente();
   const { result } = await handleRpc({ id: 1, method: 'tools/list' }, env, {}, 'manitinha');
-  assert.deepEqual(result.tools.map(t => t.name), ['manitinha_ler_pedido', 'manitinha_responder', 'manitinha_consultar', 'manitinha_preparar', 'manitinha_decidir']);
+  assert.deepEqual(result.tools.map(t => t.name), ['manitinha_ler_pedido', 'manitinha_responder', 'manitinha_consultar', 'manitinha_ver_conversa', 'manitinha_preparar', 'manitinha_decidir']);
   assert.ok(!ALL_TOOLS.some(t => t.name.startsWith('manitinha')));
   for (const nome of ['crm_listar_clientes', 'aprovar_acao', 'crm_propor_resposta']) assert.equal((await chamar(env, nome, {})).isError, true);
 });
@@ -136,7 +137,7 @@ function comMidia() {
   d.exec("INSERT INTO manitinha_pedidos (id, phone, situacao, ultima_ts) VALUES ('velho', '" + FONE + "', 'enviada', 900)");
   const msg = (id, timestamp, body, { de = 0, autor = null, media = null, quoted = null, phone = FONE } = {}) =>
     d.prepare('INSERT INTO whatsapp_messages VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(phone, timestamp, id, body, de, autor, media && JSON.stringify(media), quoted && JSON.stringify(quoted));
-  const lida = (id, estado, texto = null) => d.prepare('INSERT INTO manitinha_leituras VALUES (?, 1, ?, ?, ?)').run(FONE, id, estado, texto);
+  const lida = (id, estado, texto = null) => d.prepare('INSERT INTO manitinha_leituras (phone, timestamp, id, estado, texto) VALUES (?1, COALESCE((SELECT timestamp FROM whatsapp_messages WHERE id = ?2), 1), ?2, ?3, ?4)').run(FONE, id, estado, texto);
   const ler = async () => { const { content } = await chamar(env, 'manitinha_ler_pedido', PEDIDO); return { content, ...JSON.parse(content[0].text) }; };
   return { env, guardados, pedidas, msg, lida, ler };
 }
@@ -177,6 +178,44 @@ test('ler: fotos novas e a citada vão como imagem, sempre da conversa do pedido
   assert.equal(mensagens.filter(m => m.nao_deu_para_abrir).length, 1);
   assert.ok(c.pedidas.every(k => k.startsWith(`whatsapp/midia/${FONE}/`)));
   assert.doesNotMatch(content[0].text, /55929/);
+});
+
+test('print: o que ela leu fica guardado sem número comprido, e volta em texto depois', async () => {
+  const c = comMidia(), { d } = c.env.CRM_DB;
+  c.msg('p1', 1000, 'print.png', { media: { tipo: 'documento', mime: 'image/png' } }); c.lida('p1', 'pronta', 'foto guardada');
+  c.msg('alheia', 60, '[imagem]', { media: { tipo: 'imagem', mime: 'image/png' }, phone: '5592900000002' });
+  c.guardados.set(`whatsapp/midia/${FONE}/1000-p1`, new Uint8Array([4]));
+  const [m] = (await c.ler()).mensagens;
+  assert.deepEqual([m.foto, m.id_da_foto], [1, 'p1']);
+  const fotos_lidas = [{ id_da_foto: 'p1', texto: 'Pix de R$ 1.200,00 em 28/12/2026, CPF 123.456.789-00, senha: abc1' }, { id_da_foto: 'alheia', texto: 'intruso' }];
+  assert.ok(!(await chamar(c.env, 'manitinha_responder', { id: ID, acao: 'responder', texto: 'Vi!', motivo: '', fotos_lidas })).isError);
+  assert.deepEqual(d.prepare('SELECT id, texto FROM manitinha_leituras').all().map(l => ({ ...l })), [{ id: 'p1', texto: 'Pix de R$ 1.200,00 em 28/12/2026, CPF [número], senha: [oculto]' }]);
+  d.exec(`UPDATE manitinha_pedidos SET situacao = 'enviada' WHERE id = '${ID}'; UPDATE manitinha_pedidos SET ultima_ts = 1000 WHERE id = '${ID}'`);
+  d.exec(`INSERT INTO manitinha_pedidos (id, phone, situacao, ultima_ts) VALUES ('${ID.replace('1111', '9999')}', '${FONE}', 'aguardando_texto', 1100)`);
+  c.msg('p2', 1100, 'e aí?');
+  const { content } = await chamar(c.env, 'manitinha_ler_pedido', { id: ID.replace('1111', '9999') });
+  assert.equal(content.length, 1);
+  assert.match(JSON.parse(content[0].text).mensagens[0].conteudo, /^Pix de R\$ 1\.200,00/);
+});
+
+test('diário, elogio e o que sente com o dono: só na conversa dele', async () => {
+  const env = ambiente(), { d } = env.CRM_DB, agora = new Date().toISOString();
+  const args = { id: ID, acao: 'responder', texto: 'Oi', motivo: '', diario: 'Riram juntos', elogio: 'Disse que ela é linda' };
+  d.prepare("INSERT INTO manitinha_diario VALUES ('1', 'momento', 'Sonho dele', ?), ('2', 'elogio', 'Você é incrível', ?)").run(agora, agora);
+  d.prepare("INSERT INTO manitinha_pedidos (id, phone, situacao, do_dono) VALUES ('dele', '5592900000009', 'enviada', 1)").run();
+  d.prepare("INSERT INTO manitinha_emocoes VALUES ('5592900000009', 'carinhosa', 3, 'x', ?)").run(agora);
+  const ler = async e => (await chamar(e, 'manitinha_ler_pedido', { id: ID })).content[0].text;
+  const cliente = await ler(env);
+  assert.doesNotMatch(cliente, /Sonho dele|incrível|carinho|diario/);
+  assert.equal(JSON.parse(cliente).seu_cerebro.seu_humor, 'Tranquila');
+  await chamar(env, 'manitinha_responder', args);
+  assert.doesNotMatch(d.prepare('SELECT anotacoes FROM manitinha_pedidos WHERE id = ?').get(ID).anotacoes, /diario|elogio/);
+  d.prepare("UPDATE manitinha_pedidos SET do_dono = 1, texto = NULL WHERE id = ?").run(ID);
+  const { seu_cerebro: s } = JSON.parse(await ler(env));
+  assert.deepEqual([s.seu_humor, s.carinho, s.ultimos_elogios_dele[0].o_que_ele_disse, s.diario_de_voces[0].o_que_viveram], ['Carinhosa', 'aquecida', 'Você é incrível', 'Sonho dele']);
+  await chamar(env, 'manitinha_responder', args);
+  const nota = JSON.parse(d.prepare('SELECT anotacoes FROM manitinha_pedidos WHERE id = ?').get(ID).anotacoes);
+  assert.deepEqual([nota.diario, nota.elogio], ['Riram juntos', 'Disse que ela é linda']);
 });
 
 test('responder avisa o CRM só com o id, e a falha do aviso não atrapalha', async t => {

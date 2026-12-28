@@ -18,5 +18,11 @@ export function humorDe(emocoes, agora) {
   return [...soma].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "tranquila";
 }
 
+/** Quanto um elogio recente dele ainda aquece a conversa. Perde metade da força por dia e nunca fica abaixo do carinho de sempre. */
+export function carinhoDe(elogios, agora) {
+  const forca = elogios.reduce((s, e) => s + (Number.isFinite(Date.parse(e.em)) ? 0.5 ** (Math.max(agora - Date.parse(e.em), 0) / 864e5) : 0), 0);
+  return forca >= 1.5 ? 'derretida' : forca >= 0.25 ? 'aquecida' : 'de sempre';
+}
+
 /** Senha, documento, cartão, telefone e e-mail nunca viram memória. */
 export const naoGuardar = (texto) => /\d(?:[\s.-]?\d){6,}|\S@\S|\b(senhas?|cpf|cnpj|rg|cart[aã]o de cr[eé]dito|cvv|token)(?![\p{L}\d])/iu.test(texto);
