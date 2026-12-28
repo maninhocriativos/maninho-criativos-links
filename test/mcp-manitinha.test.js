@@ -34,6 +34,8 @@ function ambiente() {
     CREATE TABLE settings (key TEXT, value TEXT);
     CREATE TABLE clients (name TEXT, phone TEXT, whatsapp TEXT, etiqueta TEXT, registered_at TEXT, document TEXT, notes TEXT, monthly_amount REAL);
     CREATE TABLE secretaria_conversas (phone TEXT, resumo TEXT);
+    CREATE TABLE manitinha_memorias (id TEXT, phone TEXT, texto TEXT, criado_em TEXT);
+    CREATE TABLE manitinha_emocoes (phone TEXT, sentimento TEXT, intensidade INTEGER, motivo TEXT, em TEXT);
     INSERT INTO settings VALUES ('manitinha', '{"informacoes":"Logo: R$ 500","numeroTeste":"${FONE}"}'), ('company', '{"pixKey":"chave-secreta"}');
     INSERT INTO manitinha_pedidos (id, phone, situacao, ultima_ts) VALUES ('${ID}', '${FONE}', 'aguardando_texto', 1045);
     INSERT INTO whatsapp_chats VALUES ('${FONE}', NULL, 'Ana', 'x');`);
@@ -200,9 +202,9 @@ test('anotações: guarda para o CRM conferir e recusa data errada sem perder o 
     const r = await chamar(env, 'manitinha_responder', { ...base, agenda: [{ titulo: 'x', quando }] });
     assert.match(r.content[0].text, /inválido/);
   }
-  assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, resumo: 'Quer logo', urgente: true, agenda: [{ titulo: 'Ligar', quando: '2099-01-05T09:00', phone: '5592' }], concluir: ['a'], lembrar: [] })).isError);
+  assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, resumo: 'Quer logo', urgente: true, agenda: [{ titulo: 'Ligar', quando: '2099-01-05T09:00', phone: '5592' }], concluir: ['a'], lembrar: [], esquecer: [], sentimento: null })).isError);
   assert.deepEqual(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos').get().anotacoes), {
-    resumo: 'Quer logo', prazo: '', urgente: true, agenda: [{ titulo: 'Ligar', detalhe: '', quando: '2099-01-05T09:00', avisar_antes_min: 0 }], concluir: ['a'], lembrar: [],
+    resumo: 'Quer logo', prazo: '', urgente: true, agenda: [{ titulo: 'Ligar', detalhe: '', quando: '2099-01-05T09:00', avisar_antes_min: 0 }], concluir: ['a'], lembrar: [], esquecer: [], sentimento: null,
   });
 });
 
@@ -239,7 +241,7 @@ test('falar_com_conhecido: envia como resposta, marca pessoal, exige motivo e n�
   assert.equal((await chamar(env, 'manitinha_responder', { ...args, motivo: '' })).isError, true);
   assert.ok(!(await chamar(env, 'manitinha_responder', args)).isError);
   const p = env.CRM_DB.d.prepare('SELECT acao, texto, anotacoes FROM manitinha_pedidos').get();
-  assert.deepEqual([p.acao, p.texto, p.anotacoes], ['responder', 'Ele já te responde', '{"pessoal":true}']);
+  assert.deepEqual([p.acao, p.texto, p.anotacoes], ['responder', 'Ele já te responde', '{"pessoal":true,"lembrar":[],"esquecer":[],"sentimento":null}']);
   const dono = ambiente(); dono.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
   assert.equal((await chamar(dono, 'manitinha_responder', args)).isError, true);
 });
@@ -251,4 +253,31 @@ test('sobre_o_thiago: o que é só dele nunca aparece na conversa de outra pesso
   assert.match(cliente, /Ama design/); assert.doesNotMatch(cliente, /Segredo dele/);
   env.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
   assert.match(JSON.stringify(await chamar(env, 'manitinha_ler_pedido', { id: ID })), /Segredo dele/);
+});
+
+test('cérebro: cada um só vê a própria memória, e das outras conversas sai apenas o humor', async () => {
+  const env = ambiente();
+  const { d } = env.CRM_DB;
+  const agora = new Date().toISOString();
+  d.prepare("INSERT INTO manitinha_memorias VALUES ('a', ?, 'Tem uma cafeteria', ?), ('b', '5592900000002', 'segredo de outra', ?)").run(FONE, agora, agora);
+  d.prepare("INSERT INTO manitinha_emocoes VALUES ('5592900000002', 'triste', 3, 'motivo de outra', ?), (?, 'feliz', 1, 'fechou o logo', ?)").run(agora, FONE, agora);
+  const ler = async () => (await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text;
+  const texto = await ler();
+  const { seu_cerebro: c } = JSON.parse(texto);
+  assert.deepEqual(c.o_que_voce_lembra_desta_pessoa.map(m => m.fato), ['Tem uma cafeteria']);
+  assert.deepEqual([c.seu_humor, c.como_ficou_com_esta_pessoa.motivo, c.proximidade], ['Triste', 'fechou o logo', 'primeira conversa com você']);
+  assert.ok(!/de outra|55929/.test(texto));
+  // Depois de um dia a emoção já passou, mas a memória fica.
+  d.prepare('UPDATE manitinha_emocoes SET em = ?').run(new Date(Date.now() - 25 * 36e5).toISOString());
+  const depois = JSON.parse(await ler()).seu_cerebro;
+  assert.deepEqual([depois.seu_humor, depois.como_ficou_com_esta_pessoa, depois.o_que_voce_lembra_desta_pessoa.length], ['Tranquila', undefined, 1]);
+});
+
+test('sentimento e memória: valem também para conhecido, e sentimento fora da lista é recusado', async () => {
+  const base = { id: ID, acao: 'falar_com_conhecido', texto: 'Oi, tia!', motivo: 'Tia' };
+  const env = ambiente();
+  assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, lembrar: ['É tia do Thiago'], sentimento: { nome: 'carinhosa', intensidade: 9 } })).isError);
+  assert.deepEqual(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos').get().anotacoes),
+    { pessoal: true, lembrar: ['É tia do Thiago'], esquecer: [], sentimento: { nome: 'carinhosa', intensidade: 3, motivo: '' } });
+  assert.equal((await chamar(ambiente(), 'manitinha_responder', { ...base, sentimento: { nome: 'furiosa', intensidade: 1 } })).isError, true);
 });
