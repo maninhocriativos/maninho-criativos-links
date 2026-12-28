@@ -22,29 +22,44 @@ const mimeDe = midia => String(midia?.mime || '').split(';')[0].toLowerCase();
 export const ehFoto = midia => ['imagem', 'documento'].includes(midia?.tipo) && /^image\/(jpeg|png|webp)$/.test(mimeDe(midia));
 
 // O CRM ja baixou a foto. A chave e a de chaveDaMidia (functions/api/_lib/conversas.ts, no CRM).
-async function buscarFoto(env, phone, m, cabe) {
+async function buscarFoto(env, phone, m) {
   const midia = json(m.media);
   if (!env.CRM_ARQUIVOS || !ehFoto(midia)) return null;
   try {
     const arquivo = await env.CRM_ARQUIVOS.get(`whatsapp/midia/${phone}/${m.timestamp}-${m.id.replace(/[^\w-]/g, '')}`);
-    if (!arquivo || arquivo.size > MAX_FOTO || arquivo.size > cabe) return null;
-    return { tamanho: arquivo.size, dados: { data: base64(await arquivo.arrayBuffer()), mimeType: mimeDe(midia) } };
+    if (!arquivo || arquivo.size > MAX_FOTO) return null;
+    return { tamanho: arquivo.size, abrir: async () => ({ data: base64(await arquivo.arrayBuffer()), mimeType: mimeDe(midia) }) };
   } catch { return null; }
 }
 
-/** As primeiras fotos da lista que derem para abrir, numeradas: Map de id da mensagem para { numero, dados }. */
-export async function juntarFotos(env, phone, mensagens) {
-  const fotos = new Map();
-  let cabe = MAX_JUNTAS;
-  for (const m of mensagens) {
-    if (!m || fotos.has(m.id) || fotos.size >= MAX_FOTOS) continue;
-    const f = await buscarFoto(env, phone, m, cabe);
+/**
+ * As fotos da lista que derem para abrir, numeradas: Map de id da mensagem para { numero, dados }.
+ * Cabem poucas por leitura. `puladas` diz de cada uma que ficou de fora se ja foi vista ou se falta ver, e
+ * `proxima` e o fotos_desde da leitura seguinte. Ficar de fora nao e falhar: ela ja disse a um cliente que
+ * seis prints bons "nao abriram".
+ */
+export async function juntarFotos(env, phone, mensagens, desde = 0) {
+  const fotos = new Map(), puladas = new Map();
+  const lista = [...new Map(mensagens.filter(m => m && ehFoto(json(m.media))).map(m => [m.id, m])).values()];
+  const inicio = Math.min(Math.max(Math.trunc(Number(desde)) || 0, 0), lista.length);
+  let cabe = MAX_JUNTAS, proxima = null;
+  for (const [i, m] of lista.entries()) {
+    if (i < inicio) { puladas.set(m.id, 'ja_mostrada_antes'); continue; }
+    const f = proxima === null && fotos.size < MAX_FOTOS ? await buscarFoto(env, phone, m) : null;
+    if (proxima !== null || fotos.size >= MAX_FOTOS || (f && f.tamanho > cabe)) { proxima ??= i; puladas.set(m.id, 'falta_ver'); continue; }
     if (!f) continue;
+    const dados = await f.abrir().catch(() => null);
+    if (!dados) continue;
     cabe -= f.tamanho;
-    fotos.set(m.id, { numero: fotos.size + 1, dados: f.dados });
+    fotos.set(m.id, { numero: inicio + fotos.size + 1, dados });
   }
-  return fotos;
+  return Object.assign(fotos, { puladas, proxima });
 }
+/** Vai junto da leitura quando sobrou foto. */
+export const faltamFotos = fotos => (fotos.proxima === null ? {} : {
+  faltam_fotos: `Cabem ${MAX_FOTOS} por leitura. As marcadas com falta_ver abriram bem: antes de responder, chame esta ferramenta de novo com fotos_desde: ${fotos.proxima}. Nunca diga que elas falharam nem peça para mandar de novo.`,
+});
+export const FOTOS_DESDE = { type: 'integer', description: 'Só quando a leitura anterior trouxe faltam_fotos: o número que ela indicou' };
 export const anexosDe = fotos => [...fotos.values()].flatMap(f => [{ type: 'text', text: `Foto ${f.numero}:` }, { type: 'image', ...f.dados }]);
 
 /** O que ela ja anotou da foto, ou vazio. */
@@ -58,7 +73,7 @@ const esconder = t => t.replace(/[^\s@]+@[^\s@]+/g, '[e-mail]').replace(/\d(?:[\
 
 /** Guarda a leitura. So na conversa do pedido; quando e o dono, tambem na conversa que ele pediu para ver. */
 export async function guardarFotosLidas(db, pedido, lista) {
-  for (const f of (Array.isArray(lista) ? lista : []).slice(0, MAX_FOTOS * 2)) {
+  for (const f of (Array.isArray(lista) ? lista : []).slice(0, MAX_FOTOS * 4)) {
     const texto = esconder(String(f?.texto || '').replace(/\s+/g, ' ').trim().slice(0, 1000)).slice(0, 800);
     if (!texto || !f?.id_da_foto) continue;
     await db.prepare(

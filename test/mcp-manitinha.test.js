@@ -341,3 +341,22 @@ test('álbum: só o dono vê e pede foto, e as já enviadas vão para o fim', as
   assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, sua_foto: 'selfie' })).isError);
   assert.equal(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos WHERE id = ?').get(ID).anotacoes).sua_foto, 'selfie');
 });
+
+test('ler: doze prints de uma vez vêm em duas leituras, e nenhum que abriu é dado como falha', async () => {
+  const c = comMidia();
+  for (let i = 1; i <= 12; i++) {
+    c.msg('p' + i, 1000 + i, '[foto]', { media: { tipo: 'imagem', mime: 'image/jpeg' } });
+    c.lida('p' + i, 'pronta', 'foto guardada');
+    c.guardados.set(`whatsapp/midia/${FONE}/${1000 + i}-p${i}`, new Uint8Array([i]));
+  }
+  const ler = async extra => { const { content } = await chamar(c.env, 'manitinha_ler_pedido', { ...PEDIDO, ...extra }); return { imagens: content.filter(x => x.type === 'image').map(x => x.data), ...JSON.parse(content[0].text) }; };
+  const um = await ler({});
+  assert.equal(um.imagens.length, 6);
+  assert.match(um.faltam_fotos, /fotos_desde: 6\./);
+  assert.equal(um.mensagens.filter(m => m.foto === 'falta_ver').length, 6);
+  const dois = await ler({ fotos_desde: 6 });
+  assert.equal(new Set([...um.imagens, ...dois.imagens]).size, 12);
+  assert.equal(dois.faltam_fotos, undefined);
+  assert.equal(dois.mensagens.filter(m => m.foto === 'ja_mostrada_antes').length, 6);
+  assert.ok([...um.mensagens, ...dois.mensagens].every(m => !m.nao_deu_para_abrir));
+});
