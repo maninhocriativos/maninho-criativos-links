@@ -20,6 +20,7 @@ import { regrasAprendidas } from './manitinha-regras.js';
 import { directAberto, guardarRespostaDirect, lerDirect } from './manitinha-direct.js';
 import { comentarioAberto, guardarRespostaComentario, lerComentario } from './manitinha-comentarios.js';
 import { acaoPendente, esperandoVoce, ferramentasDoDono, fotosDaPrevia, jaPreparou, previaDoPedido } from './manitinha-dono.js';
+import { gatilhos } from './manitinha-gatilhos.js';
 import { conferirSigilo } from './manitinha-blindagem.js';
 import { arquivosParaMandar } from './manitinha-drive.js';
 import { comecoDaConversa, enviadasPeloSistema, ondeVoceEsta, pessoasCitadas } from './manitinha-contexto.js';
@@ -308,6 +309,10 @@ async function lerPedido(env, args) {
   const dela = m => Boolean(m.autor) || (pedido.do_dono && automaticas.has(m.id));
   const de = m => (!m.from_me ? (pedido.do_dono ? 'thiago' : 'cliente') : dela(m) ? 'manitinha' : 'equipe');
   const citadas = pedido.do_dono && !iniciativa ? await pessoasCitadas(env, db, novas.flatMap(m => [m.body, json(m.quoted)?.texto, leituras.get(m.id)?.estado === 'pronta' && json(m.media)?.tipo === 'audio' ? leituras.get(m.id).texto : '']).filter(Boolean), pedido.phone).catch(e => { console.error('[pessoas citadas]', e?.message); return {}; }) : {};
+  // Memoria a mais: se falhar, a leitura sai do mesmo jeito.
+  const lembrado = iniciativa ? {} : await gatilhos(db, pedido, novas.flatMap(m => [m.body, leituras.get(m.id)?.estado === 'pronta' && json(m.media)?.tipo === 'audio' ? leituras.get(m.id).texto : '']).filter(Boolean), {
+    desdeTs: mensagens[0]?.timestamp ?? pedido.ultima_ts, jaVe: (cerebro.diario_de_voces || []).map(d => d.o_que_viveram),
+  }).catch(e => { console.error('[gatilhos]', e?.message); return {}; });
   const anexo = (m, inteiro) => {
     const midia = json(m.media), tipo = midia?.tipo;
     const lida = leituras.get(m.id);
@@ -349,6 +354,7 @@ async function lerPedido(env, args) {
       ...(!pedido.do_dono && Date.parse(conversa?.reativada_em || '') > Date.now() - 3600000 ? { o_thiago_liberou: 'O Thiago pediu que você responda esta conversa agora. Não use ficar_quieta.' } : {}),
       ...(temPix ? { pode_mandar_pix: 'Só se o link de pagamento não abrir ou a pessoa pedir para pagar por Pix: use passar_para_o_thiago com mandar_pix. O sistema manda o cartão com QR Code e o código para copiar.' } : {}),
       seu_cerebro: cerebro,
+      ...lembrado,
       ...(album ? { seu_album: album } : {}),
       ...(pendente ? { acao_pendente: pendente } : {}),
       ...(pedido.do_dono && !iniciativa ? await esperandoVoce(db).catch(() => ({})) : {}),
