@@ -49,7 +49,7 @@ export function versaoGraph(valor) {
  * response_type=code, state e prompt=login. Com config_id a Meta ignora scope,
  * então não enviamos scope: as permissões vêm da configuração.
  */
-export function urlDoDialogo({ dialogoUrl, appId, configId, redirectUri, state, graphVersion }) {
+export function urlDoDialogo({ dialogoUrl, appId, configId, redirectUri, state, graphVersion, pedirDeNovo = false }) {
   if (!redirectUri) throw new HttpError(500, 'Origem HTTPS do Hub não configurada');
   if (!state) throw new HttpError(500, 'State ausente');
 
@@ -73,6 +73,8 @@ export function urlDoDialogo({ dialogoUrl, appId, configId, redirectUri, state, 
   url.searchParams.set('response_type', 'code');
   url.searchParams.set('state', state);
   url.searchParams.set('prompt', 'login');
+  // Sem isto a Meta pode reaproveitar a conexão que já existe e não perguntar as permissões novas.
+  if (pedirDeNovo) url.searchParams.set('auth_type', 'rerequest');
   return url.toString();
 }
 

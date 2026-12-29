@@ -56,6 +56,7 @@ test('conecta com configuração própria, sem mexer no Direct e sem ligar conta
   const antes = await c.env.DB.prepare(`SELECT * FROM hub_authorizations WHERE app_slug = 'instagram-direct'`).first();
   const { url, destino } = await conectar(c);
   assert.equal(url.searchParams.get('config_id'), '5555555555');
+  assert.equal(url.searchParams.get('auth_type'), 'rerequest');
   assert.equal(destino.pathname, '/anuncios');
   assert.equal(destino.searchParams.get('conexao'), 'selecionar');
   assert.deepEqual(await c.env.DB.prepare(`SELECT * FROM hub_authorizations WHERE app_slug = 'instagram-direct'`).first(), antes);

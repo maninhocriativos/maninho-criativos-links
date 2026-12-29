@@ -63,6 +63,7 @@ export async function onRequestPost({ request, env }) {
       redirectUri: endereco.redirecionamento,
       state,
       graphVersion: config.graph_version,
+      pedirDeNovo: anuncios,
     });
 
     await registrar(env, { ator: sessao.email, acao: anuncios ? 'iniciar_conexao_anuncios' : 'iniciar_conexao_instagram', companyId: empresa.id, alvo: empresa.slug });
