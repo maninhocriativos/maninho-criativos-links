@@ -10,15 +10,15 @@ export async function onRequest(context) {
 
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'no-referrer');
-  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  headers.set('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
   headers.set('X-Frame-Options', 'DENY');
 
   if (!caminho.startsWith('/api/')) {
     headers.set('Content-Security-Policy', [
       "default-src 'self'",
       "script-src 'self'",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src https://fonts.gstatic.com",
+      "style-src 'self' 'unsafe-inline'",
+      "font-src 'self'",
       // A foto de perfil do contato vem da CDN da Meta. A URL expira, por isso
       // é renovada em cache; aqui só liberamos a origem para a imagem carregar.
       "img-src 'self' data: https://*.cdninstagram.com https://*.fbcdn.net",

@@ -13,7 +13,7 @@ import {
 } from '../../_hub.js';
 import { urlDoDialogo } from '../../_meta.js';
 
-const RETORNOS_PERMITIDOS = new Set(['/', '/instagram', '/configuracoes']);
+const RETORNOS_PERMITIDOS = new Set(['/', '/instagram', '/perfis', '/configuracoes']);
 
 export async function onRequestPost({ request, env }) {
   try {

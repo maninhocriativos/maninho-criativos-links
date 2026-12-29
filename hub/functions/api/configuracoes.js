@@ -11,7 +11,7 @@ import {
   exigirPlataforma, exigirSessao, registrar,
 } from './_hub.js';
 import { ROTULOS, autorizacoesDaEmpresa, contasDaEmpresa } from './_instagram.js';
-import { PERMISSOES, versaoGraph } from './_meta.js';
+import { PERMISSOES, USOS, versaoGraph } from './_meta.js';
 
 export async function onRequestGet({ request, env }) {
   try {
@@ -52,6 +52,7 @@ export async function onRequestGet({ request, env }) {
     return json({
       ambiente,
       permissoes: PERMISSOES,
+      usos: USOS,
       app_meta: {
         nome: config.nome,
         app_id: config.app_id,

@@ -88,7 +88,7 @@ async function lerComentarios(env, conta, acesso) {
     String(c.text || '').slice(0, 2200), (c.replies?.data || []).some(r => nosso(r.username)) ? 1 : 0, new Date(Date.parse(c.timestamp) || Date.now()).toISOString().replace('T', ' ').slice(0, 19)));
   if (gravar.length) await env.DB.batch(gravar);
   // Guardar só o que ainda serve para atender.
-  await env.DB.prepare("DELETE FROM hub_comentarios WHERE visto_em < datetime('now', '-60 days')").run();
+  await env.DB.prepare("DELETE FROM hub_comentarios WHERE comentado_em < datetime('now', '-60 days')").run();
   return { comentarios: gravar.length };
 }
 

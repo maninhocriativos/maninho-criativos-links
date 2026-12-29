@@ -23,6 +23,13 @@ export const HOST_GRAPH = 'https://graph.facebook.com';
 export const JANELA_PADRAO_HORAS = 24;
 export const JANELA_ANUNCIO_HORAS = 24 * 7;
 export const PERMISSOES = ['instagram_basic', 'instagram_manage_messages'];
+/** Para que serve cada permissão. A tela, a política de privacidade e a revisão da Meta contam a mesma história. */
+export const USOS = [
+  { permissao: 'instagram_basic', titulo: 'Reconhecer o perfil', para: 'Mostrar qual perfil está ligado e as publicações dele.' },
+  { permissao: 'instagram_manage_messages', titulo: 'Conversar no Direct', para: 'Receber as mensagens e responder dentro de 24 horas.' },
+  { permissao: 'instagram_content_publish', titulo: 'Publicar', para: 'Pôr no ar foto, story e reel que o dono aprovou.' },
+  { permissao: 'instagram_manage_comments', titulo: 'Comentários', para: 'Ler e responder comentários nas publicações do próprio perfil.' },
+];
 
 /** Normaliza a versão da Graph API. Aceita "27.0", "v27.0" e devolve "v27.0". */
 export function versaoGraph(valor) {

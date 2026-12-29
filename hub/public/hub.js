@@ -16,10 +16,12 @@ const estado = {
   conversaAberta: null,
   filtro: '',
   perfilFiltro: 0,
-  perfis: [],
+  // Mensagens da conversa aberta, por id: a atualização acrescenta sem apagar o histórico já carregado.
+  mensagens: new Map(),
+  desenhada: '',
+  janelaAberta: null,
   temMais: false,
   carregandoAntigas: false,
-  primeiraMensagem: 0,
   relogio: null,
   csrf: '',
 };
@@ -42,6 +44,9 @@ function el(tag, propriedades = {}, filhos = []) {
 }
 
 const GLIFOS = {
+  enviar: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>',
+  fechar: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  documento: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg>',
   instagram: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>',
   anuncios: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 11v2a1 1 0 001 1h3l4 4V6L7 10H4a1 1 0 00-1 1z"/><path d="M16 9a4 4 0 010 6"/></svg>',
   app: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
@@ -49,7 +54,6 @@ const GLIFOS = {
   engrenagem: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.6 1.6 0 00-1.8-.3 1.6 1.6 0 00-1 1.5V21a2 2 0 11-4 0v-.1A1.6 1.6 0 008 19.4a1.6 1.6 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.6 1.6 0 00.3-1.8 1.6 1.6 0 00-1.5-1H2a2 2 0 110-4h.1A1.6 1.6 0 004.6 8a1.6 1.6 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.6 1.6 0 001.8.3H9a1.6 1.6 0 001-1.5V2a2 2 0 114 0v.1a1.6 1.6 0 001 1.5 1.6 1.6 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.6 1.6 0 00-.3 1.8V9a1.6 1.6 0 001.5 1H22a2 2 0 110 4h-.1a1.6 1.6 0 00-1.5 1z"/></svg>',
   balao: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 01-9 8.4 9.5 9.5 0 01-3.6-.7L3 21l1.8-5a8.1 8.1 0 01-.8-3.5 8.4 8.4 0 018.5-8.4 8.4 8.4 0 018.5 8.4z"/></svg>',
   seta: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>',
-  raio: '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>',
   clipe: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1 12.3 20a5.5 5.5 0 1 1-7.8-7.8l9.2-9.2a3.7 3.7 0 1 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 1 1-2.6-2.6l8.5-8.5"/></svg>',
   microfone: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4M8 22h8"/></svg>',
   parar: '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
@@ -85,6 +89,8 @@ function horaCurta(valor) {
     : { timeZone: 'America/Manaus', day: '2-digit', month: '2-digit' });
 }
 
+const horaDe = valor => paraData(valor)?.toLocaleTimeString('pt-BR', { timeZone: 'America/Manaus', hour: '2-digit', minute: '2-digit' }) || '';
+
 function quando(valor) {
   const data = paraData(valor);
   if (!data) return '—';
@@ -102,11 +108,7 @@ function diaDe(valor) {
 }
 
 function iniciais(texto) {
-  const limpo = String(texto || '').replace(/^@/, '').trim();
-  if (!limpo) return '?';
-  const partes = limpo.split(/[\s._-]+/).filter(Boolean);
-  if (partes.length >= 2) return (partes[0][0] + partes[1][0]);
-  return limpo.slice(0, 2);
+  return String(texto || '').replace(/^@/, '').trim().charAt(0) || '?';
 }
 
 /**
@@ -120,10 +122,10 @@ function avatarDe(contato, classe = 'avatar') {
   const url = contato?.foto;
   if (url) {
     const foto = el('img', { src: url, alt: '', loading: 'lazy', decoding: 'async' });
-    foto.addEventListener('error', () => { foto.remove(); no.classList.remove('com-foto'); });
-    foto.addEventListener('load', () => no.classList.add('com-foto'));
+    foto.addEventListener('error', () => foto.remove());
     no.appendChild(foto);
   }
+  no.appendChild(el('span', { class: 'selo-ig', html: GLIFOS.instagram }));
   return no;
 }
 
@@ -143,6 +145,15 @@ function mostrarErro(mensagem) {
   banner.textContent = mensagem;
   banner.hidden = !mensagem;
   if (mensagem) banner.scrollIntoView({ block: 'nearest' });
+}
+
+/** Aviso de que algo deu certo ou pede atenção. Um lugar só, para todas as telas. */
+function avisar(texto, tipo = 'ok') {
+  const banner = $('#aviso');
+  banner.className = `banner ${tipo}`;
+  banner.textContent = texto;
+  banner.hidden = !texto;
+  if (texto) banner.scrollIntoView({ block: 'nearest' });
 }
 
 async function api(caminho, { metodo = 'GET', corpo = null } = {}) {
@@ -250,7 +261,7 @@ $('#form-login').addEventListener('submit', async evento => {
   }
 });
 
-$('#sair').addEventListener('click', async () => {
+for (const botao of document.querySelectorAll('[data-sair]')) botao.addEventListener('click', async () => {
   pararRelogio();
   try { await api('/api/sessao', { metodo: 'DELETE' }); } catch { /* sair sempre funciona */ }
   estado.sessao = null;
@@ -262,52 +273,38 @@ $('#sair').addEventListener('click', async () => {
 // Navegação
 // ──────────────────────────────────────────────
 const ABAS = {
-  '/': { secao: '#v-visao-geral', titulo: 'Visão geral', glifo: GLIFOS.grade },
-  '/instagram': { secao: '#v-instagram', titulo: 'Instagram Direct', glifo: GLIFOS.instagram },
-  '/anuncios': { secao: '#v-anuncios', titulo: 'Anúncios', glifo: GLIFOS.anuncios },
-  '/empresas': { secao: '#v-empresas', titulo: 'Empresas e integrações', glifo: GLIFOS.predio, soPlataforma: true },
-  '/configuracoes': { secao: '#v-configuracoes', titulo: 'Configurações', glifo: GLIFOS.engrenagem },
+  '/': { secao: '#v-inicio', titulo: 'Início', glifo: GLIFOS.grade, grupo: 'Visão geral' },
+  '/instagram': { secao: '#v-instagram', titulo: 'Conversas', glifo: GLIFOS.balao, grupo: 'Atendimento', cheia: true },
+  '/perfis': { secao: '#v-perfis', titulo: 'Perfis do Instagram', glifo: GLIFOS.instagram, grupo: 'Integrações' },
+  '/anuncios': { secao: '#v-anuncios', titulo: 'Anúncios', glifo: GLIFOS.anuncios, grupo: 'Integrações', marcador: 'Em breve' },
+  '/empresas': { secao: '#v-empresas', titulo: 'Empresas', glifo: GLIFOS.predio, grupo: 'Sistema', soPlataforma: true },
+  '/configuracoes': { secao: '#v-configuracoes', titulo: 'Configurações', glifo: GLIFOS.engrenagem, grupo: 'Sistema' },
 };
 
 function ehPlataforma() {
   return estado.sessao?.usuario?.papel_plataforma === 'plataforma';
 }
 
-// O menu sai do MESMO cadastro que gera os cards: um aplicativo novo em
-// hub_apps aparece aqui sem duplicar navegação.
 function montarMenu() {
-  const menu = $('#menu');
-  menu.replaceChildren();
-  const itens = [
-    { rota: '/', nome: 'Visão geral' },
-    ...estado.apps.map(app => ({
-      rota: app.slug === 'instagram-direct' ? '/instagram' : `/${app.slug}`,
-      nome: app.nome,
-      marcador: app.situacao === 'em_breve' ? 'Em breve' : '',
-    })),
-    // Só o administrador da plataforma cadastra empresa e emite credencial.
-    { rota: '/empresas', nome: 'Empresas' },
-    { rota: '/configuracoes', nome: 'Configurações' },
-  ];
+  const grupos = new Map();
   const naoLidas = estado.resumo?.nao_lidas || 0;
-
-  for (const item of itens) {
-    if (!ABAS[item.rota]) continue;
-    if (ABAS[item.rota].soPlataforma && !ehPlataforma()) continue;
-    const botao = el('button', {
-      type: 'button', class: 'menu-item', 'data-rota': item.rota,
-      onclick: () => irPara(item.rota),
+  for (const [rota, aba] of Object.entries(ABAS)) {
+    if (aba.soPlataforma && !ehPlataforma()) continue;
+    if (!grupos.has(aba.grupo)) grupos.set(aba.grupo, el('div', { class: 'menu-grupo' }, [el('p', { class: 'menu-rotulo', texto: aba.grupo })]));
+    grupos.get(aba.grupo).appendChild(el('button', {
+      type: 'button', class: 'menu-item', 'data-rota': rota,
+      'aria-current': rota === estado.aba ? 'page' : null,
+      onclick: () => irPara(rota),
     }, [
-      el('span', { class: 'ponto', 'aria-hidden': 'true', html: ABAS[item.rota].glifo }),
-      el('span', { texto: item.nome }),
-      item.marcador ? el('span', { class: 'marcador', texto: item.marcador }) : null,
-      item.rota === '/instagram' && naoLidas
-        ? el('span', { class: 'conta-nao-lidas', texto: String(naoLidas), title: `${naoLidas} mensagem(ns) não lida(s)` })
+      el('span', { class: 'ponto', 'aria-hidden': 'true', html: aba.glifo }),
+      el('span', { class: 'nome', texto: aba.titulo }),
+      aba.marcador ? el('span', { class: 'marcador', texto: aba.marcador }) : null,
+      rota === '/instagram' && naoLidas
+        ? el('span', { class: 'conta-nao-lidas', texto: naoLidas > 99 ? '99+' : String(naoLidas), title: 'Mensagens sem resposta' })
         : null,
-    ]);
-    if (item.rota === estado.aba) botao.setAttribute('aria-current', 'page');
-    menu.appendChild(botao);
+    ]));
   }
+  $('#menu').replaceChildren(...grupos.values());
 }
 
 function irPara(rota, { substituir = false } = {}) {
@@ -319,6 +316,8 @@ function irPara(rota, { substituir = false } = {}) {
 }
 
 function renderAba() {
+  pararRelogio();
+  $('#app').classList.toggle('tela-cheia', Boolean(ABAS[estado.aba].cheia));
   for (const [rota, info] of Object.entries(ABAS)) $(info.secao).hidden = rota !== estado.aba;
   for (const botao of document.querySelectorAll('.menu-item')) {
     if (botao.dataset.rota === estado.aba) botao.setAttribute('aria-current', 'page');
@@ -327,10 +326,12 @@ function renderAba() {
   document.title = `${ABAS[estado.aba].titulo} — Maninho Hub`;
   fecharMenu();
   mostrarErro('');
+  avisar('');
   window.scrollTo({ top: 0 });
 
   if (estado.aba === '/') carregarVisaoGeral();
-  if (estado.aba === '/instagram') carregarInstagram();
+  if (estado.aba === '/instagram') carregarCaixa();
+  if (estado.aba === '/perfis') carregarPerfis();
   if (estado.aba === '/empresas') carregarEmpresas();
   if (estado.aba === '/configuracoes') carregarConfiguracoes();
 }
@@ -340,11 +341,11 @@ window.addEventListener('popstate', () => {
   renderAba();
 });
 
-$('#recolher').addEventListener('click', () => {
-  const recolhido = $('#app').classList.toggle('recolhido');
-  $('#recolher').setAttribute('aria-expanded', String(!recolhido));
-  $('#recolher').setAttribute('aria-label', recolhido ? 'Expandir menu' : 'Recolher menu');
-  try { localStorage.setItem('mh_menu', recolhido ? 'recolhido' : 'aberto'); } catch { /* sem armazenamento */ }
+for (const botao of document.querySelectorAll('[data-ir]')) botao.addEventListener('click', () => irPara(botao.dataset.ir));
+
+$('#tema').addEventListener('click', () => {
+  const escuro = document.documentElement.classList.toggle('dark');
+  try { localStorage.setItem('tema', escuro ? 'escuro' : 'claro'); } catch { /* sem armazenamento: vale só agora */ }
 });
 
 function fecharMenu() {
@@ -373,18 +374,8 @@ function aplicarSessao(dados) {
   $('#tela-login').hidden = true;
   $('#app').hidden = false;
 
-  try {
-    if (localStorage.getItem('mh_menu') === 'recolhido') {
-      $('#app').classList.add('recolhido');
-      $('#recolher').setAttribute('aria-expanded', 'false');
-    }
-  } catch { /* sem armazenamento */ }
-
-  const nome = dados.usuario.nome || dados.usuario.email;
-  $('#usuario-nome').textContent = nome;
-  $('#usuario-inicial').textContent = iniciais(nome);
-  $('#usuario-papel').textContent = dados.usuario.papel_plataforma === 'plataforma'
-    ? 'Administrador da plataforma' : 'Operador';
+  $('#usuario-nome').textContent = dados.usuario.nome || dados.usuario.email;
+  $('#usuario-papel').textContent = ehPlataforma() ? 'Administrador' : 'Operador';
 
   const selo = $('#selo-ambiente');
   selo.textContent = dados.ambiente === 'producao' ? 'Produção' : 'Teste';
@@ -393,7 +384,6 @@ function aplicarSessao(dados) {
     ? 'Ambiente de produção'
     : 'Ambiente de teste: credenciais e autorizações são separadas das de produção';
 
-  $('#hero-glifo').innerHTML = GLIFOS.raio;
   montarSeletorEmpresa(dados.empresas);
   mostrarPendencias(dados.pendencias);
 
@@ -401,8 +391,7 @@ function aplicarSessao(dados) {
   montarMenu();
   renderAba();
   tratarRetornoDaMeta();
-  // O catálogo é o que gera o menu. Sem buscá-lo aqui, abrir /instagram ou
-  // /configuracoes direto na URL mostrava um menu pela metade.
+  // O número de mensagens sem resposta do menu vem do catálogo.
   carregarCatalogo().then(montarMenu).catch(() => {});
 }
 
@@ -450,8 +439,11 @@ function limparDadosDaEmpresa() {
   pararRelogio();
   estado.conversas = [];
   estado.conversaAberta = null;
+  estado.perfilFiltro = 0;
+  estado.mensagens = new Map();
   estado.resumo = null;
   estado.filtro = '';
+  $('#busca-conversa').value = '';
   $('#estatisticas').replaceChildren();
   $('#cards-apps').replaceChildren();
   $('#passos').replaceChildren();
@@ -460,7 +452,7 @@ function limparDadosDaEmpresa() {
   $('#conversa').replaceChildren();
   $('#direct').classList.remove('com-conversa');
   $('#ig-confirmar').hidden = true;
-  $('#ig-mensagem').hidden = true;
+  avisar('');
   $('#config-conteudo').replaceChildren();
   mostrarErro('');
 }
@@ -473,7 +465,7 @@ function mostrarPendencias(pendencias) {
   const caixa = $('#pendencias');
   caixa.replaceChildren();
   if (!pendencias || !pendencias.length) { caixa.hidden = true; return; }
-  caixa.appendChild(el('strong', { texto: `Faltam ${pendencias.length} ajuste(s) para o Hub funcionar` }));
+  caixa.appendChild(el('strong', { texto: pendencias.length === 1 ? 'Falta 1 ajuste para o Hub funcionar' : `Faltam ${pendencias.length} ajustes para o Hub funcionar` }));
   caixa.appendChild(el('ul', {}, pendencias.map(item => el('li', { texto: item }))));
   caixa.hidden = false;
 }
@@ -487,9 +479,9 @@ async function carregarVisaoGeral() {
   try {
     const dados = await comEspera(area, carregarCatalogo);
     montarMenu();
-    $('#visao-empresa').textContent = dados.empresa_ativa?.nome || 'sua empresa';
-
-    montarChipsVisao(dados);
+    $('#inicio-apoio').textContent = dados.resumo?.ultima_atividade
+      ? `${dados.empresa_ativa?.nome || ''} · última mensagem em ${quando(dados.resumo.ultima_atividade)}`
+      : dados.empresa_ativa?.nome || 'Escolha a empresa no menu.';
     montarEstatisticas(dados);
     montarCardsApps(dados);
     montarPassos(dados);
@@ -499,37 +491,17 @@ async function carregarVisaoGeral() {
   }
 }
 
-function montarChipsVisao(dados) {
-  const pendentes = estado.sessao?.pendencias?.length || 0;
-  const resumo = dados.resumo || {};
-  trocarFilhos($('#hero-chips'), [
-    el('span', { class: `chip ${dados.empresa_ativa ? 'ok' : 'atencao'}` }, [
-      el('span', { class: 'bolinha-estado', 'aria-hidden': 'true' }),
-      el('span', {}, [el('strong', { texto: dados.empresa_ativa?.nome || 'Nenhuma empresa' }), ' · empresa ativa']),
-    ]),
-    el('span', { class: `chip ${pendentes ? 'atencao' : 'ok'}` }, [
-      el('span', {}, [el('strong', { texto: pendentes ? String(pendentes) : 'Nenhuma' }), pendentes ? ' pendência(s) de configuração' : ' pendência de configuração']),
-    ]),
-    el('span', { class: 'chip' }, [
-      el('span', {}, [el('strong', { texto: dados.ambiente === 'producao' ? 'Produção' : 'Teste' }), ' · ambiente da Meta']),
-    ]),
-    resumo.ultima_atividade
-      ? el('span', { class: 'chip' }, [el('span', {}, ['Última mensagem ', el('strong', { texto: quando(resumo.ultima_atividade) })])])
-      : null,
-  ]);
-}
-
 function montarEstatisticas(dados) {
   const resumo = dados.resumo || { perfis: 0, perfis_ativos: 0, conversas: 0, nao_lidas: 0, janelas_abertas: 0 };
   const tiles = [
     {
       rotulo: 'Perfis conectados', numero: resumo.perfis,
-      nota: resumo.perfis ? `${resumo.perfis_ativos} recebendo mensagens` : 'Conecte o primeiro perfil',
+      nota: resumo.perfis ? `${resumo.perfis_ativos} recebendo mensagem` : 'Conecte o primeiro perfil',
       tom: resumo.perfis ? (resumo.perfis_ativos ? 'ok' : 'atencao') : 'neutro',
     },
     {
       rotulo: 'Conversas', numero: resumo.conversas,
-      nota: resumo.conversas ? 'Iniciadas pelos clientes' : 'Nenhuma ainda',
+      nota: resumo.conversas ? 'Que chegaram no Direct' : 'Nenhuma ainda',
       tom: 'neutro',
     },
     {
@@ -538,12 +510,12 @@ function montarEstatisticas(dados) {
       tom: resumo.nao_lidas ? 'atencao' : 'ok',
     },
     {
-      rotulo: 'Janela aberta', numero: resumo.janelas_abertas,
-      nota: resumo.janelas_abertas ? 'Dá para responder agora' : 'A Meta dá 24 h por mensagem',
+      rotulo: 'Podem ser respondidas', numero: resumo.janelas_abertas,
+      nota: resumo.janelas_abertas ? 'Dentro das 24 horas' : 'Nenhuma no prazo de 24 horas',
       tom: resumo.janelas_abertas ? 'ok' : 'neutro',
     },
   ];
-  $('#estatisticas').replaceChildren(...tiles.map(tile => el('article', { class: `estatistica ${tile.tom}` }, [
+  $('#estatisticas').replaceChildren(...tiles.map(tile => el('article', { class: `cartao estatistica ${tile.tom}` }, [
     el('span', { class: 'rotulo', texto: tile.rotulo }),
     el('span', { class: 'numero', texto: String(tile.numero) }),
     el('span', { class: 'nota', texto: tile.nota }),
@@ -554,29 +526,22 @@ function montarCardsApps(dados) {
   const area = $('#cards-apps');
   area.replaceChildren();
   if (!dados.empresa_ativa) {
-    area.appendChild(vazio('Escolha a empresa', 'Selecione a empresa no topo para ver os aplicativos e as conexões dela.', GLIFOS.grade));
+    area.appendChild(vazio('Escolha a empresa', 'Selecione a empresa no menu para ver os aplicativos e as conexões dela.', GLIFOS.grade));
     return;
   }
   for (const app of dados.aplicativos) {
     const ehInstagram = app.slug === 'instagram-direct';
-    area.appendChild(el('article', { class: `cartao card-app${app.situacao === 'em_breve' ? ' em-breve' : ' largo'}` }, [
+    const emBreve = app.situacao === 'em_breve';
+    area.appendChild(el('article', { class: 'cartao card-app' }, [
       el('header', {}, [
         el('span', { class: `glifo${ehInstagram ? ' ig' : ''}`, 'aria-hidden': 'true', html: GLIFOS[app.icone] || GLIFOS.app }),
         el('h2', { texto: app.nome }),
         el('span', { class: `selo ${classeDoEstado(app.conexao)}`, texto: app.conexao_rotulo }),
       ]),
       el('p', { class: 'apoio', texto: app.finalidade }),
-      ehInstagram && app.perfis ? el('div', { class: 'metricas' }, [
-        el('span', { class: 'metrica' }, [el('b', { texto: String(app.perfis) }), el('span', { texto: 'perfis' })]),
-        el('span', { class: 'metrica' }, [el('b', { texto: String(dados.resumo?.conversas || 0) }), el('span', { texto: 'conversas' })]),
-        el('span', { class: 'metrica' }, [el('b', { texto: String(dados.resumo?.nao_lidas || 0) }), el('span', { texto: 'sem resposta' })]),
-      ]) : null,
       el('footer', {}, [
-        el('span', { class: 'dica', texto: app.situacao === 'em_breve' ? 'Nenhuma permissão extra é pedida' : (app.perfis ? 'Conexão em uso' : 'Nenhum perfil vinculado') }),
-        el('button', {
-          class: app.situacao === 'em_breve' ? 'botao pequeno' : 'botao primario pequeno', type: 'button',
-          onclick: () => irPara(app.situacao === 'em_breve' ? '/anuncios' : '/instagram'),
-        }, app.situacao === 'em_breve' ? 'Ver o que vem' : (app.perfis ? 'Abrir caixa de entrada' : app.acao_rotulo)),
+        el('button', { class: 'botao', type: 'button', onclick: () => irPara(emBreve ? '/anuncios' : app.perfis ? '/instagram' : '/perfis') },
+          emBreve ? 'Ver o que vem' : (app.perfis ? 'Abrir conversas' : app.acao_rotulo)),
       ]),
     ]));
   }
@@ -589,9 +554,11 @@ function montarPassos(dados) {
     { feito: Boolean(app.app_id && app.config_id), titulo: 'Cadastrar o aplicativo da Meta', texto: 'ID do app e ID da configuração do Login Unificado, em Configurações.', rota: '/configuracoes' },
     { feito: Boolean(app.app_secret_cadastrado), titulo: 'Gravar o App Secret', texto: 'Fica cifrado no servidor e nunca volta para o navegador.', rota: '/configuracoes' },
     { feito: Boolean(app.verify_token_cadastrado), titulo: 'Gerar o token de verificação', texto: 'Ele aparece uma única vez e vai no webhook do painel da Meta.', rota: '/configuracoes' },
-    { feito: resumo.perfis > 0, titulo: 'Conectar o perfil do Instagram', texto: 'O cliente autoriza na tela da Meta; a senha dele nunca passa por aqui.', rota: '/instagram' },
-    { feito: resumo.perfis_ativos > 0, titulo: 'Inscrever o perfil no webhook', texto: 'Só depois disso as mensagens do Direct começam a chegar.', rota: '/instagram' },
+    { feito: resumo.perfis > 0, titulo: 'Conectar o perfil do Instagram', texto: 'O cliente autoriza na tela da Meta; a senha dele nunca passa por aqui.', rota: '/perfis' },
+    { feito: resumo.perfis_ativos > 0, titulo: 'Inscrever o perfil no webhook', texto: 'Só depois disso as mensagens do Direct começam a chegar.', rota: '/perfis' },
   ];
+  // Tudo pronto: a lista já cumpriu o papel dela.
+  $('#bloco-passos').hidden = passos.every(passo => passo.feito);
   $('#passos').replaceChildren(...passos.map((passo, indice) => el('li', { class: `passo${passo.feito ? ' feito' : ''}` }, [
     el('span', { class: 'num', texto: passo.feito ? '✓' : String(indice + 1) }),
     el('span', { class: 'texto' }, [el('strong', { texto: passo.titulo }), el('span', { texto: passo.texto })]),
@@ -604,13 +571,6 @@ function montarPassos(dados) {
 // ──────────────────────────────────────────────
 // Instagram Direct
 // ──────────────────────────────────────────────
-function avisoInstagram(texto, tipo = 'ok') {
-  const banner = $('#ig-mensagem');
-  banner.className = `banner ${tipo}`;
-  banner.textContent = texto;
-  banner.hidden = !texto;
-}
-
 const MOTIVOS = {
   state_ausente: 'O retorno da Meta veio sem identificação. Comece a conexão de novo por aqui.',
   state_invalido: 'O retorno da Meta não confere com nenhum pedido em aberto. Comece de novo.',
@@ -626,51 +586,29 @@ function tratarRetornoDaMeta() {
   const parametros = new URLSearchParams(location.search);
   const conexao = parametros.get('conexao');
   if (!conexao) return;
-  irPara('/instagram', { substituir: true });
-  history.replaceState({ rota: '/instagram' }, '', '/instagram');
+  irPara('/perfis', { substituir: true });
 
-  if (conexao === 'ok') avisoInstagram('Conta conectada. Agora inscreva o perfil no webhook para começar a receber mensagens.', 'ok');
-  else if (conexao === 'selecionar') avisoInstagram('A Meta devolveu mais de um perfil. Confirme abaixo quais pertencem a esta empresa.', 'aviso');
-  else if (conexao === 'sem_perfis') avisoInstagram('O login funcionou, mas nenhuma conta do Instagram está atribuída a este portfólio. Atribua a conta no portfólio da Meta e reconecte.', 'aviso');
-  else if (conexao === 'cancelado') avisoInstagram('Você cancelou o login na Meta. Nada foi alterado.', 'aviso');
-  else avisoInstagram(MOTIVOS[parametros.get('motivo')] || 'Não foi possível concluir a conexão.', 'erro');
+  if (conexao === 'ok') avisar('Perfil conectado. Agora toque em Ligar recebimento para as mensagens começarem a chegar.', 'ok');
+  else if (conexao === 'selecionar') avisar('A Meta devolveu mais de um perfil. Confirme abaixo quais pertencem a esta empresa.', 'aviso');
+  else if (conexao === 'sem_perfis') avisar('O login funcionou, mas nenhuma conta do Instagram está atribuída a este portfólio. Atribua a conta no portfólio da Meta e reconecte.', 'aviso');
+  else if (conexao === 'cancelado') avisar('Você cancelou o login na Meta. Nada foi alterado.', 'aviso');
+  else avisar(MOTIVOS[parametros.get('motivo')] || 'Não foi possível concluir a conexão.', 'erro');
 }
 
-async function carregarInstagram() {
+async function carregarPerfis() {
   const area = $('#ig-perfis');
   area.replaceChildren(el('p', { class: 'carregando-linha', texto: 'Carregando perfis…' }));
   try {
     const dados = await comEspera(area, () => api('/api/integracoes/instagram/contas'));
-    $('#ig-empresa').textContent = dados.empresa.nome;
-    const papel = $('#ig-papel');
-    papel.textContent = dados.empresa.papel === 'gestor' ? 'Você é gestor' : 'Você é atendente';
-    papel.className = `selo ${dados.empresa.papel === 'gestor' ? 'info' : 'neutro'}`;
-
     const ehGestor = dados.empresa.papel === 'gestor';
     $('#conectar-instagram').disabled = !ehGestor;
-    $('#ig-dica').textContent = ehGestor
-      ? (dados.webhook_configurado
-          ? 'A senha do Instagram é digitada só na tela da Meta, nunca aqui.'
-          : 'Gere o token de verificação do webhook em Configurações antes de inscrever os perfis.')
-      : 'Só o gestor autorizado desta empresa pode conectar perfis.';
-    $('#ig-perfis-apoio').textContent = dados.perfis.length
-      ? `${dados.perfis.length} perfil(is) desta empresa. Cada um é inscrito e testado separadamente.`
-      : 'Nenhum perfil ainda. Cada um é inscrito e testado separadamente.';
-
+    $('#ig-dica').textContent = !ehGestor
+      ? 'Só o gestor desta empresa pode ligar perfis.'
+      : dados.webhook_configurado
+        ? 'A senha do Instagram é digitada só na tela da Meta, nunca aqui.'
+        : 'Antes de ligar um perfil, gere o token de verificação em Configurações.';
     montarConfirmacao(dados.aguardando_confirmacao, ehGestor);
     montarPerfis(dados.perfis, ehGestor);
-    // Com mais de um perfil a lista mistura as conversas de todos: o nome de um
-    // só no título faria parecer que tudo chegou nele.
-    estado.variosPerfis = dados.perfis.length > 1;
-    $('#direct-conta').textContent = dados.perfis.length === 1
-      ? `@${dados.perfis[0].username || dados.perfis[0].ig_user_id}`
-      : 'Conversas';
-    await carregarConversas();
-
-    pararRelogio();
-    estado.relogio = setInterval(() => {
-      if (estado.aba === '/instagram' && !document.hidden) carregarConversas({ silencioso: true });
-    }, 20_000);
   } catch (falha) {
     area.replaceChildren();
     mostrarErro(falha.message);
@@ -689,7 +627,7 @@ function montarConfirmacao(pendentes, ehGestor) {
       const id = `perfil-${grupo.autorizacao_id}-${perfil.ig_user_id}`;
       lista.appendChild(el('div', { class: 'escolha' }, [
         el('input', { type: 'checkbox', id, value: perfil.ig_user_id, 'data-autorizacao': String(grupo.autorizacao_id) }),
-        el('span', { class: 'avatar avatar-ig', style: 'width:32px;height:32px;font-size:.75rem', 'aria-hidden': 'true', texto: iniciais(perfil.username || perfil.ig_user_id) }),
+        avatarDe(perfil),
         el('label', { for: id, texto: perfil.username ? `@${perfil.username}` : `ID ${perfil.ig_user_id}` }),
       ]));
     }
@@ -699,7 +637,7 @@ function montarConfirmacao(pendentes, ehGestor) {
 
 $('#ig-confirmar-botao').addEventListener('click', async () => {
   const marcados = [...document.querySelectorAll('#ig-confirmar-lista input:checked')];
-  if (!marcados.length) { avisoInstagram('Marque pelo menos um perfil.', 'aviso'); return; }
+  if (!marcados.length) { avisar('Marque pelo menos um perfil.', 'aviso'); return; }
   const autorizacaoId = Number(marcados[0].dataset.autorizacao);
   const ids = marcados.filter(item => Number(item.dataset.autorizacao) === autorizacaoId).map(item => item.value);
   try {
@@ -707,13 +645,13 @@ $('#ig-confirmar-botao').addEventListener('click', async () => {
       metodo: 'POST', corpo: { autorizacao_id: autorizacaoId, ig_user_ids: ids },
     }));
     const recusados = dados.recusados || [];
-    avisoInstagram(
+    avisar(
       recusados.length
-        ? `${dados.vinculados} perfil(is) vinculado(s). Recusados: ${recusados.map(item => `${item.ig_user_id} (${item.motivo})`).join('; ')}.`
-        : `${dados.vinculados} perfil(is) vinculado(s). Agora inscreva cada um no webhook.`,
+        ? `Perfis ligados: ${dados.vinculados}. Recusados: ${recusados.map(item => `${item.ig_user_id} (${item.motivo})`).join('; ')}.`
+        : `Perfis ligados: ${dados.vinculados}. Agora toque em Ligar recebimento em cada um.`,
       recusados.length ? 'aviso' : 'ok',
     );
-    carregarInstagram();
+    carregarPerfis();
   } catch (falha) { mostrarErro(falha.message); }
 });
 
@@ -721,35 +659,31 @@ function montarPerfis(perfis, ehGestor) {
   const area = $('#ig-perfis');
   area.replaceChildren();
   if (!perfis.length) {
-    area.appendChild(vazio(
-      'Nenhum perfil vinculado',
-      'Use “Conectar Instagram” acima. O cliente autoriza na tela da Meta e escolhe quais perfis entram.',
-      GLIFOS.instagram,
-    ));
+    area.appendChild(vazio('Nenhum perfil ligado', 'Toque em Conectar Instagram. A autorização acontece na tela da Meta, e você escolhe quais perfis entram.', GLIFOS.instagram));
     return;
   }
   for (const perfil of perfis) {
     const nome = perfil.username ? `@${perfil.username}` : `ID ${perfil.ig_user_id}`;
-    area.appendChild(el('article', { class: 'perfil' }, [
+    area.appendChild(el('article', { class: 'cartao perfil' }, [
       el('div', { class: 'perfil-topo' }, [
-        el('span', { class: 'avatar avatar-ig', 'aria-hidden': 'true', texto: iniciais(perfil.username || perfil.ig_user_id) }),
-        el('div', { style: 'min-width:0' }, [
+        avatarDe(perfil),
+        el('div', {}, [
           el('p', { class: 'arroba', texto: nome }),
-          el('p', { class: 'sub', texto: `Última atividade: ${quando(perfil.ultima_atividade_em)}` }),
-        ]),
-        el('div', { class: 'selos' }, [
-          el('span', { class: `selo ${classeDoEstado(perfil.status)}`, texto: perfil.status_rotulo }),
-          el('span', { class: `selo ${perfil.webhook === 'assinado' ? 'ok' : 'atencao'}`, texto: perfil.webhook === 'assinado' ? 'Webhook assinado' : 'Webhook pendente' }),
+          el('p', { class: 'dica', texto: perfil.ultima_atividade_em ? `Última atividade em ${quando(perfil.ultima_atividade_em)}` : 'Ainda sem atividade' }),
         ]),
       ]),
-      el('p', { class: 'dica', texto: `Portfólio ${perfil.portfolio}` }),
+      el('div', { class: 'selos' }, [
+        el('span', { class: `selo ${classeDoEstado(perfil.status)}`, texto: perfil.status_rotulo }),
+        el('span', { class: `selo ${perfil.webhook === 'assinado' ? 'ok' : 'atencao'}`, texto: perfil.webhook === 'assinado' ? 'Recebendo mensagens' : 'Falta ligar o recebimento' }),
+      ]),
       perfil.ultimo_erro ? el('p', { class: 'erro', texto: perfil.ultimo_erro }) : null,
-      el('div', { class: 'acoes' }, ehGestor ? [
-        el('button', { class: 'botao pequeno', type: 'button', onclick: () => acaoPerfil(perfil.id, 'assinar') }, 'Inscrever no webhook'),
+      ehGestor ? el('div', { class: 'acoes' }, [
+        el('button', { class: `botao pequeno${perfil.webhook === 'assinado' ? '' : ' primario'}`, type: 'button', onclick: () => acaoPerfil(perfil.id, 'assinar') }, perfil.webhook === 'assinado' ? 'Ligar de novo' : 'Ligar recebimento'),
         el('button', { class: 'botao pequeno', type: 'button', onclick: () => acaoPerfil(perfil.id, 'testar') }, 'Testar conexão'),
         el('button', { class: 'botao pequeno', type: 'button', onclick: () => iniciarConexao() }, 'Reconectar'),
         el('button', { class: 'botao pequeno perigo', type: 'button', onclick: () => desconectar(perfil) }, 'Desconectar'),
-      ] : [el('span', { class: 'dica', texto: 'Somente leitura: seu perfil é de atendente.' })]),
+      ]) : el('p', { class: 'dica', texto: 'Só o gestor muda este perfil.' }),
+      el('p', { class: 'dica', texto: `Portfólio ${perfil.portfolio}` }),
     ]));
   }
 }
@@ -759,7 +693,7 @@ async function acaoPerfil(contaId, acao) {
     const dados = await comEspera($('#ig-perfis'), () => api('/api/integracoes/instagram/contas', {
       metodo: 'PUT', corpo: { conta_id: contaId, acao },
     }));
-    avisoInstagram(dados.resultado || 'Pronto.', 'ok');
+    avisar(dados.resultado || 'Pronto.', 'ok');
     montarPerfis(dados.perfis, dados.empresa.papel === 'gestor');
   } catch (falha) { mostrarErro(falha.message); }
 }
@@ -771,11 +705,10 @@ async function desconectar(perfil) {
     const dados = await comEspera($('#ig-perfis'), () => api('/api/integracoes/instagram/contas', {
       metodo: 'DELETE', corpo: { conta_id: perfil.id },
     }));
-    avisoInstagram(dados.token_eliminado
+    avisar(dados.token_eliminado
       ? 'Perfil desconectado. Era o último da autorização, então o token foi eliminado.'
       : 'Perfil desconectado. Os demais perfis da mesma autorização continuam ativos.', 'ok');
     montarPerfis(dados.perfis, dados.empresa.papel === 'gestor');
-    carregarConversas();
   } catch (falha) { mostrarErro(falha.message); }
 }
 
@@ -785,8 +718,8 @@ async function iniciarConexao() {
   const botao = $('#conectar-instagram');
   botao.disabled = true;
   try {
-    const dados = await api('/api/integracoes/instagram/iniciar', { metodo: 'POST', corpo: { retorno: '/instagram' } });
-    avisoInstagram(dados.aviso, 'ok');
+    const dados = await api('/api/integracoes/instagram/iniciar', { metodo: 'POST', corpo: { retorno: '/perfis' } });
+    avisar(dados.aviso, 'ok');
     // Tela oficial da Meta, na mesma aba: nada de popup para ser bloqueado.
     window.location.assign(dados.url);
   } catch (falha) {
@@ -799,168 +732,192 @@ async function iniciarConexao() {
 // Caixa de entrada
 // ──────────────────────────────────────────────
 $('#busca-conversa').addEventListener('input', evento => {
-  estado.filtro = evento.target.value.trim().toLowerCase();
+  estado.filtro = evento.target.value.trim();
   desenharConversas();
 });
 
+async function carregarCaixa() {
+  if (!estado.conversaAberta) mostrarThreadVazia();
+  await carregarConversas();
+  if (estado.aba !== '/instagram') return;
+  pararRelogio();
+  estado.relogio = setInterval(() => { if (!document.hidden) carregarConversas({ silencioso: true }); }, 10_000);
+}
+
 async function carregarConversas({ silencioso = false } = {}) {
   const lista = $('#lista-conversas');
-  if (!silencioso) lista.replaceChildren(el('p', { class: 'carregando-linha', texto: 'Carregando conversas…' }));
+  if (!silencioso) lista.replaceChildren(el('p', { class: 'carregando-linha', texto: 'Buscando as conversas…' }));
   try {
-    const dados = await api('/api/conversas');
-    estado.conversas = dados.conversas || [];
-    $('#ig-caixa-apoio').textContent = estado.conversas.length
-      ? `${estado.conversas.length} conversa(s). A resposta sai pelo perfil que recebeu a mensagem.`
-      : 'Conversas iniciadas pelos clientes aparecem aqui.';
-    desenharConversas();
-    if (estado.conversaAberta) await abrirConversa(estado.conversaAberta, { silencioso: true });
-    else if (!silencioso) mostrarThreadVazia();
+    const conversas = (await api('/api/conversas')).conversas || [];
+    // Nada mudou: não redesenha, para a lista não piscar nem perder o foco.
+    if (!silencioso || JSON.stringify(conversas) !== JSON.stringify(estado.conversas)) {
+      estado.conversas = conversas;
+      desenharFiltro();
+      desenharConversas();
+    }
+    if (estado.conversaAberta) await atualizarConversa(estado.conversaAberta);
   } catch (falha) {
     if (!silencioso) { lista.replaceChildren(); mostrarErro(falha.message); }
   }
 }
 
 function mostrarThreadVazia() {
-  $('#conversa').replaceChildren(vazio(
-    'Escolha uma conversa',
-    'Clique numa conversa à esquerda para ler e responder. A empresa e o perfil aparecem no topo antes de você enviar.',
-  ));
+  $('#conversa').replaceChildren(vazio('Escolha uma conversa', 'As mensagens do Direct aparecem aqui, com foto, áudio, vídeo e documento.'));
 }
+
+/** Com mais de um perfil, dá para ver só o que chegou em um deles. Quem envia continua sendo o servidor que decide. */
+function desenharFiltro() {
+  const perfis = new Map(estado.conversas.map(conversa => [conversa.conta.id, conversa.conta.username || conversa.conta.ig_user_id]));
+  if (!perfis.has(estado.perfilFiltro)) estado.perfilFiltro = 0;
+  const caixa = $('#filtro-perfis');
+  caixa.hidden = perfis.size < 2;
+  caixa.replaceChildren(...[[0, 'Todos'], ...[...perfis].map(([id, nome]) => [id, `@${nome}`])].map(([id, nome]) => el('button', {
+    type: 'button', 'aria-pressed': String(id === estado.perfilFiltro), texto: nome,
+    onclick: () => { estado.perfilFiltro = id; desenharFiltro(); desenharConversas(); },
+  })));
+}
+
+const semAcento = texto => String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 function desenharConversas() {
   const lista = $('#lista-conversas');
-  lista.replaceChildren();
-
-  const visiveis = estado.conversas.filter(conversa => {
-    if (!estado.filtro) return true;
-    const alvo = `${conversa.participante} ${conversa.previa} ${conversa.conta.username}`.toLowerCase();
-    return alvo.includes(estado.filtro);
-  });
+  const termo = semAcento(estado.filtro).replace(/^@/, '');
+  const visiveis = estado.conversas.filter(conversa => (!estado.perfilFiltro || conversa.conta.id === estado.perfilFiltro)
+    && semAcento(`${conversa.participante} ${conversa.contato?.username} ${conversa.previa}`).includes(termo));
 
   if (!visiveis.length) {
-    lista.appendChild(vazio(
-      estado.filtro ? 'Nada encontrado' : 'Nenhuma conversa ainda',
-      estado.filtro ? 'Nenhuma conversa bate com essa busca.' : 'Elas aparecem assim que um cliente escrever para o perfil conectado.',
+    lista.replaceChildren(vazio(
+      termo ? 'Nada encontrado' : 'Nenhuma mensagem ainda',
+      termo ? 'Nenhuma conversa bate com essa busca.' : 'O que chegar no Direct dos perfis ligados aparece aqui.',
+      GLIFOS.instagram,
     ));
     return;
   }
-
-  for (const conversa of visiveis) {
+  lista.replaceChildren(...visiveis.map(conversa => {
     const contato = conversa.contato || { nome: conversa.participante };
-    const previa = conversa.previa || 'Sem texto';
-    const item = el('button', {
-      type: 'button', role: 'listitem',
+    return el('button', {
+      type: 'button',
       class: `item-conversa${conversa.nao_lidas ? ' nao-lida' : ''}`,
+      'aria-current': conversa.id === estado.conversaAberta ? 'true' : null,
       onclick: () => abrirConversa(conversa.id),
     }, [
       avatarDe(contato),
       el('span', { class: 'corpo' }, [
-        el('span', { class: 'quem', texto: contato.nome || conversa.participante }),
-        el('span', { class: 'previa' }, [
-          conversa.previa_sua ? el('span', { class: 'previa-sua', texto: 'Você: ' }) : null,
-          document.createTextNode(previa),
+        el('span', { class: 'linha' }, [
+          el('span', { class: 'quem', texto: contato.nome || conversa.participante }),
+          el('span', { class: 'hora', texto: horaCurta(conversa.ultima_mensagem_em) }),
         ]),
-        estado.variosPerfis
-          ? el('span', { class: 'previa', texto: `em @${conversa.conta.username || conversa.conta.ig_user_id}` })
-          : null,
-      ]),
-      el('span', { class: 'lado' }, [
-        el('span', { class: 'hora', texto: horaCurta(conversa.ultima_mensagem_em) }),
-        conversa.nao_lidas ? el('span', { class: 'bolinha', title: `${conversa.nao_lidas} sem resposta` }) : null,
+        el('span', { class: 'linha' }, [
+          el('span', { class: 'previa', texto: `${conversa.previa_sua ? 'Você: ' : ''}${conversa.previa || 'Sem texto'}` }),
+          conversa.nao_lidas ? el('span', { class: 'conta-nao-lidas', texto: conversa.nao_lidas > 99 ? '99+' : String(conversa.nao_lidas) }) : null,
+        ]),
+        el('span', { class: 'perfil-dela', texto: `Em @${conversa.conta.username || conversa.conta.ig_user_id}` }),
       ]),
     ]);
-    if (conversa.id === estado.conversaAberta) item.setAttribute('aria-current', 'true');
-    lista.appendChild(item);
-  }
+  }));
 }
 
-async function abrirConversa(id, { silencioso = false } = {}) {
+async function abrirConversa(id) {
   estado.conversaAberta = id;
-  const painel = $('#conversa');
+  estado.mensagens = new Map();
+  estado.desenhada = '';
+  estado.janelaAberta = null;
+  estado.noFim = true;
+  estado.temMais = false;
   $('#direct').classList.add('com-conversa');
-  if (!silencioso) painel.replaceChildren(el('p', { class: 'carregando-linha', texto: 'Abrindo conversa…' }));
-  try {
-    const dados = await api(`/api/conversas/${id}/mensagens?limite=40`);
-    estado.temMais = Boolean(dados.tem_mais);
-    estado.primeiraMensagem = dados.mensagens?.[0]?.id || 0;
-    painel.replaceChildren(
-      montarTopoThread(dados),
-      el('div', { class: 'mensagens', id: 'mensagens' }, montarCorpoThread(dados.mensagens)),
-      // No celular o selo sai do cabeçalho para o nome caber; o estado aparece
-      // aqui, logo acima de onde se escreve.
-      el('p', { class: 'janela-fita' }, [
-        el('span', { class: `selo ${dados.janela.permitido ? 'ok' : 'atencao'}`, texto: dados.janela.permitido ? 'Janela aberta' : 'Janela fechada' }),
-        el('span', { texto: dados.janela.permitido ? `${dados.janela.horas} h desde a última mensagem do cliente` : 'aguarde uma nova mensagem do cliente' }),
-      ]),
-      montarResposta(id, dados),
-    );
-    const caixa = $('#mensagens');
-    if (caixa) {
-      caixa.scrollTop = caixa.scrollHeight;
-      // Rolar para cima carrega o histórico aos poucos, como num aplicativo.
-      caixa.addEventListener('scroll', () => {
-        if (caixa.scrollTop < 80) carregarAntigas(id, caixa);
-      });
-    }
-    desenharConversas();
-  } catch (falha) {
-    if (!silencioso) { painel.replaceChildren(); mostrarErro(falha.message); }
+  $('#conversa').replaceChildren(el('p', { class: 'carregando-linha', texto: 'Abrindo a conversa…' }));
+  desenharConversas();
+  try { await atualizarConversa(id); } catch (falha) {
+    if (estado.conversaAberta === id) { fecharConversa(); mostrarErro(falha.message); }
   }
 }
 
-/**
- * Busca o trecho anterior e prepende, mantendo a tela parada onde estava —
- * senão a conversa "pula" na mão de quem está lendo.
- */
-async function carregarAntigas(id, caixa) {
-  if (!estado.temMais || estado.carregandoAntigas || !estado.primeiraMensagem) return;
+function fecharConversa() {
+  estado.conversaAberta = null;
+  $('#direct').classList.remove('com-conversa');
+  mostrarThreadVazia();
+  desenharConversas();
+}
+
+/** Traz o que há de novo sem mexer no que a pessoa está escrevendo, ouvindo ou lendo. */
+async function atualizarConversa(id) {
+  const dados = await api(`/api/conversas/${id}/mensagens?limite=40`);
+  // Outra conversa foi aberta enquanto esta carregava.
+  if (estado.conversaAberta !== id || estado.aba !== '/instagram') return;
+  const primeira = !estado.mensagens.size;
+  if (primeira) estado.temMais = Boolean(dados.tem_mais);
+  for (const mensagem of dados.mensagens || []) estado.mensagens.set(mensagem.id, mensagem);
+
+  const topo = montarTopoThread(dados);
+  if (!$('#mensagens')) {
+    const caixa = el('div', { class: 'mensagens', id: 'mensagens' });
+    caixa.addEventListener('scroll', () => {
+      estado.noFim = caixa.scrollHeight - caixa.clientHeight - caixa.scrollTop < 80;
+      if (caixa.scrollTop < 100) carregarAntigas(id);
+    });
+    // Foto que termina de abrir empurra o fim da conversa: quem estava nele continua nele.
+    caixa.addEventListener('load', () => { if (estado.noFim) caixa.scrollTop = caixa.scrollHeight; }, true);
+    $('#conversa').replaceChildren(topo, caixa);
+  } else {
+    const atual = $('#conversa .thread-topo');
+    if (atual.textContent !== topo.textContent || atual.querySelector('img')?.getAttribute('src') !== topo.querySelector('img')?.getAttribute('src')) atual.replaceWith(topo);
+  }
+  // O campo de resposta só é trocado quando o prazo abre ou fecha: o rascunho não some.
+  if (estado.janelaAberta !== dados.janela.permitido) {
+    estado.janelaAberta = dados.janela.permitido;
+    $('#conversa .responder, #conversa .janela-fechada')?.remove();
+    $('#conversa').appendChild(montarResposta(id, dados));
+  }
+  desenharMensagens();
+}
+
+function desenharMensagens() {
+  const caixa = $('#mensagens');
+  if (!caixa) return;
+  // Redesenhar cortaria o áudio ou o vídeo que está tocando: fica para a próxima volta.
+  if ([...caixa.querySelectorAll('audio, video')].some(midia => !midia.paused)) return;
+  const mensagens = [...estado.mensagens.values()].sort((a, b) => a.id - b.id);
+  const agora = `${estado.temMais}${JSON.stringify(mensagens)}`;
+  if (agora === estado.desenhada) return;
+  estado.desenhada = agora;
+  const doFim = caixa.scrollHeight - caixa.scrollTop;
+  trocarFilhos(caixa, [
+    mensagens.length ? el('p', { class: 'inicio-conversa', texto: estado.temMais ? 'Suba para ver as anteriores' : 'Começo da conversa' }) : null,
+    ...montarCorpoThread(mensagens),
+  ]);
+  caixa.scrollTop = estado.noFim ? caixa.scrollHeight : caixa.scrollHeight - doFim;
+}
+
+/** Rolar para cima traz o trecho anterior, sem tirar do lugar quem está lendo. */
+async function carregarAntigas(id) {
+  if (!estado.temMais || estado.carregandoAntigas || !estado.mensagens.size) return;
   estado.carregandoAntigas = true;
-  const marca = el('p', { class: 'carregando-antigas', texto: 'Carregando mensagens anteriores…' });
-  caixa.prepend(marca);
-  const alturaAntes = caixa.scrollHeight;
   try {
-    const dados = await api(`/api/conversas/${id}/mensagens?limite=40&antes_de=${estado.primeiraMensagem}`);
-    marca.remove();
-    if (dados.mensagens?.length) {
-      const novos = montarCorpoThread(dados.mensagens);
-      caixa.prepend(...novos);
-      estado.primeiraMensagem = dados.mensagens[0].id;
-      caixa.scrollTop = caixa.scrollHeight - alturaAntes;
-    }
+    const dados = await api(`/api/conversas/${id}/mensagens?limite=40&antes_de=${Math.min(...estado.mensagens.keys())}`);
+    if (estado.conversaAberta !== id) return;
+    for (const mensagem of dados.mensagens || []) estado.mensagens.set(mensagem.id, mensagem);
     estado.temMais = Boolean(dados.tem_mais);
-    if (!estado.temMais) caixa.prepend(el('p', { class: 'inicio-conversa', texto: 'Começo da conversa' }));
-  } catch (falha) {
-    marca.textContent = falha.message;
-  } finally {
+    desenharMensagens();
+  } catch { /* a próxima rolagem tenta de novo */ } finally {
     estado.carregandoAntigas = false;
   }
 }
 
 function montarTopoThread(dados) {
   const contato = dados.contato || { nome: dados.participante };
+  const nome = contato.nome || dados.participante;
+  const arroba = contato.username && nome !== `@${contato.username}` ? `@${contato.username} · ` : '';
   return el('header', { class: 'thread-topo' }, [
-    // No celular a conversa ocupa a tela toda, então precisa de volta.
-    el('button', {
-      class: 'icone voltar', type: 'button', 'aria-label': 'Voltar para a lista de conversas',
-      html: GLIFOS.seta,
-      onclick: () => { estado.conversaAberta = null; $('#direct').classList.remove('com-conversa'); mostrarThreadVazia(); desenharConversas(); },
-    }),
+    el('button', { class: 'icone voltar', type: 'button', 'aria-label': 'Voltar às conversas', html: GLIFOS.seta, onclick: fecharConversa }),
     avatarDe(contato),
     el('div', { class: 'thread-identidade' }, [
-      el('span', { class: 'quem' }, [
-        document.createTextNode(contato.nome || dados.participante),
-        contato.arroba ? el('span', { class: 'arroba-contato', texto: contato.arroba }) : null,
-      ]),
-      // A empresa e a conta ficam visíveis ANTES de responder.
-      el('span', { class: 'contexto' }, [
-        el('span', { class: 'glifo-canal', 'aria-hidden': 'true', html: GLIFOS.instagram }),
-        el('span', { texto: `${dados.empresa.nome} · @${dados.conta.username || dados.conta.ig_user_id}` }),
-      ]),
+      el('p', { class: 'quem', texto: nome }),
+      // De qual perfil a resposta sai, sempre à vista.
+      el('p', { class: 'contexto', texto: `${arroba}Recebida em @${dados.conta.username || dados.conta.ig_user_id}` }),
     ]),
-    el('span', {
-      class: `selo ${dados.janela.permitido ? 'ok' : 'atencao'}`,
-      texto: dados.janela.permitido ? `Janela aberta · ${dados.janela.horas} h` : 'Janela fechada',
-    }),
+    contato.username
+      ? el('a', { class: 'botao pequeno so-amplo', href: `https://www.instagram.com/${encodeURIComponent(contato.username)}/`, target: '_blank', rel: 'noopener noreferrer' }, 'Ver perfil')
+      : null,
   ]);
 }
 
@@ -997,8 +954,6 @@ function mesmoGrupo(a, b) {
   if (!ta || !tb) return false;
   return Math.abs(tb - ta) <= 5 * 60_000;
 }
-
-const ESTADO_ENVIO = { enviada: 'enviada', enviando: 'enviando…', falhou: 'falhou' };
 
 function segundosLegiveis(total) {
   const inteiro = Math.max(0, Math.round(Number(total) || 0));
@@ -1067,83 +1022,89 @@ function abrirLightbox(fonte) {
   const fechar = () => { fundo.remove(); document.removeEventListener('keydown', aoTeclar); };
   const aoTeclar = evento => { if (evento.key === 'Escape') fechar(); };
   fundo.appendChild(el('img', { src: fonte, alt: '' }));
-  fundo.appendChild(el('a', { class: 'botao pequeno lightbox-baixar', href: fonte, download: '', html: GLIFOS.baixar }));
-  fundo.appendChild(el('button', { class: 'icone lightbox-fechar', type: 'button', 'aria-label': 'Fechar', texto: '✕', onclick: fechar }));
+  fundo.appendChild(el('a', { class: 'icone lightbox-baixar', 'aria-label': 'Baixar', href: fonte, download: '', html: GLIFOS.baixar }));
+  fundo.appendChild(el('button', { class: 'icone', type: 'button', 'aria-label': 'Fechar', html: GLIFOS.fechar, onclick: fechar }));
   fundo.addEventListener('click', evento => { if (evento.target === fundo) fechar(); });
   document.addEventListener('keydown', aoTeclar);
   document.body.appendChild(fundo);
 }
 
 function corpoDaMensagem(mensagem) {
-  if (mensagem.midia_tipo && mensagem.midia_status === 'guardada') {
+  if (mensagem.midia_tipo) {
+    if (mensagem.midia_status === 'pendente') return el('p', { class: 'midia-estado', texto: 'O arquivo ainda está chegando.' });
+    if (mensagem.midia_status !== 'guardada') return el('p', { class: 'midia-estado', texto: mensagem.aviso || 'Este arquivo só abre no Instagram.' });
     if (mensagem.midia_tipo === 'audio') return playerDeAudio(mensagem);
     if (mensagem.midia_tipo === 'imagem') return imagemDaMensagem(mensagem);
     if (mensagem.midia_tipo === 'video') return videoDaMensagem(mensagem);
-    return el('a', { class: 'midia-arquivo', href: `/api/midia/${mensagem.id}`, download: '' }, [
-      el('span', { 'aria-hidden': 'true', html: GLIFOS.baixar }),
-      el('span', { texto: 'Baixar arquivo' }),
-    ]);
+    return cartaoDeArquivo(`/api/midia/${mensagem.id}`, mensagem.midia_nome || 'Documento', tamanhoLegivel(mensagem.midia_bytes), true);
   }
-  if (mensagem.midia_tipo && mensagem.midia_status === 'pendente') {
-    return el('p', { class: 'midia-estado', texto: 'Baixando o arquivo…' });
-  }
-  if (mensagem.midia_tipo && mensagem.midia_status === 'falhou') {
-    return el('p', { class: 'midia-estado erro', texto: 'Não foi possível recuperar este arquivo. A Meta mantém o link por pouco tempo.' });
-  }
-  if (mensagem.tipo !== 'texto') {
-    return el('p', { class: 'texto-msg', texto: mensagem.aviso || 'Conteúdo que o Hub não exibe. Veja no aplicativo do Instagram.' });
-  }
-  return el('p', { class: 'texto-msg', texto: mensagem.texto });
+  // Publicação, reel ou story: fica só o endereço, que é o que a Meta permite guardar.
+  if (/^https:\/\//.test(mensagem.midia_link || '')) return cartaoDeArquivo(mensagem.midia_link, mensagem.midia_nome || 'Do Instagram', 'Abrir no Instagram', false);
+  return null;
+}
+
+const tamanhoLegivel = bytes => (bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1).replace('.', ',')} MB` : bytes ? `${Math.max(1, Math.round(bytes / 1024))} KB` : '');
+
+function cartaoDeArquivo(endereco, nome, detalhe, baixar) {
+  return el('a', { class: 'midia-arquivo', href: endereco, ...(baixar ? { download: nome } : { target: '_blank', rel: 'noopener noreferrer' }) }, [
+    el('span', { 'aria-hidden': 'true', html: baixar ? GLIFOS.documento : GLIFOS.instagram }),
+    el('span', { class: 'nome' }, [nome, detalhe ? el('small', { texto: detalhe }) : null]),
+    baixar ? el('span', { 'aria-hidden': 'true', html: GLIFOS.baixar }) : null,
+  ]);
 }
 
 function montarMensagem(mensagem, { continua = false, fechaGrupo = true } = {}) {
   const ehMidia = Boolean(mensagem.midia_tipo);
-  const anexo = !ehMidia && mensagem.tipo !== 'texto';
   const classes = ['msg', mensagem.direcao];
-  if (anexo) classes.push('aviso-anexo');
-  if (ehMidia) classes.push('com-midia', `midia-${mensagem.midia_tipo}`);
+  if (ehMidia) classes.push('com-midia');
   if (continua) classes.push('continua');
-  if (fechaGrupo) classes.push('fecha');
-
-  // A Meta manda a legenda no mesmo evento do anexo. Sem esta linha o texto
-  // some da tela, mesmo estando guardado.
-  const legenda = ehMidia && mensagem.texto ? el('p', { class: 'texto-msg legenda', texto: mensagem.texto }) : null;
+  // Com arquivo que não abriu, o aviso já aparece no lugar dele.
+  const aviso = !ehMidia && mensagem.tipo !== 'texto' ? mensagem.aviso || (mensagem.texto ? '' : 'Este conteúdo só abre no Instagram.') : '';
+  const comEstado = mensagem.direcao === 'saida' && mensagem.status !== 'enviada';
 
   return el('div', { class: classes.join(' ') }, [
     corpoDaMensagem(mensagem),
-    legenda,
-    // Só a última do bloco mostra a hora: repetir o horário em cada linha polui.
-    fechaGrupo ? el('p', { class: 'rodape' }, [
-      el('span', { texto: horaCurta(mensagem.ocorrido_em) }),
-      mensagem.direcao === 'saida'
-        ? el('span', { class: `estado-envio ${mensagem.status}`, texto: ESTADO_ENVIO[mensagem.status] || mensagem.status })
-        : null,
+    aviso ? el('p', { class: 'aviso-msg', texto: aviso }) : null,
+    // A legenda vem no mesmo evento do anexo.
+    mensagem.texto ? el('p', { class: 'texto-msg', texto: mensagem.texto }) : null,
+    // Só a última do bloco mostra a hora, mas falha de envio aparece sempre.
+    fechaGrupo || comEstado ? el('p', { class: 'rodape' }, [
+      horaDe(mensagem.ocorrido_em),
+      comEstado ? el('span', { class: mensagem.status, texto: ` · ${mensagem.status === 'falhou' ? 'não enviada' : 'enviando'}` }) : null,
     ]) : null,
   ]);
 }
 
+/** Limite do Instagram, em bytes: letra com acento conta duas vezes. */
+const LIMITE_BYTES = 1000;
+
 function montarResposta(id, dados) {
   if (!dados.janela.permitido) {
-    return el('p', { class: 'banner aviso janela-fechada', texto: dados.janela.motivo });
+    return el('p', { class: 'janela-fechada', texto: dados.janela.motivo });
   }
   const comoPerfil = `@${dados.conta.username || dados.conta.ig_user_id}`;
   const campo = el('textarea', {
-    id: 'campo-resposta', maxlength: '1000', rows: '1',
+    id: 'campo-resposta', rows: '1',
     'aria-label': `Responder a ${dados.participante} por ${comoPerfil}`,
-    placeholder: `Responder como ${comoPerfil}…`,
+    placeholder: 'Mensagem',
   });
-  const botao = el('button', { class: 'botao primario', type: 'button' }, 'Enviar');
+  const botao = el('button', { class: 'icone enviar', type: 'button', 'aria-label': 'Enviar', disabled: true, html: GLIFOS.enviar });
+  const resta = el('span', { class: 'resta', role: 'status', hidden: true });
+  let enviando = false;
+  // Cresce com o texto e avisa perto do limite do Instagram.
+  const conferir = () => {
+    campo.style.height = 'auto';
+    campo.style.height = `${Math.min(campo.scrollHeight + 2, 128)}px`;
+    const sobra = LIMITE_BYTES - new TextEncoder().encode(campo.value.trim()).length;
+    resta.hidden = sobra >= 100;
+    resta.textContent = String(sobra);
+    resta.classList.toggle('passou', sobra < 0);
+    botao.disabled = enviando || !campo.value.trim() || sobra < 0;
+  };
 
   const aposEnviar = async () => {
-    const atualizado = await api(`/api/conversas/${id}/mensagens?limite=40`);
-    const caixa = $('#mensagens');
-    if (caixa) {
-      caixa.replaceChildren(...montarCorpoThread(atualizado.mensagens));
-      caixa.scrollTop = caixa.scrollHeight;
-      estado.primeiraMensagem = atualizado.mensagens?.[0]?.id || 0;
-      estado.temMais = Boolean(atualizado.tem_mais);
-    }
-    carregarConversas({ silencioso: true });
+    estado.noFim = true;
+    await carregarConversas({ silencioso: true });
   };
 
   // Anexo: imagem, áudio ou vídeo.
@@ -1220,33 +1181,30 @@ function montarResposta(id, dados) {
 
   const enviar = async () => {
     const texto = campo.value.trim();
-    if (!texto) return;
-    botao.disabled = true;
-    botao.textContent = 'Enviando…';
+    if (botao.disabled || !texto) return;
+    enviando = true;
+    campo.value = '';
+    conferir();
+    mostrarErro('');
     try {
       await api(`/api/conversas/${id}/mensagens`, { metodo: 'POST', corpo: { texto } });
-      campo.value = '';
-      campo.style.height = 'auto';
-      await aposEnviar();
     } catch (falha) {
       mostrarErro(falha.message);
-    } finally {
-      botao.disabled = false;
-      botao.textContent = 'Enviar';
+      // Não saiu: o texto volta para o campo, sem apagar o que já foi escrito depois.
+      campo.value = [texto, campo.value].filter(Boolean).join('\n');
     }
+    enviando = false;
+    conferir();
+    await aposEnviar();
   };
 
   botao.addEventListener('click', enviar);
   campo.addEventListener('keydown', evento => {
-    if (evento.key === 'Enter' && !evento.shiftKey) { evento.preventDefault(); enviar(); }
+    if (evento.key === 'Enter' && !evento.shiftKey && !evento.isComposing) { evento.preventDefault(); enviar(); }
   });
-  // Cresce com o texto, até um limite — como num aplicativo de mensagem.
-  campo.addEventListener('input', () => {
-    campo.style.height = 'auto';
-    campo.style.height = `${Math.min(campo.scrollHeight, 120)}px`;
-  });
+  campo.addEventListener('input', conferir);
 
-  return el('div', { class: 'responder' }, [seletor, anexar, gravar, cronometro, campo, botao]);
+  return el('div', { class: 'responder' }, [seletor, anexar, gravar, cronometro, campo, resta, botao]);
 }
 
 // ──────────────────────────────────────────────
@@ -1274,7 +1232,7 @@ function campoSomenteLeitura(rotulo, valor, idCampo) {
       copiar.textContent = 'Selecionado';
     }
   });
-  return el('div', {}, [
+  return el('div', { class: 'campo-leitura' }, [
     el('label', { for: idCampo, texto: rotulo }),
     el('div', { class: 'campo-copia' }, [entrada, copiar]),
   ]);
@@ -1296,6 +1254,7 @@ async function carregarConfiguracoes() {
       cardEnderecos(dados),
       cardVerifyToken(dados),
       cardConexoes(dados),
+      cardPermissoes(dados),
     );
   } catch (falha) {
     area.replaceChildren();
@@ -1306,22 +1265,23 @@ async function carregarConfiguracoes() {
 function montarChipsConfig(dados) {
   const prontos = [dados.app_meta.app_id && dados.app_meta.config_id, dados.app_secret.cadastrado, dados.verify_token.cadastrado].filter(Boolean).length;
   $('#config-chips').replaceChildren(
-    el('span', { class: `chip ${prontos === 3 ? 'ok' : 'atencao'}` }, [
-      el('span', {}, [el('strong', { texto: `${prontos}/3` }), ' credenciais do aplicativo']),
-    ]),
-    el('span', { class: `chip ${dados.chave_criptografia ? 'ok' : 'ruim'}` }, [
-      el('span', {}, [el('strong', { texto: dados.chave_criptografia ? 'Ativa' : 'Ausente' }), ' · chave de criptografia']),
-    ]),
-    el('span', { class: 'chip' }, [
-      el('span', {}, [el('strong', { texto: String(dados.conexoes.length) }), ' conexão(ões) de empresa']),
-    ]),
-    // As permissões REAIS vêm da configuração do Login Unificado no painel da
-    // Meta — com config_id a Meta ignora o scope que mandaríamos. Esta etiqueta
-    // é o que o Hub USA; não serve de prova do que a Meta concede.
-    el('span', { class: 'chip', title: 'O Hub usa estas permissões. O que a Meta concede de fato vem da configuração do Login Unificado e precisa ser conferido no painel dela.' }, [
-      el('span', {}, [el('span', { texto: `O Hub usa: ${dados.permissoes.join(', ')}` }), el('strong', { texto: ' · confira no painel da Meta' })]),
-    ]),
+    el('span', { class: `selo ${prontos === 3 ? 'ok' : 'atencao'}`, texto: `${prontos} de 3 credenciais` }),
+    el('span', { class: `selo ${dados.chave_criptografia ? 'ok' : 'ruim'}`, texto: dados.chave_criptografia ? 'Segredos cifrados' : 'Falta a chave de criptografia' }),
+    el('span', { class: 'selo', texto: dados.conexoes.length === 1 ? '1 conexão' : `${dados.conexoes.length} conexões` }),
   );
+}
+
+/** O que o Hub usa. O que a Meta concede de fato só se confere no painel dela. */
+function cardPermissoes(dados) {
+  return el('article', { class: 'cartao col-12' }, [
+    el('h2', { texto: 'O que o Hub usa do Instagram' }),
+    el('p', { class: 'ajuda', texto: 'Cada item precisa estar marcado na configuração do Login Unificado, no painel da Meta. Marcou um novo? Reconecte o perfil.' }),
+    el('div', { class: 'permissoes' }, dados.usos.map(uso => el('div', { class: 'permissao' }, [
+      el('h3', { texto: uso.titulo }),
+      el('p', { class: 'ajuda', texto: uso.para }),
+      el('code', { texto: uso.permissao }),
+    ]))),
+  ]);
 }
 
 function cardAplicativo(dados) {
@@ -1349,7 +1309,7 @@ function cardAplicativo(dados) {
     finally { salvar.disabled = false; }
   });
 
-  return el('article', { class: 'cartao col-5' }, [
+  return el('article', { class: 'cartao col-7' }, [
     el('div', { class: 'cabecalho-cartao' }, [
       el('h2', { texto: 'Aplicativo Meta' }),
       selo(Boolean(dados.app_meta.app_id && dados.app_meta.config_id), 'Completo', 'Incompleto'),
@@ -1386,7 +1346,7 @@ function cardAppSecret(dados) {
     finally { salvar.disabled = false; }
   });
 
-  return el('article', { class: 'cartao col-3' }, [
+  return el('article', { class: 'cartao col-5' }, [
     el('div', { class: 'cabecalho-cartao' }, [el('h2', { texto: 'App Secret' }), selo(dados.app_secret.cadastrado)]),
     el('p', { class: 'ajuda', texto: `Origem: ${doCofre ? 'cofre do servidor' : (dados.app_secret.origem === 'banco' ? 'banco, cifrado' : '—')}. Atualizado em ${quando(dados.app_secret.atualizado_em)}.` }),
     doCofre
@@ -1399,7 +1359,7 @@ function cardAppSecret(dados) {
 }
 
 function cardEnderecos(dados) {
-  return el('article', { class: 'cartao col-4' }, [
+  return el('article', { class: 'cartao col-7' }, [
     el('div', { class: 'cabecalho-cartao' }, [el('h2', { texto: 'Endereços da integração' }), selo(dados.enderecos.definida, 'Prontos', 'Sem origem')]),
     el('p', { class: 'ajuda', texto: 'Copie cada um para o campo correspondente no painel da Meta. São montados a partir da origem HTTPS configurada no servidor, nunca do endereço do navegador.' }),
     campoSomenteLeitura('URL de redirecionamento do OAuth', dados.enderecos.redirecionamento, 'cfg-redirect'),
@@ -1463,7 +1423,7 @@ function cardVerifyToken(dados) {
 function cardConexoes(dados) {
   const corpo = [];
   if (!dados.conexoes.length) {
-    corpo.push(vazio('Nenhuma conexão ainda', 'Cada empresa autoriza o próprio perfil na aba Instagram Direct. O token fica cifrado e separado por empresa.'));
+    corpo.push(vazio('Nenhuma conexão ainda', 'Cada empresa autoriza o próprio perfil na tela Perfis do Instagram. O token fica cifrado e separado por empresa.'));
   } else {
     const linhas = dados.conexoes.map(conexao => el('tr', {}, [
       el('td', {}, [el('strong', { texto: conexao.empresa }), el('p', { class: 'ajuda', texto: `Portfólio ${conexao.portfolio}` })]),
@@ -1479,10 +1439,10 @@ function cardConexoes(dados) {
       el('td', { texto: quando(conexao.validado_em) }),
       el('td', {}, [
         el('span', { class: `selo ${conexao.status === 'autorizado' ? 'ok' : 'ruim'}`, texto: conexao.status === 'autorizado' ? 'Autorizada' : 'Reconexão necessária' }),
-        conexao.pode_reconectar ? el('button', { class: 'botao pequeno', type: 'button', onclick: () => irPara('/instagram') }, 'Abrir') : null,
+        conexao.pode_reconectar ? el('button', { class: 'botao pequeno', type: 'button', onclick: () => irPara('/perfis') }, 'Abrir') : null,
       ]),
     ]));
-    corpo.push(el('div', { style: 'overflow-x:auto' }, [el('table', { class: 'tabela-conexoes' }, [
+    corpo.push(el('div', { class: 'rola' }, [el('table', { class: 'tabela-conexoes' }, [
       el('thead', {}, [el('tr', {}, ['Empresa', 'Contas associadas', 'Origem', 'Validade', 'Última validação', 'Situação'].map(titulo => el('th', { texto: titulo })))]),
       el('tbody', {}, linhas),
     ])]));
@@ -1506,7 +1466,7 @@ function cardConexoes(dados) {
         token.value = '';
         mostrarErro('');
         await carregarConfiguracoes();
-        avisoInstagram(resposta.aviso, 'ok');
+        avisar(resposta.aviso, 'ok');
       } catch (falha) { mostrarErro(falha.message); }
       finally { validar.disabled = false; }
     });
@@ -1521,10 +1481,9 @@ function cardConexoes(dados) {
     );
   }
 
-  return el('article', { class: 'cartao col-7' }, [
+  return el('article', { class: 'cartao col-12' }, [
     el('div', { class: 'cabecalho-cartao' }, [
       el('h2', { texto: 'Conexões e tokens' }),
-      el('span', { class: 'selo neutro', texto: `${dados.conexoes.length} conexão(ões)` }),
     ]),
     el('p', { class: 'ajuda', texto: 'Uma autorização por portfólio da Meta, por empresa. O token é decifrado só na hora de usar e nunca sai do servidor.' }),
     ...corpo,
@@ -1534,13 +1493,6 @@ function cardConexoes(dados) {
 // ──────────────────────────────────────────────
 // Empresas e integrações (administrador da plataforma)
 // ──────────────────────────────────────────────
-function avisoEmpresas(texto, tipo = 'ok') {
-  const banner = $('#empresas-mensagem');
-  banner.className = `banner ${tipo}`;
-  banner.replaceChildren(document.createTextNode(texto));
-  banner.hidden = !texto;
-}
-
 /** Caixa que mostra um segredo UMA vez, com botão de copiar. */
 function caixaDeSegredo(titulo, valor, aviso) {
   const campo = el('input', { type: 'text', readonly: true, value: valor, class: 'segredo-unico' });
@@ -1584,7 +1536,6 @@ function cardEmpresa(empresa, ambiente) {
   corpo.appendChild(el('h3', { texto: 'Perfis do Instagram' }));
   corpo.appendChild(empresa.perfis.length
     ? el('div', { class: 'chips-perfis' }, empresa.perfis.map(perfil => el('span', { class: 'chip' }, [
-        el('span', { class: 'bolinha-estado', 'aria-hidden': 'true' }),
         el('strong', { texto: perfil.username ? `@${perfil.username}` : perfil.ig_user_id }),
         el('span', { class: `selo ${classeDoEstado(perfil.status)}`, texto: perfil.status_rotulo }),
         el('span', { class: `selo ${perfil.webhook === 'assinado' ? 'ok' : 'atencao'}`, texto: perfil.webhook === 'assinado' ? 'webhook' : 'webhook pendente' }),
@@ -1595,7 +1546,7 @@ function cardEmpresa(empresa, ambiente) {
   // Instalações de CRM.
   corpo.appendChild(el('h3', { style: 'margin-top:18px', texto: 'Instalações de CRM' }));
   if (empresa.instalacoes.length) {
-    corpo.appendChild(el('div', { style: 'overflow-x:auto' }, [
+    corpo.appendChild(el('div', { class: 'rola' }, [
       el('table', { class: 'tabela-conexoes' }, [
         el('thead', {}, [el('tr', {}, ['Instalação', 'Ambiente', 'Credencial', 'Retorno', 'Última chamada', 'Situação', 'Ações']
           .map(titulo => el('th', { texto: titulo })))]),
@@ -1626,14 +1577,14 @@ function cardEmpresa(empresa, ambiente) {
           : 'O Hub guarda o histórico desta empresa, porque ela usa o painel do Hub como CRM.',
       }),
     ]),
-    el('p', { class: 'ajuda', texto: `Identificador ${empresa.slug} · ${empresa.conversas} conversa(s) · última atividade ${quando(empresa.ultima_atividade_em)}` }),
+    el('p', { class: 'ajuda', texto: `Identificador ${empresa.slug} · ${empresa.conversas} conversas · última atividade ${quando(empresa.ultima_atividade_em)}` }),
     corpo,
   ]);
 }
 
 function linhaInstalacao(empresa, instalacao, ambiente) {
   const saida = el('td', { colspan: '7' });
-  const acoes = el('div', { class: 'acoes', style: 'display:flex;gap:6px;flex-wrap:wrap' });
+  const acoes = el('div', { class: 'acoes' });
 
   const recarregar = async () => { await carregarEmpresas(); };
 
@@ -1650,7 +1601,7 @@ function linhaInstalacao(empresa, instalacao, ambiente) {
         saida.replaceChildren(caixaDeSegredo(
           `Credencial de ${instalacao.nome}`, resposta.credencial, resposta.aviso,
         ));
-        avisoEmpresas('Credencial emitida. Copie agora — ela não aparece de novo.', 'ok');
+        avisar('Credencial emitida. Copie agora — ela não aparece de novo.', 'ok');
       } catch (falha) { mostrarErro(falha.message); }
       finally { emitir.disabled = false; }
     });
@@ -1686,7 +1637,7 @@ function linhaInstalacao(empresa, instalacao, ambiente) {
             status: 'revogada', retencao_eventos_dias: instalacao.retencao_eventos_dias,
           },
         });
-        avisoEmpresas('Instalação revogada.', 'aviso');
+        avisar('Instalação revogada.', 'aviso');
         await recarregar();
       } catch (falha) { mostrarErro(falha.message); }
     });
@@ -1711,7 +1662,7 @@ function linhaInstalacao(empresa, instalacao, ambiente) {
   // A caixa do segredo ocupa a largura inteira, logo abaixo da linha.
   const fragmento = document.createDocumentFragment();
   fragmento.appendChild(linha);
-  fragmento.appendChild(el('tr', {}, [saida]));
+  fragmento.appendChild(el('tr', { class: 'linha-segredo' }, [saida]));
   return fragmento;
 }
 
@@ -1735,7 +1686,7 @@ function formInstalacao(empresa, ambiente, aoFechar) {
           ambiente: seletorAmbiente.value, retorno_url: retorno.value,
         },
       });
-      avisoEmpresas('Instalação registrada. Agora emita a credencial para o backend do CRM.', 'ok');
+      avisar('Instalação registrada. Agora emita a credencial para o backend do CRM.', 'ok');
       aoFechar();
       await carregarEmpresas();
     } catch (falha) { mostrarErro(falha.message); }
@@ -1766,7 +1717,7 @@ $('#nova-empresa').addEventListener('click', () => {
   ]);
   const salvar = el('button', { class: 'botao primario', type: 'button' }, 'Criar empresa');
 
-  const cartao = el('article', { class: 'cartao', style: 'margin-bottom:16px' }, [
+  const cartao = el('article', { class: 'cartao' }, [
     el('h2', { texto: 'Nova empresa' }),
     el('p', { class: 'ajuda', texto: 'A empresa é a dona das conexões e das conversas. Tudo no Hub é isolado por ela.' }),
     el('div', { class: 'form-grade' }, [
@@ -1786,7 +1737,7 @@ $('#nova-empresa').addEventListener('click', () => {
       await api('/api/plataforma/empresas', {
         metodo: 'POST', corpo: { nome: nome.value, retencao_mensagens: retencao.value },
       });
-      avisoEmpresas('Empresa criada. Registre a instalação do CRM dela abaixo.', 'ok');
+      avisar('Empresa criada. Registre a instalação do CRM dela abaixo.', 'ok');
       await carregarEmpresas();
     } catch (falha) { mostrarErro(falha.message); }
     finally { salvar.disabled = false; }
