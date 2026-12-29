@@ -97,7 +97,8 @@ export async function onRequestPut({ request, env }) {
     if (configId && !/^\d{5,}$/.test(configId)) throw new HttpError(400, 'O ID da configuração do Login Unificado é só números.');
     const configAnuncios = text(corpo.config_id_anuncios, { max: 64 });
     if (configAnuncios && !/^\d{5,}$/.test(configAnuncios)) throw new HttpError(400, 'O ID da configuração de anúncios é só números.');
-    if (configAnuncios && [appId, configId].includes(configAnuncios)) throw new HttpError(400, 'A configuração de anúncios é outra, separada da do Instagram. Confira no painel da Meta.');
+    // Pode ser a mesma do Instagram: a Meta mantém uma conexão só por empresa.
+    if (configAnuncios && configAnuncios === appId) throw new HttpError(400, 'O ID do app e o da configuração de anúncios são diferentes. Confira no painel da Meta.');
     if (appId && configId && appId === configId) {
       throw new HttpError(400, 'O ID do app e o ID da configuração do Login Unificado são diferentes. Confira no painel da Meta.');
     }

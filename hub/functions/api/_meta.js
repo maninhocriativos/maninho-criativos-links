@@ -29,7 +29,9 @@ export const USOS = [
   { permissao: 'instagram_manage_messages', titulo: 'Conversar no Direct', para: 'Receber as mensagens e responder dentro de 24 horas.' },
   { permissao: 'instagram_content_publish', titulo: 'Publicar', para: 'Pôr no ar foto, story e reel que o dono aprovou.' },
   { permissao: 'instagram_manage_comments', titulo: 'Comentários', para: 'Ler e responder comentários nas publicações do próprio perfil.' },
-  { permissao: 'ads_read', titulo: 'Anúncios, só leitura', para: 'Mostrar gasto, cliques e resultado das campanhas da própria empresa. Autorizado à parte.' },
+  { permissao: 'ads_read', titulo: 'Ler anúncios', para: 'Mostrar gasto, cliques e resultado das campanhas da própria empresa.' },
+  { permissao: 'ads_management', titulo: 'Editar anúncios', para: 'Mudar as campanhas da própria empresa quando o dono pedir. A edição ainda não existe no Hub.' },
+  { permissao: 'business_management', titulo: 'Portfólio da empresa', para: 'Encontrar as contas de anúncios que a empresa liberou.' },
 ];
 
 /** Normaliza a versão da Graph API. Aceita "27.0", "v27.0" e devolve "v27.0". */

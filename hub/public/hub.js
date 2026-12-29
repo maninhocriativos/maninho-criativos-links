@@ -1357,7 +1357,7 @@ function cardAplicativo(dados) {
       campoForm('cfg-versao', 'Versão da Graph API', versao),
       campoForm('cfg-app-id', 'ID do app da Meta', appId, 'Só números. É diferente do ID da configuração.'),
       campoForm('cfg-config-id', 'ID da configuração do Login Unificado', configId, 'O “Configuration ID” da configuração de login.'),
-      campoForm('cfg-config-anuncios', 'ID da configuração de login dos anúncios', configAnuncios, 'Uma configuração só para anúncios, com permissão de leitura (ads_read). Não mexe na do Instagram.', true),
+      campoForm('cfg-config-anuncios', 'ID da configuração de login dos anúncios', configAnuncios, 'Pode ser a mesma do Instagram, desde que tenha as permissões de anúncios. A Meta mantém uma conexão só por empresa.', true),
       campoForm('cfg-dialogo', 'URL do diálogo gerada pelo painel (opcional)', dialogo,
         'Se o painel da Meta gerar a URL de login, cole aqui. Sem ela o Hub monta o diálogo com client_id e config_id.', true),
     ]),
