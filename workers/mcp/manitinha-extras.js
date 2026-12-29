@@ -152,7 +152,7 @@ export async function prepararReuniao(env, args) {
   const semFuso = r.phone && !fuso && !fusoDoTelefone(r.phone) ? '\nNúmero de fora do Brasil: não sei o fuso, então vai só o horário de Manaus' : '';
   return {
     title: `Marcar reunião: ${r.titulo}`.slice(0, 200), summary: 'Cria no Google Agenda, com Meet.',
-    preview: `Quando: ${dizer(r.inicio)}, ${h.minutos} minutos\n${r.phone ? `Com: ${r.nome || ''} (${r.phone})\nA pessoa recebe: "${textoDoConvite(r, LINK)}"\n${r.lembrar ? `E um lembrete ${REUNIAO.lembreteMin} minutos antes` : 'Sem lembrete para a pessoa'}${semFuso}` : 'Ninguém mais recebe o link, só você'}`,
+    preview: `Quando: ${dizer(r.inicio)}, ${h.minutos} minutos\n${r.phone ? `Com: ${r.nome || ''} (${r.phone})\nA pessoa recebe, com o cartão da Manitinha:\n\n${textoDoConvite(r, LINK)}\n\n${r.lembrar ? `E um lembrete ${REUNIAO.lembreteMin} minutos antes` : 'Sem lembrete para a pessoa'}${semFuso}` : 'Ninguém mais recebe o link, só você'}`,
     payload: r,
   };
 }
@@ -173,10 +173,10 @@ const marcada = async (env, id) => {
 export async function prepararRemarcarReuniao(env, args) {
   const r = await marcada(env, args.id), h = await lerHorario(env, args, r);
   if (h.inicio === r.inicio && h.fim === r.fim) recusa('Ela já está nesse horário', 'sem_mudanca');
-  const texto = textoDaMudanca(r, h.inicio, LINK);
+  const texto = textoDaMudanca(r, h, LINK);
   return {
     title: `Remarcar reunião: ${r.titulo}`.slice(0, 200), summary: 'Muda o horário no Google Agenda. O link continua o mesmo.',
-    preview: `Era: ${dizer(r.inicio)}\nFica: ${dizer(h.inicio)}, ${h.minutos} minutos\n${r.phone ? `A pessoa recebe: "${texto}"` : 'Ninguém é avisado'}`,
+    preview: `Era: ${dizer(r.inicio)}\nFica: ${dizer(h.inicio)}, ${h.minutos} minutos\n${r.phone ? `A pessoa recebe, com o cartão da Manitinha:\n\n${texto}` : 'Ninguém é avisado'}`,
     payload: { id: r.id, antes: r.inicio, inicio: h.inicio, fim: h.fim, folga_min: h.folga_min },
   };
 }
@@ -193,7 +193,7 @@ export async function prepararCancelarReuniao(env, args) {
   const r = await marcada(env, args.id);
   return {
     title: `Cancelar reunião: ${r.titulo}`.slice(0, 200), summary: 'Apaga do Google Agenda.',
-    preview: `Era: ${dizer(r.inicio)}\n${r.phone ? `A pessoa recebe: "${textoDoCancelamento(r)}"` : 'Ninguém é avisado'}`,
+    preview: `Era: ${dizer(r.inicio)}\n${r.phone ? `A pessoa recebe, com o cartão da Manitinha:\n\n${textoDoCancelamento(r)}` : 'Ninguém é avisado'}`,
     payload: { id: r.id, antes: r.inicio },
   };
 }

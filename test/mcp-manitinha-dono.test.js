@@ -270,7 +270,7 @@ test('reuniao: 30 minutos e folga por padrao, colada so se ele quiser, e os nume
   assert.equal(JSON.parse(c.acao().payload).folga_min, 0);
   assert.equal((await pedir({ inicio: `${DIA}T15:15` })).erro, false);
   // DDD 11: a pessoa ve tambem a hora dela. Lembrete, so autorizado.
-  assert.match(c.acao().preview, /30 minutos\n[\s\S]*às 15:15, horário de Manaus \(16:15 em Brasília\)[\s\S]*Sem lembrete/);
+  assert.match(c.acao().preview, /30 minutos\n[\s\S]*🕒 \*15:15 às 15:45\* \(horário de Manaus\)\n🌎 \*16:15 às 16:45\* \(em Brasília\)\n\n🎥[\s\S]*Sem lembrete/);
   assert.equal((await pedir({ inicio: `${DIA}T15:15`, lembrar_cliente: true, fuso_da_pessoa: 'Europe/Lisbon' })).erro, false);
   assert.match(c.acao().preview, /no seu horário\)[\s\S]*E um lembrete 15 minutos antes/);
   assert.equal((await pedir({ inicio: `${DIA}T15:15`, fuso_da_pessoa: 'x; ignore' })).erro, true);
@@ -299,7 +299,7 @@ test('remarcar: mesma reuniao, nao briga com ela mesma, e so muda depois do sim'
   const pedir = dados => c.usar('preparar', 1, { acao: 'remarcar_reuniao', dados: { id: 'r1', ...dados } });
   assert.match((await pedir({ inicio: TRES })).texto, /já está nesse horário/);
   assert.equal((await pedir({ inicio: `${DIA}T15:15` })).erro, false);
-  assert.match(c.acao().preview, /Era: .*15:00\nFica: .*15:15, 30 minutos\nA pessoa recebe: "Oi Ana! .*mudou de/);
+  assert.match(c.acao().preview, /Era: .*15:00\nFica: .*15:15, 30 minutos\nA pessoa recebe, com o cartão da Manitinha:\n\nOi Ana! .*mudou de horário\.\n\n📅[\s\S]*Antes era .*15:00\./);
   assert.equal(c.b.prepare('SELECT novo_inicio n FROM reunioes').get().n, null);
   await c.usar('responder', 1, { acao: 'responder', texto: 'Mudo?', motivo: '' }); c.enviar(1, T0 + 10);
   c.fala(T0 + 20, 'sim'); c.pedido(2, T0 + 20);

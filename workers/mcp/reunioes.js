@@ -17,18 +17,34 @@ export function fusoDoTelefone(phone) {
 const diaMes = (l) => `${l.slice(8, 10)}/${l.slice(5, 7)}`;
 export const quandoEmManaus = (utc) => { const l = relogio(utc, MANAUS); return `${diaMes(l)} às ${l.slice(11)}`; };
 
-/** "29/12 às 15:00, horário de Manaus (16:00 em Brasília)". O parêntese só aparece quando a hora da pessoa é outra. */
-export function quandoPara(r) {
-  const base = `${quandoEmManaus(r.inicio)}, horário de Manaus`, fuso = r.fuso || fusoDoTelefone(r.phone);
-  if (!fuso || !fusoValido(fuso)) return base;
-  const la = relogio(r.inicio, fuso), aqui = relogio(r.inicio, MANAUS);
-  if (la === aqui) return base;
-  const dia = la.slice(0, 10) === aqui.slice(0, 10) ? "" : `${diaMes(la)} às `;
-  return `${base} (${dia}${la.slice(11)} ${fuso === "America/Sao_Paulo" ? "em Brasília" : "no seu horário"})`;
+const horas = (r, fuso) => { const de = relogio(r.inicio, fuso).slice(11); return r.fim ? `${de} às ${relogio(r.fim, fuso).slice(11)}` : de; };
+const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+/** "Terça-feira, 29/12", em Manaus. */
+export const diaDaReuniao = (utc) => `${maiuscula(new Intl.DateTimeFormat("pt-BR", { timeZone: MANAUS, weekday: "long" }).format(new Date(utc)))}, ${diaMes(relogio(utc, MANAUS))}`;
+
+/**
+ * Dia e hora, uma informação por linha. O horário da pessoa só aparece quando é outro:
+ * 📅 *Terça-feira, 29/12*
+ * 🕒 *15:00 às 15:30* (horário de Manaus)
+ * 🌎 *16:00 às 16:30* (em Brasília)
+ */
+export function linhasDoHorario(r) {
+  const linhas = [`📅 *${diaDaReuniao(r.inicio)}*`, `🕒 *${horas(r, MANAUS)}* (horário de Manaus)`], fuso = r.fuso || fusoDoTelefone(r.phone);
+  if (fuso && fusoValido(fuso)) {
+    const la = relogio(r.inicio, fuso), aqui = relogio(r.inicio, MANAUS);
+    if (la !== aqui) linhas.push(`🌎 *${la.slice(0, 10) === aqui.slice(0, 10) ? "" : `${diaMes(la)}, `}${horas(r, fuso)}* (${fuso === "America/Sao_Paulo" ? "em Brasília" : "no seu horário"})`);
+  }
+  return linhas.join("\n");
 }
+const entrar = (link) => `🎥 *Google Meet*\n${link}`;
+const blocos = (...b) => b.filter(Boolean).join("\n\n");
 const oi = (nome) => `Oi${nome && !/\d{4}/.test(nome) ? ` ${nome.trim().split(/\s+/)[0]}` : ""}!`;
 
-export const textoDoConvite = (r, link) => `${oi(r.nome)} Sua reunião com a Maninho ficou marcada para ${quandoPara(r)}. O link para entrar é este: ${link}`;
-export const textoDaMudanca = (r, novoInicio, link) => `${oi(r.nome)} Sua reunião com a Maninho mudou de ${quandoEmManaus(r.inicio)} para ${quandoPara({ ...r, inicio: novoInicio })}. O link continua o mesmo: ${link}`;
-export const textoDoCancelamento = (r) => `${oi(r.nome)} A reunião de ${quandoPara(r)}, com a Maninho foi cancelada. Se quiser, me diz outro horário bom pra você.`;
-export const textoDoLembrete = (r, link) => `${oi(r.nome)} Nossa reunião começa daqui a ${REUNIAO.lembreteMin} minutos. O link é este: ${link}`;
+export const textoDoConvite = (r, link) => blocos(`${oi(r.nome)} Sua reunião com a Maninho está marcada 💜`, linhasDoHorario(r), entrar(link), "Se precisar mudar o horário, é só me responder por aqui.");
+export const textoDaMudanca = (r, novo, link) => blocos(`${oi(r.nome)} Sua reunião com a Maninho mudou de horário.`, linhasDoHorario({ ...r, ...novo }), `Antes era ${quandoEmManaus(r.inicio)}.`, link && `${entrar(link)}\n(o link continua o mesmo)`);
+export const textoDoCancelamento = (r) => blocos(`${oi(r.nome)} Nossa reunião foi cancelada:`, linhasDoHorario(r), "Se quiser, me diz outro horário bom pra você.");
+export const textoDoLembrete = (r, link) => blocos(`${oi(r.nome)} Nossa reunião começa daqui a ${REUNIAO.lembreteMin} minutos ⏰`, linhasDoHorario(r), entrar(link));
+
+/** O aviso ao dono, no mesmo formato. `fim`: a linha do que já foi avisado à pessoa. */
+export const avisoDaReuniao = (feito, r, link, fim) =>
+  blocos(`*${feito}*`, [`📌 ${r.titulo}`, ...(r.nome ? [`👤 ${r.nome}`] : []), linhasDoHorario({ ...r, phone: null, fuso: null })].join("\n"), link && entrar(link), fim);
