@@ -56,6 +56,15 @@ test('perfil fora da lista, de outra empresa, conversa de outro perfil, janela f
   assert.equal(c.chamadas.length, 0);
 });
 
+test('resposta escrita por uma pessoa no CRM vale para os outros perfis da empresa interna, nunca para os de clientes', async () => {
+  const c = await cenario(() => ({ message_id: 'm1' }));
+  const id = await c.pedir('direct', 'thiagosilvaaut', { conversa_id: await c.conversa(c.contas[1]), texto: 'Oi', quem: 'equipe' });
+  assert.equal(await executarPedido(c.env, id, { esperar }), 'feito'); assert.equal(c.chamadas[0].caminho, '/101/messages');
+  assert.equal(await executarPedido(c.env, await c.pedir('direct', 'manitinhaa', { conversa_id: 1, texto: 'Oi', quem: 'equipe' }), { esperar }), 'erro');
+  assert.equal(await executarPedido(c.env, await c.pedir('publicar', 'thiagosilvaaut', { url: DO_ALBUM, quem: 'equipe' }), { esperar }), 'erro');
+  assert.equal(c.chamadas.length, 1);
+});
+
 test('direct sem resposta da Meta fica incerto', async () => {
   const c = await cenario(() => { throw new Error('rede'); });
   const id = await c.pedir('direct', 'maninhocriativos', { conversa_id: await c.conversa(c.contas[0]), texto: 'Oi' });

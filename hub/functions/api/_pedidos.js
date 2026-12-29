@@ -20,8 +20,9 @@ const FOTO_DO_ALBUM = /^https:\/\/crm\.maninhocriativos\.com\.br\/manitinha\/[a-
 const dormir = ms => new Promise(ok => { setTimeout(ok, ms); });
 const semResposta = erro => /falar com a Meta/.test(String(erro?.message || '')) || !(erro instanceof HttpError);
 
-async function perfilDoPedido(env, perfil, ambiente) {
-  if (!PERFIS.includes(perfil)) throw new HttpError(403, 'Este perfil não é cuidado pela Manitinha.');
+async function perfilDoPedido(env, perfil, ambiente, pessoa) {
+  // Ela só cuida dos dois perfis. Resposta escrita por uma pessoa na tela do CRM vale para qualquer perfil da empresa interna.
+  if (!pessoa && !PERFIS.includes(perfil)) throw new HttpError(403, 'Este perfil não é cuidado pela Manitinha.');
   const conta = await env.DB.prepare(
     `SELECT ig.id, ig.company_id, emp.nome AS empresa_nome FROM hub_ig_accounts ig JOIN hub_companies emp ON emp.id = ig.company_id
       WHERE lower(ig.username) = ? AND emp.slug = ? AND ig.ambiente = ? AND ig.status <> 'desconectado'`
@@ -94,11 +95,12 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
     `UPDATE hub_pedidos SET situacao = ?, resultado = ?, erro = ?, atualizado_em = datetime('now') WHERE id = ?`
   ).bind(situacao, resultado ? JSON.stringify(resultado) : null, erro, id).run();
 
-  let conta = null, situacao = 'feito';
+  let conta = null, situacao = 'feito', pessoa = false;
   try {
     const dados = JSON.parse(pedido.dados);
+    pessoa = pedido.tipo === 'direct' && dados.quem === 'equipe';
     const ambiente = ambienteAtual(env), { graph_version: graphVersion } = await configMeta(env);
-    conta = await perfilDoPedido(env, pedido.perfil, ambiente);
+    conta = await perfilDoPedido(env, pedido.perfil, ambiente, pessoa);
     let resultado;
     if (pedido.tipo === 'direct') resultado = await responderDirect(env, conta, dados, { ambiente, graphVersion });
     else {
@@ -112,6 +114,6 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
     await fechar(situacao, null, erro instanceof HttpError ? String(erro.message).slice(0, 300) : 'Erro inesperado no Hub');
     if (!(erro instanceof HttpError)) console.error(JSON.stringify({ level: 'error', scope: 'hub:pedido', tipo: pedido.tipo, message: String(erro?.message || '').slice(0, 200) }));
   }
-  if (pedido.tipo !== 'fotos') await registrar(env, { ator: 'manitinha', acao: pedido.tipo === 'direct' ? 'responder_direct' : 'publicar_foto', companyId: conta?.company_id ?? null, alvo: pedido.perfil, resultado: situacao === 'feito' ? 'ok' : 'erro' });
+  if (pedido.tipo !== 'fotos') await registrar(env, { ator: pessoa ? 'crm' : 'manitinha', acao: pedido.tipo === 'direct' ? 'responder_direct' : 'publicar_foto', companyId: conta?.company_id ?? null, alvo: pedido.perfil, resultado: situacao === 'feito' ? 'ok' : 'erro' });
   return situacao;
 }
