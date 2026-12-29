@@ -9,7 +9,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="preload" href="/montserrat.woff2" as="font" type="font/woff2" crossorigin />
   <script src="/tema.js?v=5"></script>
-  <link rel="stylesheet" href="/hub.css?v=5" />
+  <link rel="stylesheet" href="/hub.css?v=6" />
 </head>
 <body>
 
@@ -30,10 +30,14 @@
     <input id="login-email" name="email" type="email" autocomplete="username" required />
 
     <label for="login-senha">Senha</label>
-    <input id="login-senha" name="senha" type="password" autocomplete="current-password" required />
+    <div class="campo-senha">
+      <input id="login-senha" name="senha" type="password" autocomplete="current-password" required />
+      <button type="button" id="ver-senha" aria-pressed="false" aria-label="Mostrar a senha">Mostrar</button>
+    </div>
 
     <p id="erro-login" class="erro" role="alert" hidden></p>
     <button type="submit" class="botao primario largo" id="botao-entrar">Entrar</button>
+    <a class="esqueci" href="https://crm.maninhocriativos.com.br/redefinir-senha" target="_blank" rel="noopener noreferrer">Esqueci minha senha</a>
 
     <!-- Abrem em aba nova de propósito: quem está entrando não perde o que digitou. -->
     <nav class="links-legais" aria-label="Documentos do aplicativo">
@@ -184,6 +188,6 @@
   </div>
 </div>
 
-<script src="/hub.js?v=5"></script>
+<script src="/hub.js?v=6"></script>
 </body>
 </html>

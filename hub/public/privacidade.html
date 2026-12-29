@@ -84,7 +84,7 @@
     <ul>
       <li><strong>Nome e e-mail</strong> da conta de acesso.</li>
       <li><strong>Senha</strong>, guardada apenas como <em>hash</em> PBKDF2 — não é possível recuperar o texto original a partir dela.</li>
-      <li><strong>Sessão</strong>: um identificador aleatório guardado como hash, com validade de 8 horas.</li>
+      <li><strong>Sessão</strong>: um identificador aleatório guardado como hash, com validade de 30 dias, renovada a cada visita.</li>
       <li><strong>Registro de ações</strong>: quem fez o quê, quando e com que resultado (por exemplo "fulano conectou um perfil"). Esse registro <strong>não</strong> guarda conteúdo de conversa nem segredos.</li>
     </ul>
 
@@ -193,7 +193,7 @@
         <tr><td>Arquivo usado numa publicação</td><td>A cópia temporária é apagada depois que a publicação termina, em até 4 dias.</td></tr>
         <tr><td>Token de acesso da Meta</td><td>Eliminado assim que o último perfil daquela autorização é desconectado, ou quando a Meta o revoga.</td></tr>
         <tr><td>Conta de acesso ao painel</td><td>Enquanto a pessoa fizer parte da equipe autorizada.</td></tr>
-        <tr><td>Sessões</td><td>8 horas.</td></tr>
+        <tr><td>Sessões</td><td>30 dias sem uso. Sair ou trocar a senha encerra antes.</td></tr>
         <tr><td>Registro de auditoria</td><td>Mantido por prazo maior, por segurança. Guarda ator, ação, data e resultado — <strong>nunca</strong> conteúdo de mensagem nem segredo.</td></tr>
       </tbody>
     </table>

@@ -8,7 +8,7 @@ import { senhaDoPainel } from '../../../functions/api/admin/_senha-painel.js';
 import { chaveDisponivel, hashDe, igualSeguro } from './_cripto.js';
 import {
   abrirSessao, ambienteAtual, configMeta, cookieCsrf, cookieDaSessao, cookieVazio,
-  empresasAutorizadas, encerrarSessao, enderecos, exigirSessao, registrar, sessaoAtual,
+  empresasAutorizadas, encerrarSessao, enderecos, exigirSessao, registrar, renovarSessao, sessaoAtual,
 } from './_hub.js';
 
 /** Retrato da sessão para a interface. Nunca devolve segredo nenhum. */
@@ -58,7 +58,9 @@ export async function onRequestGet({ request, env }) {
   try {
     const sessao = await sessaoAtual(request, env);
     if (!sessao) return json({ autenticado: false }, 200);
-    return json({ autenticado: true, ...(await retrato(env, sessao)) });
+    const resposta = json({ autenticado: true, ...(await retrato(env, sessao)) });
+    for (const cookie of await renovarSessao(request, env, sessao)) resposta.headers.append('Set-Cookie', cookie);
+    return resposta;
   } catch (erro) { return errorResponse(erro); }
 }
 
@@ -98,7 +100,7 @@ export async function onRequestPost({ request, env }) {
 
     if (!autenticado) {
       await registrar(env, { ator: email, acao: 'login', resultado: 'negado' });
-      return json({ error: 'E-mail ou senha incorretos' }, 401);
+      return json({ error: 'E-mail ou senha não conferem. Apague a senha preenchida pelo navegador e digite de novo.' }, 401);
     }
 
     const sessaoProvisoria = { email, papel_plataforma: papelPlataforma };

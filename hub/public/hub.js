@@ -175,7 +175,8 @@ async function api(caminho, { metodo = 'GET', corpo = null } = {}) {
   }
   let dados = null;
   try { dados = await resposta.json(); } catch { dados = null; }
-  if (resposta.status === 401) {
+  // Recusa do próprio login não é sessão vencida: mostra o motivo que o servidor deu.
+  if (resposta.status === 401 && !(caminho === '/api/sessao' && metodo === 'POST')) {
     estado.sessao = null;
     pararRelogio();
     mostrarLogin();
@@ -259,6 +260,15 @@ $('#form-login').addEventListener('submit', async evento => {
     botao.disabled = false;
     botao.textContent = 'Entrar';
   }
+});
+
+$('#ver-senha').addEventListener('click', () => {
+  const campo = $('#login-senha');
+  const mostrar = campo.type === 'password';
+  campo.type = mostrar ? 'text' : 'password';
+  $('#ver-senha').textContent = mostrar ? 'Esconder' : 'Mostrar';
+  $('#ver-senha').setAttribute('aria-pressed', String(mostrar));
+  campo.focus();
 });
 
 for (const botao of document.querySelectorAll('[data-sair]')) botao.addEventListener('click', async () => {

@@ -79,7 +79,8 @@ export function bancoDeTeste() {
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'editor',
       status TEXT NOT NULL DEFAULT 'pending',
-      email_verified_at TEXT
+      email_verified_at TEXT,
+      senha_redefinida_em TEXT
     );
     CREATE TABLE rate_limits (key TEXT, bucket INTEGER, count INTEGER, PRIMARY KEY (key, bucket));
   `);

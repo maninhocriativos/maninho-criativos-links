@@ -12,7 +12,8 @@ import { HttpError, json } from '../../../functions/api/_utils.js';
 import { decifrar, hashDe, valorAleatorio } from './_cripto.js';
 
 const COOKIE = 'mh_sessao';
-const DURACAO_HORAS = 8;
+// 30 dias, como no CRM, e cada visita renova. Trocar a senha derruba a sessão (ver sessaoAtual).
+const DURACAO_HORAS = 30 * 24;
 
 export function lerCookie(request, nome = COOKIE) {
   const cru = request.headers.get('Cookie') || '';
@@ -101,8 +102,17 @@ export async function sessaoAtual(request, env) {
        FROM hub_sessions s
        LEFT JOIN admin_users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.expira_em > datetime('now')
-        AND (u.id IS NULL OR u.status = 'active')`
+        AND (u.id IS NULL OR u.status = 'active')
+        AND NOT EXISTS (SELECT 1 FROM admin_users t WHERE t.email = s.email COLLATE NOCASE
+                         AND (t.status = 'disabled' OR t.senha_redefinida_em > s.criado_em))`
   ).bind(await hashDe(token)).first();
+}
+
+/** Quem usa não é posto para fora: abrir o Hub conta mais 30 dias, no banco e nos cookies. */
+export async function renovarSessao(request, env, sessao) {
+  await env.DB.prepare(`UPDATE hub_sessions SET expira_em = datetime('now', '+${DURACAO_HORAS} hours') WHERE id = ?`).bind(sessao.id).run();
+  const csrf = lerCookie(request, 'mh_csrf');
+  return [cookieDaSessao(lerCookie(request), request), ...(csrf ? [cookieCsrf(csrf, request)] : [])];
 }
 
 export async function encerrarSessao(request, env) {
