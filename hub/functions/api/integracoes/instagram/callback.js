@@ -160,7 +160,9 @@ async function callbackDoPainel({ request, env, stateHash, code, erroMeta }) {
 
     const me = await consultarMe(env, { token, graphVersion: config.graph_version });
     const portfolio = String(me?.client_business_id || '');
-    const contas = await (anuncios ? listarContasDeAnuncio : listarContasAtribuidas)(env, { token, graphVersion: config.graph_version });
+    const contas = await (anuncios ? listarContasDeAnuncio : listarContasAtribuidas)(env, {
+      token, graphVersion: config.graph_version, appId: registro.meta_app_id || config.app_id, appSecret: segredo.valor,
+    });
     const configId = registro.config_id;
 
     const existente = await env.DB.prepare(
@@ -231,7 +233,7 @@ async function callbackDoPainel({ request, env, stateHash, code, erroMeta }) {
     return voltar(env, retorno, { conexao: 'ok', autorizacao: autorizacaoId });
   } catch (erro) {
     diagnostico(erro?.message, { status: erro?.status ?? 500 });
-    await registrar(env, { ator: sessao.email, acao, companyId: registro.company_id, resultado: 'erro' });
+    await registrar(env, { ator: sessao.email, acao, companyId: registro.company_id, resultado: 'erro', detalhe: limparParaLog(erro?.message) });
     return voltar(env, retorno, { conexao: 'erro', motivo: 'falha_na_troca' });
   }
 }

@@ -25,13 +25,14 @@ const chamar = async (rota, { env, sessao }, metodo = 'GET', corpo, busca = '') 
   return { status: r.status, dados: await r.json() };
 };
 
-async function conectar(c) {
+const recusa = { status: 403, corpo: { error: { code: 200, message: '(#200) Missing Permissions' } } };
+async function conectar(c, contas = [{ teste: u => u.includes('/me/assigned_ad_accounts'), corpo: { data: CONTAS } }]) {
   const r = await iniciar({ request: pedido('/api/integracoes/instagram/iniciar', { metodo: 'POST', corpo: { aplicativo: 'anuncios', retorno: '/anuncios' }, sessao: c.sessao }), env: c.env });
   const url = new URL((await r.json()).url);
   c.env.enfileirar(
     { teste: u => u.includes('/oauth/access_token'), corpo: { access_token: TOKEN } },
     { teste: u => u.includes('/me?'), corpo: { id: 'u', client_business_id: 'portfolio-A' } },
-    { teste: u => u.includes('/me/adaccounts'), corpo: { data: CONTAS } },
+    ...contas,
   );
   const volta = await callback({ request: pedido(`/api/integracoes/instagram/callback?code=x&state=${url.searchParams.get('state')}`, { sessao: c.sessao }), env: c.env });
   return { url, destino: new URL(volta.headers.get('Location')) };
@@ -62,6 +63,24 @@ test('conecta com configuração própria, sem mexer no Direct e sem ligar conta
   assert.equal(dados.contas.length, 0);
   assert.deepEqual(dados.escolher.map(x => x.id), ['111222', '999888']);
   assert.ok(!JSON.stringify(dados).includes(TOKEN));
+});
+
+test('listagem recusada: usa as contas do próprio token; se nada servir, a auditoria guarda o motivo sem segredo', async () => {
+  const c = await cenario();
+  const { destino } = await conectar(c, [
+    { teste: u => u.includes('/me/assigned_ad_accounts'), ...recusa },
+    { teste: u => u.includes('/debug_token'), corpo: { data: { granular_scopes: [{ scope: 'ads_read', target_ids: ['111222'] }] } } },
+    { teste: u => u.includes('/act_111222?'), corpo: CONTAS.find(x => x.account_id === '111222') },
+  ]);
+  assert.equal(destino.searchParams.get('conexao'), 'selecionar');
+  assert.deepEqual((await chamar(tela, c)).dados.escolher.map(x => x.id), ['111222']);
+
+  const d = await cenario();
+  const falha = await conectar(d, ['/me/assigned_ad_accounts', '/debug_token', '/me/adaccounts'].map(p => ({ teste: u => u.includes(p), ...recusa })));
+  assert.equal(falha.destino.searchParams.get('conexao'), 'erro');
+  const { detalhe } = await d.env.DB.prepare(`SELECT detalhe FROM hub_audit WHERE acao = 'conectar_anuncios' ORDER BY rowid DESC LIMIT 1`).first();
+  assert.match(detalhe, /atribuidas: .*Missing Permissions.*token: .*usuario: /);
+  assert.ok(!detalhe.includes(TOKEN));
 });
 
 test('só liga conta que a Meta ofereceu, e só o proprietário entra', async () => {

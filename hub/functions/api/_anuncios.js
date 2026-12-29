@@ -6,7 +6,7 @@
 import { HttpError } from '../../../functions/api/_utils.js';
 import { decifrar } from './_cripto.js';
 import { contextoDoToken } from './_instagram.js';
-import { chamarGraph } from './_meta.js';
+import { chamarGraph, limparParaLog } from './_meta.js';
 import { fotoDeExibicao, nomeDeExibicao } from './_perfis.js';
 
 export const CONVERSA_INICIADA = 'onsite_conversion.messaging_conversation_started_7d';
@@ -39,8 +39,34 @@ async function paginas(env, { caminho, params, token, graphVersion, limite = 20 
   throw new HttpError(502, 'A Meta devolveu dados demais de uma vez. A leitura foi interrompida para não mostrar número errado.');
 }
 
-export async function listarContasDeAnuncio(env, { token, graphVersion }) {
-  const contas = await paginas(env, { caminho: '/me/adaccounts', token, graphVersion, params: { fields: 'account_id,name,currency,timezone_name', limit: 100 } });
+/** Contas que o próprio token diz alcançar. É a saída quando a Meta recusa a listagem. */
+async function contasDoToken(env, { token, graphVersion, appId, appSecret, params }) {
+  const { data } = await chamarGraph(env, { caminho: '/debug_token', token: `${appId}|${appSecret}`, graphVersion, params: { input_token: token } });
+  const ids = (data?.granular_scopes || []).filter(e => e.scope === 'ads_read').flatMap(e => e.target_ids || []).map(id => String(id).replace(/^act_/, '')).filter(id => /^\d+$/.test(id));
+  if (!ids.length) throw new HttpError(502, 'O token não diz quais contas de anúncios alcança.');
+  const lidas = await Promise.allSettled([...new Set(ids)].slice(0, 50).map(id => chamarGraph(env, { caminho: `/act_${id}`, token, graphVersion, params })));
+  const contas = lidas.filter(l => l.status === 'fulfilled').map(l => l.value);
+  if (!contas.length) throw lidas[0].reason;
+  return contas;
+}
+
+/**
+ * O token daqui é de usuário do sistema: /me/adaccounts responde "(#200) Missing Permissions" só com ads_read
+ * (visto em 2026-12-29), e a documentação não diz qual consulta vale. Tenta em ordem; se nenhuma servir, conta o porquê.
+ */
+export async function listarContasDeAnuncio(env, { token, graphVersion, appId, appSecret }) {
+  const params = { fields: 'account_id,name,currency,timezone_name' };
+  const caminhos = [
+    ['atribuidas', () => paginas(env, { caminho: '/me/assigned_ad_accounts', token, graphVersion, params: { ...params, limit: 100 } })],
+    ['token', () => contasDoToken(env, { token, graphVersion, appId, appSecret, params })],
+    ['usuario', () => paginas(env, { caminho: '/me/adaccounts', token, graphVersion, params: { ...params, limit: 100 } })],
+  ];
+  const motivos = [];
+  let contas = [];
+  for (const [nome, ler] of caminhos) {
+    try { contas = await ler(); if (contas.length) break; motivos.push(`${nome}: vazio`); } catch (erro) { motivos.push(`${nome}: ${limparParaLog(erro?.message).slice(0, 140)}`); }
+  }
+  if (!contas.length && motivos.some(m => !m.endsWith(': vazio'))) throw new HttpError(502, motivos.join(' | '));
   return contas.filter(c => /^\d+$/.test(String(c.account_id || ''))).map(c => ({
     id: String(c.account_id), nome: texto(c.name, 120), moeda: texto(c.currency, 3) || 'BRL', fuso: texto(c.timezone_name, 60) || 'America/Manaus',
   }));

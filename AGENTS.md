@@ -300,6 +300,7 @@ Testes: `test/hub-cripto`, `hub-oauth`, `hub-webhook`, `hub-mensagens` (80 teste
   - A leitura refaz os últimos 28 dias, porque a Meta corrige os números; dinheiro em centavos. "Onde tocaram" só existe somado, nunca por pessoa.
   - **De qual anúncio a pessoa veio** só chega na primeira mensagem (`referral`) e não dá para recuperar depois. No WhatsApp quem guarda é o CRM (`whatsapp_anuncios`), e para cá vem só a contagem (`hub_ad_whatsapp`), sem telefone. Instagram e WhatsApp aparecem separados.
   - No celular (até 640px), Gasto e Melhor anúncio ocupam a linha inteira e a tabela rola para o lado, sem miniatura. Barras de uma cor só, com o valor escrito ao lado.
+  - **`/me/adaccounts` não serve aqui:** com token de usuário do sistema e só `ads_read`, a Meta responde `(#200) Missing Permissions` (visto em 2026-12-29). `listarContasDeAnuncio` tenta `/me/assigned_ad_accounts`, depois as contas que o próprio token declara em `debug_token`, e só então a antiga. Se todas falharem, o motivo fica em `hub_audit.detalhe`.
   - Não confirmado com conta real: miniatura e link do anúncio só com `ads_read`, e o formato do `referral`. Testes: `test/hub-anuncios.test.js`.
 - Material do App Review: [hub/REVISAO-META.md](hub/REVISAO-META.md). O dono é quem envia. Decisão dele (2026-12-29): verificação e envio só quando o aplicativo estiver 100%; não cobrar antes. Direct de um perfil de fora já chega e a resposta sai (visto no banco em 2026-12-29, no @maninhocriativos): não afirme que só chega depois da aprovação. O envio à Meta é para poder comercializar.
 
