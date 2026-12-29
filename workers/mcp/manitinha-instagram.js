@@ -239,7 +239,7 @@ export async function prepararPublicacao(env, d, pedido = {}) {
   return {
     title: `Publicar ${{ feed: 'foto', story: 'story', reel: 'reel' }[formato]} no @${perfil}`, summary: onde,
     preview: `Perfil: @${perfil}\nOnde: ${{ feed: 'feed', story: 'story, por 24 horas', reel: 'reel, que também aparece no feed' }[formato]}\n${video ? 'Vídeo' : 'Foto'}: ${qual}${formato === 'story' ? '' : `\nLegenda: ${legenda || '(sem legenda)'}`}${nota ? `\nAtenção: ${nota}` : ''}`,
-    payload: { id: crypto.randomUUID(), perfil, legenda, formato, ...midia },
+    payload: { id: crypto.randomUUID(), perfil, legenda, formato, ...midia }, qual,
   };
 }
 export async function publicarNoInstagram(env, { id, perfil, legenda, url, chave, formato = 'feed', video }) {

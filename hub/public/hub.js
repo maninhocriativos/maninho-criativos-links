@@ -1579,6 +1579,7 @@ function desenharAnuncios() {
     conta?.reconectar ? el('div', { class: 'banner aviso', style: 'margin:0', texto: 'A Meta deixou de aceitar esta autorização. Toque em Reconectar para voltar a atualizar.' }) : null,
     conta?.erro && !conta.reconectar ? el('div', { class: 'banner erro', style: 'margin:0', texto: `A última leitura falhou: ${conta.erro}` }) : null,
     d.escolher.length ? escolherContas(d.escolher) : d.pode.conectar && (conta?.reconectar || (d.autorizado && !conta)) ? informarConta() : null,
+    conta && !conta.reconectar && d.pode.conectar && anuncios.trocarChave ? trocarChave() : null,
     conta ? cartaoDeCampanhas(conta) : null,
     conta || veioAlguem ? filtrosDeAnuncio(d) : null,
     conta ? numerosDeAnuncio(d, conta) : null,
@@ -1590,7 +1591,7 @@ function desenharAnuncios() {
     conta ? gastoPorDia(d, conta) : null,
     conta ? tabelaDeAnuncios(d, conta) : null,
     veioAlguem ? conversasDeAnuncio(d) : null,
-    conta ? el('p', { class: 'dica' }, [`${conta.nome}, conta ${conta.conta_id}. `, d.pode.conectar && el('button', { type: 'button', class: 'link-perigo', onclick: () => desligarAnuncios(conta) }, 'Desligar esta conta')])
+    conta ? el('p', { class: 'dica' }, [`${conta.nome}, conta ${conta.conta_id}. `, d.pode.conectar && !anuncios.trocarChave && el('button', { type: 'button', class: 'link-perigo', style: 'color:inherit;margin-right:12px', onclick: () => { anuncios.trocarChave = true; desenharAnuncios(); $('#ad-chave')?.focus(); } }, 'Trocar a chave'), d.pode.conectar && el('button', { type: 'button', class: 'link-perigo', onclick: () => desligarAnuncios(conta) }, 'Desligar esta conta')])
       : d.escolher.length || d.autorizado || veioAlguem ? null
         : el('div', { class: 'cartao' }, vazio('Nenhuma conta de anúncios ligada', 'Toque em Conectar anúncios. Nada muda na Meta sem você confirmar aqui.', GLIFOS.anuncios)),
   ]);
@@ -1792,7 +1793,7 @@ function cartaoDeCampanhas(conta) {
     ]),
     !c ? el('p', { class: 'carregando-linha', texto: 'Buscando na Meta…' })
       : c.erro ? el('p', { class: 'erro', texto: c.erro })
-        : !c.campanhas.length ? el('p', { class: 'carregando-linha', texto: 'Nenhuma campanha ainda. Crie a primeira no Gerenciador de Anúncios e ela aparece aqui.' })
+        : !c.campanhas.length ? el('p', { class: 'carregando-linha', texto: 'Nenhuma campanha ainda. Peça para a Manitinha criar, ou crie no Gerenciador de Anúncios, e ela aparece aqui.' })
           : el('div', { class: 'camp-lista' }, c.campanhas.map(k => el('details', { class: 'camp', open: anuncios.abertas.has(k.id), ontoggle: evento => anuncios.abertas[evento.target.open ? 'add' : 'delete'](k.id) }, [
             el('summary', {}, [el('span', { class: 'camp-seta', 'aria-hidden': 'true' }), el('span', { texto: plural(k.conjuntos.length, 'conjunto', 'conjuntos') })]),
             ...k.conjuntos.flatMap(j => [linha('conjunto', j), ...j.anuncios.map(a => linha('anuncio', a))]),
@@ -1866,6 +1867,31 @@ function pedirOrcamento(conta, tipo, o) {
   });
 }
 
+/** Chave nova para a mesma conta. A conta e os números continuam como estão. */
+function trocarChave() {
+  return el('article', { class: 'cartao destaque-cartao', style: 'margin:0' }, [
+    el('h2', { texto: 'Trocar a chave de anúncios' }),
+    el('p', { class: 'apoio', texto: 'Cole a chave nova, gerada em Usuários do sistema. Ela substitui a de agora, é guardada cifrada e não aparece de novo.' }),
+    formularioDaChave(() => { anuncios.trocarChave = false; avisar('Chave trocada. A conta continua ligada.', 'ok'); }),
+  ]);
+}
+
+function formularioDaChave(pronto) {
+  const chave = el('input', { type: 'password', id: 'ad-chave', autocomplete: 'new-password', maxlength: '2000', required: true });
+  const guardar = el('button', { type: 'submit', class: 'botao primario' }, 'Guardar chave');
+  const daChave = el('form', {}, [el('label', { for: 'ad-chave', texto: 'Chave do usuário do sistema' }), chave, el('div', { class: 'acoes-cartao' }, [guardar])]);
+  daChave.addEventListener('submit', async evento => {
+    evento.preventDefault();
+    guardar.disabled = true;
+    try {
+      pronto(await api('/api/anuncios', { metodo: 'POST', corpo: { chave: chave.value } }));
+      carregarAnuncios();
+    } catch (falha) { mostrarErro(falha.message); guardar.disabled = false; }
+    chave.value = '';
+  });
+  return daChave;
+}
+
 function informarConta() {
   const campo = el('input', { type: 'text', id: 'ad-numero', inputmode: 'numeric', autocomplete: 'off', maxlength: '24', required: true });
   const ligar = el('button', { type: 'submit', class: 'botao primario' }, 'Ligar conta');
@@ -1879,19 +1905,7 @@ function informarConta() {
       carregarAnuncios();
     } catch (falha) { mostrarErro(falha.message); ligar.disabled = false; }
   });
-  const chave = el('input', { type: 'password', id: 'ad-chave', autocomplete: 'new-password', maxlength: '2000', required: true });
-  const guardar = el('button', { type: 'submit', class: 'botao primario' }, 'Guardar chave');
-  const daChave = el('form', {}, [el('label', { for: 'ad-chave', texto: 'Chave do usuário do sistema' }), chave, el('div', { class: 'acoes-cartao' }, [guardar])]);
-  daChave.addEventListener('submit', async evento => {
-    evento.preventDefault();
-    guardar.disabled = true;
-    try {
-      const r = await api('/api/anuncios', { metodo: 'POST', corpo: { chave: chave.value } });
-      avisar(r.contas ? 'Chave guardada. Marque abaixo a sua conta.' : 'Chave guardada. Informe o número da conta.', 'ok');
-      carregarAnuncios();
-    } catch (falha) { mostrarErro(falha.message); guardar.disabled = false; }
-    chave.value = '';
-  });
+  const daChave = formularioDaChave(r => avisar(r.contas ? 'Chave guardada. Marque abaixo a sua conta.' : 'Chave guardada. Informe o número da conta.', 'ok'));
   return el('article', { class: 'cartao destaque-cartao', style: 'margin:0' }, [
     el('h2', { texto: 'Falta a chave de anúncios' }),
     el('p', { class: 'apoio', texto: 'O login da Meta não entregou a permissão de anúncios. Cole aqui a chave gerada em Usuários do sistema, no portfólio da empresa. Ela é guardada cifrada e não aparece de novo.' }), daChave,

@@ -117,7 +117,8 @@ export async function chamarGraph(env, { metodo = 'GET', caminho, graphVersion, 
 
   if (!resposta.ok) {
     const erroMeta = dados?.error || {};
-    const detalhe = limparParaLog(erroMeta.message || bruto);
+    // O motivo escrito para gente vem à parte, quando vem.
+    const detalhe = limparParaLog([erroMeta.message || bruto, erroMeta.error_user_msg].filter(Boolean).join(' '));
     console.error(JSON.stringify({
       level: 'error', scope: 'hub:graph', caminho, status: resposta.status,
       code: erroMeta.code ?? null, subcode: erroMeta.error_subcode ?? null, message: detalhe,

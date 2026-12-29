@@ -1,10 +1,11 @@
 // As campanhas do dono, pelo Hub. Aqui nao chega token nem dado de cliente: so a conta de anuncios da empresa interna.
+// Criar sai sempre pausada, com o "sim"; gastar pede outro "sim" (mudar_campanha com ativar).
 // Pausar vale na hora (so economiza). Ativar, mudar orcamento e mudar os limites esperam o "sim".
 // Quem vigia sozinho e o Hub (hub/functions/api/_vigia.js), por regra fixa.
 
-import { McpError, oneOf } from './_shared.js';
+import { McpError, oneOf, requireText } from './_shared.js';
 import { reais } from './crm.js';
-import { pedirAoHub, quandoFoi } from './manitinha-instagram.js';
+import { prepararPublicacao, pedirAoHub, quandoFoi } from './manitinha-instagram.js';
 import { conferirFerramenta } from './permissoes.js';
 
 const recusa = (m, codigo = 'campo_invalido') => { throw new McpError(m, codigo); };
@@ -31,7 +32,7 @@ export async function verAnuncios(env, filtros) {
     campanhas: r.campanhas.length ? r.campanhas.map(c => ({
       campanha_id: c.id, nome: c.nome, situacao: situacao(c), orcamento: orcamento(c.orcamento), feita_para: c.feita_para_conversa ? 'conversa' : 'outro objetivo', ...numeros(c.numeros),
       conjuntos: c.conjuntos.map(j => ({ conjunto_id: j.id, nome: j.nome, situacao: situacao(j), orcamento: orcamento(j.orcamento), anuncios: j.anuncios.map(a => ({ anuncio_id: a.id, nome: a.nome, situacao: situacao(a) })) })),
-    })) : 'Nenhuma campanha ainda. A criação é no Gerenciador de Anúncios.',
+    })) : 'Nenhuma campanha ainda. Se ele quiser, crie com criar_campanha.',
     monitoramento: m.ligada ? `Ligado. Avisa com ${din(m.aviso_centavos)} gastos sem conversa. ${m.pausar ? `Pausa sozinho com ${din(m.pausa_centavos)}, só campanha feita para conversa.` : 'Não pausa sozinho.'}` : 'DESLIGADO: ninguém está olhando as campanhas.',
     ultimos_avisos: r.avisos.map(a => ({ quando: quandoFoi(a.criado_em), aviso: a.texto })),
   }, null, 1);
@@ -79,6 +80,52 @@ export async function mudarAnuncio(env, p) {
   const r = await pedir(env, { acao: 'mudar', tipo: p.tipo, id: p.alvo, mudanca: p.mudanca, centavos: p.centavos, antes: p.antes }, p.id);
   if (p.mudanca === 'orcamento') return `orçamento de ${r.nome} agora é ${orcamento(r.orcamento)}, confirmado na Meta.`;
   return `${r.nome} está ${r.ligada ? 'ligado(a) de novo' : 'em pausa'}, confirmado na Meta.`;
+}
+
+const somarDias = (dia, n) => new Date(Date.parse(`${dia}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const br = dia => dia.split('-').reverse().join('/');
+
+/** A arte e dele, o texto ele ve inteiro, e Pagina, perfil e cidades vem conferidos da Meta. */
+export async function prepararCampanha(env, d, pedido) {
+  const nome = requireText(d.nome, 'nome', { max: 80 }), texto = requireText(d.texto_do_anuncio, 'texto_do_anuncio', { max: 1500 });
+  if (d.id_do_video || d.video_do_drive) recusa('Por enquanto a campanha é só com foto. Diga isso a ele e pergunte se tem a arte em foto.', 'so_foto');
+  const centavos = Math.round(Number(d.valor) * 100), dias = d.dias;
+  if (!Number.isSafeInteger(centavos) || centavos < 600 || centavos > 20_000) recusa('valor é quanto gastar por dia, em reais, de 6 a 200. Se ele não disse, pergunte.');
+  if (!Number.isInteger(dias) || dias < 3 || dias > 30) recusa('dias é por quantos dias a campanha roda, de 3 a 30. Se ele não disse, pergunte.');
+  if (!Array.isArray(d.cidades) || !d.cidades.length || d.cidades.length > 5) recusa('cidades: de 1 a 5, no formato "Manaus, Amazonas", ou ["Brasil"] para o país inteiro. Se ele não disse, pergunte.');
+  const brasil = d.cidades.length === 1 && /^brasil$/i.test(String(d.cidades[0]).trim());
+  const min = d.idade_min ?? 18, max = d.idade_max ?? 65;
+  if (![min, max].every(Number.isInteger) || min < 18 || max > 65 || min > max) recusa('A idade vai de 18 a 65 (65 inclui quem tem mais).');
+  const genero = d.genero && d.genero !== 'todos' ? oneOf(d.genero, ['homens', 'mulheres'], 'genero') : '';
+  const perfil = oneOf(d.perfil || 'maninhocriativos', ['maninhocriativos', 'manitinhaa'], 'perfil');
+  const certo = await pedir(env, { acao: 'conferir', perfil, cidades: brasil ? [] : d.cidades.map(c => requireText(c, 'cidades', { max: 80 })) });
+  const { payload: foto, qual } = await prepararPublicacao(env, { perfil, formato: 'feed', id_da_foto: d.id_da_foto, foto_do_album: d.foto_do_album, foto_do_drive: d.foto_do_drive }, pedido);
+  let { chave } = foto;
+  if (!chave) {
+    const r = await fetch(foto.url, { signal: AbortSignal.timeout(15000) }).catch(() => null);
+    if (!r?.ok) recusa('A foto do álbum não abriu agora. Tente de novo daqui a pouco.', 'foto_fora');
+    chave = `hub-midia/instagram/${crypto.randomUUID()}.jpg`;
+    await env.HUB_MIDIA.put(chave, await r.arrayBuffer(), { httpMetadata: { contentType: 'image/jpeg' } });
+  }
+  const termina = somarDias(certo.hoje, dias - 1);
+  return {
+    title: `Criar a campanha ${nome}`.slice(0, 200), summary: 'Nasce pausada: não gasta nada até você mandar ativar',
+    preview: [
+      `Foto: ${qual}`, `Texto do anúncio:\n${texto}`, '', `Botão: enviar mensagem no Direct do @${perfil}`, `Página: ${certo.pagina.nome}`,
+      `Público: ${brasil ? 'Brasil inteiro' : certo.cidades.map(c => c.nome).join('; ')}, de ${min} a ${max === 65 ? '65 anos ou mais' : `${max} anos`}, ${genero || 'homens e mulheres'}`,
+      'Aparece: só no Instagram (feed, stories e reels)', `Valor: ${din(centavos)} por dia, até ${br(termina)}: no máximo cerca de ${din(centavos * dias)}`,
+      'Nasce PAUSADA. Só começa a gastar quando você mandar ativar.', ...certo.avisos.map(a => `Atenção: ${a}.`),
+    ].join('\n'),
+    payload: {
+      id: crypto.randomUUID(), novo: true, perfil, nome, texto, centavos, termina, genero, idade_min: min, idade_max: max, cidades: certo.cidades,
+      pagina_id: certo.pagina.id, instagram_id: certo.instagram_id, chave, ...(foto.drive ? { drive: foto.drive } : {}),
+    },
+  };
+}
+
+export async function criarCampanha(env, { id, novo, drive, depende_de, ...dados }) {
+  const r = await pedir(env, { acao: 'criar', ...dados }, id);
+  return `campanha ${r.nome} criada e PAUSADA, confirmado na Meta: ${din(r.centavos)} por dia quando for ativada. Ainda não gasta nada. Para começar, ele precisa pedir para ativar.`;
 }
 
 const contaInterna = env => env.DB.prepare(

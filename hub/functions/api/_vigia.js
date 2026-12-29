@@ -7,6 +7,7 @@
 import { HttpError } from '../../../functions/api/_utils.js';
 import { CONVERSA_INICIADA, contasLigadas, hojeEm, painelDeAnuncios, precisaLer, sincronizar, somarDias } from './_anuncios.js';
 import { lerCampanhas, mudarCampanha } from './_campanhas.js';
+import { conferirCriacao, criarCampanha } from './_criar-campanha.js';
 import { ambienteAtual, configMeta, empresaInterna, registrar } from './_hub.js';
 
 const HISTORICO = 90, INTERVALO_MIN = 10, PARADA_HORAS = 6;
@@ -203,6 +204,15 @@ export async function atenderAnuncios(env, dados) {
   if (!conta) throw new HttpError(404, 'Nenhuma conta de anúncios está ligada no Hub.');
   const { graph_version: graphVersion } = await configMeta(env), comum = { conta, companyId, ambiente, graphVersion };
   if (dados.acao === 'resumo') return resumo(env, comum, dados);
+  if (dados.acao === 'conferir') return conferirCriacao(env, comum, dados);
+  if (dados.acao === 'criar') {
+    const anotado = (resultado, alvo, detalhe) => registrar(env, { ator: 'manitinha', acao: 'anuncio_criar', companyId, alvo, resultado, detalhe });
+    try {
+      const r = await criarCampanha(env, comum, dados);
+      await anotado('ok', `campanha:${r.campanha_id}`, 'pedido do dono pelo WhatsApp; nasceu pausada');
+      return r;
+    } catch (erro) { await anotado('falhou', 'campanha', erro instanceof HttpError ? erro.message : 'erro interno'); throw erro; }
+  }
   if (dados.acao !== 'mudar') throw new HttpError(400, 'Pedido de anúncios não reconhecido.');
   const { tipo, id, mudanca, centavos, antes } = dados;
   const registro = (resultado, detalhe) => registrar(env, { ator: 'manitinha', acao: `anuncio_${mudanca}`.slice(0, 40), companyId, alvo: `${tipo}:${id}`.slice(0, 80), resultado, detalhe });
