@@ -18,7 +18,8 @@ import { CAMPOS_DE_MEMORIA, ferramentaDeMemoria, fichaDe, lerMemoria, pendencias
 import { lerProva, PARTE_CRIATIVA, provaAberta, responderProva } from './manitinha-provas.js';
 import { regrasAprendidas } from './manitinha-regras.js';
 import { directAberto, guardarRespostaDirect, lerDirect } from './manitinha-direct.js';
-import { acaoPendente, esperandoVoce, ferramentasDoDono, jaPreparou, previaDoPedido } from './manitinha-dono.js';
+import { acaoPendente, esperandoVoce, ferramentasDoDono, fotosDaPrevia, jaPreparou, previaDoPedido } from './manitinha-dono.js';
+import { arquivosParaMandar } from './manitinha-drive.js';
 
 const SITUACOES = {
   aguardando_texto: 'aguardando_texto', enviada: 'já respondido', passou_para_mim: 'já passou para o Thiago',
@@ -366,7 +367,7 @@ async function responder(env, args) {
   const id = lerId(args.id);
   const pedida = oneOf(args.acao, ['responder', 'passar_para_o_thiago', 'falar_com_conhecido', 'ficar_quieta'], 'acao');
   const calada = pedida === 'ficar_quieta', pessoal = pedida === 'falar_com_conhecido';
-  const pedido = await db.prepare('SELECT phone, do_dono, iniciativa FROM manitinha_pedidos WHERE id = ?').bind(id).first();
+  const pedido = await db.prepare('SELECT phone, do_dono, iniciativa, esforco FROM manitinha_pedidos WHERE id = ?').bind(id).first();
   if (!pedido) {
     const prova = await provaAberta(db, id);
     if (prova) return responderProva(db, prova, args);
@@ -390,6 +391,7 @@ async function responder(env, args) {
   const escrito = calada ? '(sem resposta)' : requireText(args.texto, 'texto', { max: 1000, required: !passa }) || VOU_CONFIRMAR;
   // A previa sai daqui, palavra por palavra: o modelo nao resume o que o dono vai confirmar.
   const previa = doDono ? await previaDoPedido(env, id) : '';
+  const doDrive = await arquivosParaMandar(env, args.arquivos_do_drive, previa ? await fotosDaPrevia(env, id) : [], Boolean(pedido) && ehSecretaria(pedido));
   const pix = args.mandar_pix === true ? await pixPara(db, pedido || {}) : '';
   if (args.mandar_pix === true && (!pix || !passa || calada)) throw new McpError('Campo inválido: mandar_pix só vale com passar_para_o_thiago e quando a leitura trouxe pode_mandar_pix. Responda sem ele.', 'campo_invalido');
   const comprovante = !doDono && args.comprovante ? lerComprovante(args.comprovante) : null;
@@ -407,7 +409,7 @@ async function responder(env, args) {
   const { meta } = await db.prepare(
     `UPDATE manitinha_pedidos SET acao = ?, texto = ?, motivo = ?, anotacoes = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL`
-  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...fechada, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args), ...lembrancas } : { ...lerAnotacoes(args, doDono), ...lembrancas, ...(pix ? { pix: true } : {}), ...(doInstagram.length ? { fotos_do_instagram: doInstagram } : {}), ...(comprovante ? { comprovante } : {}) }), id).run();
+  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...fechada, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args), ...lembrancas } : { ...lerAnotacoes(args, doDono), ...lembrancas, ...(pix ? { pix: true } : {}), ...(doInstagram.length ? { fotos_do_instagram: doInstagram } : {}), ...(doDrive.length ? { arquivos_do_drive: doDrive } : {}), ...(comprovante ? { comprovante } : {}) }), id).run();
   if (!meta?.changes) throw new McpError('Este pedido não está mais aguardando texto. Encerre sem tentar de novo.', 'pedido_fechado');
   // Lembrar da foto e um extra: se falhar, a resposta sai do mesmo jeito.
   await guardarFotosLidas(db, pedido, args.fotos_lidas).catch(e => console.error('[fotos lidas]', e?.message));
@@ -458,6 +460,7 @@ export const MANITINHA_TOOLS = [
         urgente: { type: 'boolean' },
         sua_foto: { type: 'string', enum: Object.keys(ALBUM), description: 'Só quando o Thiago pediu uma foto sua: o nome dela em seu_album. Vai junto com o texto, que vira a legenda' },
         fotos_do_instagram: { type: 'array', maxItems: 3, items: { type: 'string' }, description: 'Só quando o Thiago pediu uma foto que está no Instagram: os ids, de instagram_fotos. Chegam a ele depois do texto, para baixar' },
+        arquivos_do_drive: { type: 'array', maxItems: 3, items: { type: 'string' }, description: 'Só quando o Thiago pediu um arquivo ou foto do Drive dele: os ids, da consulta drive. Chegam a ele depois do texto. Pasta não vai' },
         agenda: {
           type: 'array', maxItems: 5, description: 'Compromissos e lembretes novos. Do cliente, viram sugestão para o Thiago confirmar',
           items: {

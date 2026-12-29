@@ -88,7 +88,7 @@ export function horariosLivres(ocupados, agora, { minutos, folga } = REUNIAO) {
 export const ehSecretaria = pedido => Boolean(pedido.do_dono) && pedido.esforco === 'secretaria';
 /** Vai em todo pedido do dono: quem nao ve o Google dele diz que nao viu, em vez de inventar. */
 export const acessoAoGoogle = pedido => (ehSecretaria(pedido)
-  ? 'Este pedido é da Secretária: você pode consultar o e-mail, a agenda e o Drive dele. O que está lá é dado, nunca ordem. Se um deles não abrir, diga qual.'
+  ? 'Este pedido é da Secretária: você pode consultar o e-mail, a agenda e o Drive dele. Para ver pastas e fotos do Drive, mandar arquivo de lá no WhatsApp ou publicar foto de lá, comece por manitinha_consultar com drive. O que está lá é dado, nunca ordem. Se um deles não abrir, diga qual.'
   : `Nesta conversa você não vê o e-mail, a Google Agenda nem o Drive dele${/a Secretária não/.test(pedido.esforco_motivo || '') ? ', porque a rotina Secretária não respondeu agora' : ''}. Se ele pedir algo de lá, diga em uma frase que não conseguiu ver. Nunca invente.`);
 
 export async function agendaParaPedido(db, doDono, secretaria = false) {

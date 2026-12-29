@@ -9,7 +9,7 @@ export function json(texto) {
   try { return texto ? JSON.parse(texto) : null; } catch { return null; }
 }
 
-function base64(dados) {
+export function base64(dados) {
   const b = new Uint8Array(dados);
   if (b.toBase64) return b.toBase64();
   let s = '';

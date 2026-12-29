@@ -3,6 +3,7 @@
 
 import { McpError, oneOf, requireText } from './_shared.js';
 import { ALBUM } from './album.js';
+import { fotoDoDrive } from './manitinha-drive.js';
 import { conferirFerramenta } from './permissoes.js';
 import { json } from './manitinha-fotos.js';
 
@@ -127,10 +128,16 @@ function conferirFoto(dados) {
   if (r < 0.8 || r > 1.91) recusa(`A foto tem ${m.largura}x${m.altura} e o Instagram não aceita no feed: vai de 4:5 (em pé) até 1,91:1 (deitada). Peça para ele cortar e mandar de novo.`);
 }
 
-/** Foto que ele mandou na conversa, ou do album dela. So prepara: nada aparece no Instagram antes do "sim". */
-export async function prepararPublicacao(env, d) {
+/** Foto que ele mandou na conversa, do album dela ou do Drive dele. So prepara: nada aparece no Instagram antes do "sim". */
+export async function prepararPublicacao(env, d, pedido = {}) {
   const perfil = perfilDe(d.perfil), legenda = requireText(d.legenda, 'legenda', { max: 1500, required: false });
-  if (Boolean(d.id_da_foto) === Boolean(d.foto_do_album)) recusa('Informe id_da_foto (foto que ele mandou) ou foto_do_album (nome em seu_album), uma das duas');
+  if ([d.id_da_foto, d.foto_do_album, d.foto_do_drive].filter(Boolean).length !== 1) recusa('Informe só uma: id_da_foto (foto que ele mandou), foto_do_album (nome em seu_album) ou foto_do_drive (id da consulta drive)');
+  const guardar = async dados => {
+    conferirFoto(dados);
+    const chave = `hub-midia/instagram/${crypto.randomUUID()}.jpg`;
+    await env.HUB_MIDIA.put(chave, dados, { httpMetadata: { contentType: 'image/jpeg' } });
+    return chave;
+  };
   let qual, foto;
   if (d.foto_do_album) {
     if (!Object.hasOwn(ALBUM, d.foto_do_album)) recusa('foto_do_album deve ser um nome de seu_album');
@@ -138,16 +145,18 @@ export async function prepararPublicacao(env, d) {
     if (!r?.ok) recusa('A foto do álbum não abriu agora. Tente de novo daqui a pouco.', 'foto_fora');
     conferirFoto(await r.arrayBuffer());
     qual = `do seu álbum: ${ALBUM[d.foto_do_album]}`; foto = { url };
+  } else if (d.foto_do_drive) {
+    if (!env.SECRETARIA) recusa('Nesta conversa você não vê o Drive dele. Peça para ele repetir o pedido dizendo que a foto está no Drive.', 'sem_drive');
+    const f = await fotoDoDrive(env, pedido.id, d.foto_do_drive);
+    // `drive`: a foto vai junto com a previa, para ele ver o que esta aprovando.
+    foto = { chave: await guardar(f.dados), drive: String(d.foto_do_drive) }; qual = `do seu Drive, a que vai aqui embaixo: ${f.nome}`;
   } else {
     // So a conversa dele: foto que um cliente mandou nunca vai para o perfil por aqui.
     const m = await env.CRM_DB.prepare('SELECT m.id, m.phone, m.timestamp FROM whatsapp_messages m WHERE m.id = ? AND m.from_me = 0 AND EXISTS (SELECT 1 FROM manitinha_pedidos p WHERE p.phone = m.phone AND p.do_dono = 1) LIMIT 1').bind(String(d.id_da_foto)).first();
     if (!m) recusa('Só dá para publicar foto que o Thiago mandou nesta conversa.');
     const arquivo = await env.CRM_ARQUIVOS?.get(`whatsapp/midia/${m.phone}/${m.timestamp}-${m.id.replace(/[^\w-]/g, '')}`);
     if (!arquivo) recusa('A foto não está guardada. Peça para ele mandar de novo.', 'foto_fora');
-    const dados = await arquivo.arrayBuffer();
-    conferirFoto(dados);
-    const chave = `hub-midia/instagram/${crypto.randomUUID()}.jpg`;
-    await env.HUB_MIDIA.put(chave, dados, { httpMetadata: { contentType: 'image/jpeg' } });
+    const chave = await guardar(await arquivo.arrayBuffer());
     qual = `a que você me mandou em ${quandoFoi(new Date(m.timestamp * 1000).toISOString().slice(0, 19))}`; foto = { chave };
   }
   return {
