@@ -5,6 +5,7 @@
 
 import { McpError, oneOf, requireText } from './_shared.js';
 import { SENTIMENTOS } from './cerebro.js';
+import { gatilhosDoDirect } from './manitinha-gatilhos.js';
 import { CONTINUE } from './manitinha-contexto.js';
 import { ensinamentos } from './manitinha-extras.js';
 import { regrasAprendidas } from './manitinha-regras.js';
@@ -50,7 +51,12 @@ export async function lerDirect(env, p, textos) {
     paginas.set(m.id, [...(paginas.get(m.id) || []), numero]);
     anexos.push({ type: 'text', text: `Foto ${numero}:` }, { type: 'image', data: base64(await arquivo.arrayBuffer()), mimeType: 'image/jpeg' });
   }
-  const agora = Date.now();
+  const agora = Date.now(), segundosDe = m => Math.floor(Date.parse(`${m.ocorrido_em.replace(' ', 'T')}Z`) / 1000);
+  // Memoria a mais, so desta conversa: se falhar, a leitura sai do mesmo jeito.
+  const lembrado = await env.DB.prepare("SELECT id, direcao, substr(texto, 1, 500) AS texto, ocorrido_em FROM hub_messages WHERE conversation_id = ? AND texto <> '' ORDER BY ocorrido_em DESC, id DESC LIMIT 1500").bind(p.conversa_id).all()
+    .then(({ results }) => gatilhosDoDirect(results.map(m => ({ ...m, timestamp: segundosDe(m) })), mensagens.filter(nova).map(m => [m.texto, m.midia_tipo === 'audio' ? conteudoDoDirect(m, lidas.get(m.id), 2000).conteudo : ''].filter(Boolean).join(' ')), {
+      desdeTs: mensagens.length ? segundosDe(mensagens[0]) : 0, agora, quem: m => (m.direcao === 'entrada' ? 'cliente' : minhas.has(m.id) ? 'manitinha' : 'equipe'),
+    })).catch(e => { console.error('[gatilhos do direct]', e?.message); return {}; });
   return {
     text: JSON.stringify({
       situacao: 'aguardando_texto', quem_escreve: 'cliente', formato: textos.formato,
@@ -61,6 +67,7 @@ export async function lerDirect(env, p, textos) {
       ...(ultimaResposta?.acao === 'passar_para_o_thiago' ? { ja_passou_para_o_thiago: { motivo: ultimaResposta.motivo || '', orientacao: 'O Thiago já foi avisado. Continue atendendo e não repita que vai confirmar com ele. Só passe de novo se surgir assunto novo.' } } : {}),
       cuidados: textos.cuidados,
       seu_cerebro: { seu_humor: SENTIMENTOS.tranquila ?? Object.values(SENTIMENTOS)[0], proximidade: minhas.size ? 'vocês já conversaram por aqui' : 'primeira conversa com você' },
+      ...lembrado,
       agora_em_manaus: `${new Date(agora - 4 * 3600e3).toISOString().slice(0, 16)} (${new Date(agora).toLocaleDateString('pt-BR', { timeZone: 'America/Manaus', weekday: 'long' })})`,
       contato: String(contato?.nome || '').slice(0, 80),
       informacoes_da_empresa: (config?.informacoes || '') + ensinado,

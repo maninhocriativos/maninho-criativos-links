@@ -2,13 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { combinam, diaCitado, gatilhos, raizes } from '../workers/mcp/manitinha-gatilhos.js';
+import { combinam, diaCitado, gatilhos, gatilhosDoDirect, ondeParou, raizes } from '../workers/mcp/manitinha-gatilhos.js';
 
 const AGORA = Date.parse('2026-12-29T20:00:00Z'), DONO = '5592900000001', OUTRO = '5592900000002';
 function banco() {
   const d = new DatabaseSync(':memory:');
   d.exec(`CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER, autor TEXT, media TEXT);
     CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT);
+    CREATE TABLE manitinha_memorias (phone TEXT, texto TEXT, tipo TEXT, quem TEXT, criado_em TEXT, trocada_em TEXT);
     CREATE TABLE manitinha_diario (id TEXT, tipo TEXT, texto TEXT, criado_em TEXT);`);
   const prepare = q => { let v = []; const o = { bind: (...x) => { v = x; return o; }, all: async () => ({ results: d.prepare(q).all(...v) }) }; return o; };
   const diz = (phone, dias, id, body, from_me = 0) => d.prepare('INSERT INTO whatsapp_messages VALUES (?, ?, ?, ?, ?, NULL, NULL)').run(phone, (AGORA - dias * 864e5) / 1000, id, body, from_me);
@@ -44,4 +45,22 @@ test('para cliente: so a conversa dele, nunca o diario', async () => {
   assert.deepEqual(Object.keys(g), ['como_usar', 'de_conversas_antigas']);
   assert.equal(g.de_conversas_antigas.length, 1); assert.match(g.de_conversas_antigas[0].trecho, /logo com uma sacada antiga/);
   assert.equal(await ler(b, false, ['oi']), undefined);
+});
+
+test('cliente: a ficha que combina e onde o atendimento parou, sem nada de outra pessoa', async () => {
+  const b = banco(), anota = (phone, texto, quem, trocada = null) => b.d.prepare("INSERT INTO manitinha_memorias VALUES (?, ?, 'fato', ?, '2026-12-01T12:00:00Z', ?)").run(phone, texto, quem, trocada);
+  b.viveu(0, 'Segredo do diario com a embalagem'); anota(DONO, 'Thiago gosta de embalagem preta', 'cliente'); anota(OUTRO, 'Quer a embalagem verde', 'cliente'); anota(OUTRO, 'Queria a embalagem azul', 'cliente', '2026-12-10T12:00:00Z');
+  b.diz(OUTRO, 3.01, 'a', 'Pode ser na sexta?'); b.diz(OUTRO, 3, 'b', 'Combinado, sexta te mostro', 1); b.diz(OUTRO, 0, 'c', 'Oi, e a embalagem?'); b.diz(DONO, 3, 'd', 'coisa nossa');
+  const g = await ler(b, false, ['Oi, e a embalagem?']);
+  assert.deepEqual(g.da_ficha.map(f => [f.fato, Boolean(f.nao_vale_mais)]), [['Quer a embalagem verde', false], ['Queria a embalagem azul', true]]);
+  assert.deepEqual(g.onde_pararam.map(m => [m.quem, m.trecho]), [['cliente', 'Pode ser na sexta?'], ['equipe', 'Combinado, sexta te mostro']]);
+  assert.doesNotMatch(JSON.stringify(g), /Segredo|Thiago gosta|coisa nossa|hoje_entre_voces|do_diario/);
+  assert.deepEqual(ondeParou([{ timestamp: 100, texto: 'a' }, { timestamp: 50, texto: 'b' }]), []);
+});
+
+test('Direct: lembra alem das ultimas 40, so da propria conversa', () => {
+  const quem = m => m.quem, itens = [{ texto: 'E aquele cardápio?', timestamp: 9e5, quem: 'cliente' }, { texto: 'Te mando amanhã', timestamp: 5e5, quem: 'equipe' }, { texto: 'Quero um cardápio de sushi', timestamp: 1e5, quem: 'cliente' }];
+  const { gatilhos_de_memoria: g } = gatilhosDoDirect(itens, ['E aquele cardápio?'], { desdeTs: 4e5, quem, agora: AGORA });
+  assert.deepEqual(g.de_conversas_antigas.map(m => m.trecho), ['Quero um cardápio de sushi']); assert.deepEqual(g.onde_pararam.map(m => m.trecho), ['Te mando amanhã']);
+  assert.deepEqual(gatilhosDoDirect(itens.slice(0, 1), ['oi'], { desdeTs: 0, quem, agora: AGORA }), {});
 });
