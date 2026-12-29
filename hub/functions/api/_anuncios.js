@@ -56,13 +56,18 @@ export async function lerConta(env, { id, token, graphVersion }) {
  */
 export async function listarContasDeAnuncio(env, { token, graphVersion, appId, appSecret }) {
   const notas = [];
+  let chave = null;
+  let permissoes = [];
   const tentar = async (nome, ler) => {
     try { const r = await ler(); if (!r.length) notas.push(`${nome}: vazio`); return r; } catch (erro) { notas.push(`${nome}: ${limparParaLog(erro?.message).slice(0, 110)}`); return []; }
   };
   const lista = caminho => async () => (await paginas(env, { caminho, token, graphVersion, params: { ...CAMPOS_DA_CONTA, limit: 100 } })).filter(c => /^\d+$/.test(String(c.account_id || ''))).map(contaLida);
   const doToken = async () => {
     const { data } = await chamarGraph(env, { caminho: '/debug_token', token: `${appId}|${appSecret}`, graphVersion, params: { input_token: token } });
-    notas.push(`permissoes: ${(data?.scopes || []).join(',').slice(0, 120) || 'nenhuma'}`);
+    chave = data || null;
+    permissoes = data?.scopes || [];
+    notas.push(`permissoes: ${permissoes.join(',').slice(0, 300) || 'nenhuma'}`);
+    if (data?.error?.message) notas.push(`chave: ${limparParaLog(data.error.message).slice(0, 160)}`);
     const ids = (data?.granular_scopes || []).filter(e => e.scope === 'ads_read').flatMap(e => e.target_ids || []).map(id => String(id).replace(/^act_/, '')).filter(id => /^\d+$/.test(id));
     const lidas = await Promise.allSettled([...new Set(ids)].slice(0, 50).map(id => lerConta(env, { id, token, graphVersion })));
     return lidas.filter(l => l.status === 'fulfilled').map(l => l.value);
@@ -70,7 +75,7 @@ export async function listarContasDeAnuncio(env, { token, graphVersion, appId, a
   let contas = await tentar('token', doToken);
   if (!contas.length) contas = await tentar('atribuidas', lista('/me/assigned_ad_accounts'));
   if (!contas.length) contas = await tentar('usuario', lista('/me/adaccounts'));
-  return { contas, diagnostico: notas.join(' | '), podeLer: notas.some(n => /^permissoes: .*\bads_(read|management)\b/.test(n)) };
+  return { contas, diagnostico: notas.join(' | '), podeLer: permissoes.some(p => p === 'ads_read' || p === 'ads_management'), chave };
 }
 
 export async function contasLigadas(env, companyId, ambiente) {

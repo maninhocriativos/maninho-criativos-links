@@ -5,7 +5,6 @@ import { contaPeloNumero, contasLigadas, listarContasDeAnuncio, painelDeAnuncios
 import { chaveDisponivel, cifrar } from './_cripto.js';
 import { ambienteAtual, configMeta, exigirCaixaInterna, exigirCsrf, exigirSessao, registrar, segredoDoApp } from './_hub.js';
 import { contextoDoToken } from './_instagram.js';
-import { consultarMe } from './_meta.js';
 
 const PERIODOS = [7, 30, 90];
 
@@ -61,11 +60,15 @@ async function guardarChave(env, { token, sessao, empresa, ambiente }) {
   if (!chaveDisponivel(env)) throw new HttpError(503, 'A chave de criptografia do servidor não está configurada.');
   const config = await configMeta(env);
   const segredo = await segredoDoApp(env);
-  await consultarMe(env, { token, graphVersion: config.graph_version }).catch(() => { throw new HttpError(400, 'A Meta não aceitou esta chave. Gere outra e cole de novo.'); });
-  const { contas, diagnostico, podeLer } = await listarContasDeAnuncio(env, { token, graphVersion: config.graph_version, appId: config.app_id, appSecret: segredo.valor });
-  if (!contas.length && !podeLer) {
+  // Não consulte /me com client_business_id aqui: esse campo é só do token do login, não do usuário do sistema.
+  const { contas, diagnostico, podeLer, chave } = await listarContasDeAnuncio(env, { token, graphVersion: config.graph_version, appId: config.app_id, appSecret: segredo.valor });
+  const recusa = !chave ? 'A Meta não respondeu à conferência da chave. Tente de novo em um minuto.'
+    : chave.is_valid === false ? 'A Meta diz que esta chave não vale. Copie de novo, inteira, ou gere outra.'
+      : chave.app_id && String(chave.app_id) !== String(config.app_id) ? 'Esta chave é de outro aplicativo. Gere escolhendo o Maninho Hub.'
+        : !podeLer ? 'Esta chave não tem permissão de ler anúncios. Gere outra marcando ads_read e ads_management.' : '';
+  if (recusa) {
     await registrar(env, { ator: sessao.email, acao: 'chave_de_anuncios', companyId: empresa.id, resultado: 'recusada', detalhe: diagnostico });
-    throw new HttpError(400, 'Esta chave não tem permissão de ler anúncios. Gere outra marcando ads_read e ads_management.');
+    throw new HttpError(400, recusa);
   }
   const portfolio = 'usuario-do-sistema';
   const { id } = await env.DB.prepare(
