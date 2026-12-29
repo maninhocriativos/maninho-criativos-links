@@ -13,6 +13,7 @@ import { contaAutorizada, tokenDaConta } from './_instagram.js';
 import { linkDaPublicacao, listarComentarios, listarPublicacoes, prepararPublicacao, publicarPreparada, responderComentario, situacaoDaPublicacao } from './_meta.js';
 import { apagar, publicar } from './_midia.js';
 import { pausaAtiva } from './_seguranca.js';
+import { atenderAnuncios } from './_vigia.js';
 
 /** Os perfis que ela cuida (decisão do dono, 2026-12-28). O mesmo par está no CRM e no conector. */
 export const PERFIS = ['maninhocriativos', 'manitinhaa'];
@@ -184,6 +185,8 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
   let conta = null, situacao = 'feito', pessoa = false, dados = {};
   try {
     dados = JSON.parse(pedido.dados);
+    // Anúncios não são de um perfil: usam a conta ligada da empresa interna, e têm registro próprio.
+    if (pedido.tipo === 'fotos' && pedido.perfil === 'anuncios') { await fechar('feito', await atenderAnuncios(env, dados), null); return 'feito'; }
     pessoa = pedido.tipo === 'direct' && dados.quem === 'equipe';
     const ambiente = ambienteAtual(env), { graph_version: graphVersion } = await configMeta(env);
     conta = await perfilDoPedido(env, pedido.perfil, ambiente, pessoa);

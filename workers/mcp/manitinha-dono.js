@@ -26,6 +26,7 @@ import { PONTOS, prepararRegra } from './manitinha-regras.js';
 import { homonimos } from './manitinha-contexto.js';
 import { conferirFerramenta } from './permissoes.js';
 import { verDrive } from './manitinha-drive.js';
+import { prepararLimites, prepararMudancaDeAnuncio, prepararPausaDeAnuncio, verAnuncios } from './manitinha-anuncios.js';
 import { PERFIS, prepararPublicacao, prepararRespostaDirect, verDirect, verPublicacoes } from './manitinha-instagram.js';
 import { prepararRespostaComentario, verComentarios } from './manitinha-comentarios.js';
 import { READ_TOOLS } from './tools-read.js';
@@ -100,6 +101,9 @@ const ACOES_DO_DONO = {
   liberar_conversa: ['crm.manitinha.conversa', prepararConversa('liberar')],
   arquivar_conversa: ['crm.manitinha.conversa', prepararConversa('arquivar')],
   desarquivar_conversa: ['crm.manitinha.conversa', prepararConversa('desarquivar')],
+  pausar_campanha: ['crm.anuncios.pausar', prepararPausaDeAnuncio],
+  mudar_campanha: ['crm.anuncios.mudar', prepararMudancaDeAnuncio],
+  monitorar_anuncios: ['crm.anuncios.limites', prepararLimites],
   criar_vigia: ['crm.manitinha.vigia', prepararVigia],
   encerrar_vigia: ['crm.manitinha.vigia', prepararFimDeVigia],
   mudar_configuracao: ['crm.sistema.ajustar', prepararAjuste],
@@ -109,8 +113,8 @@ const ACOES_DO_DONO = {
 // Mudam um registro inteiro: outra acao da mesma lista sobre ele sairia com o dado de antes.
 const MUDA_O_REGISTRO = new Set(['crm.lancamento.alterar', 'crm.cliente.salvar', 'crm.cobranca.automatica']);
 const mexeNoMesmo = (a, b) => MUDA_O_REGISTRO.has(a.tool) && !a.payload.novo && a.payload.id && JSON.stringify(b.payload).includes(a.payload.id);
-// Valem sem o "sim": so calam ela mesma ou avisam o proprio dono.
-const NA_HORA = new Set(['travar_conversa', 'voltar_a_responder', 'ja_resolvi', 'criar_vigia', 'encerrar_vigia']);
+// Valem sem o "sim": so calam ela mesma, avisam o proprio dono ou param de gastar.
+const NA_HORA = new Set(['travar_conversa', 'voltar_a_responder', 'ja_resolvi', 'criar_vigia', 'encerrar_vigia', 'pausar_campanha']);
 const VALIDADE_MIN = 30, MAX_PREVIA = 2500, MAX_ACOES = 5;
 const DO_DONO = 'manitinha:';
 
@@ -196,9 +200,10 @@ async function meuDia(env, id) {
 
 async function consultar(env, id, args, session) {
   const pedido = await pedidoDoDono(env, id);
-  const qual = oneOf(args.consulta, [...Object.keys(CONSULTAS), 'esperando_voce', 'meu_dia', 'configuracoes', 'ficha', 'vigias', 'instagram_direct', 'instagram_fotos', 'instagram_comentarios', 'drive'], 'consulta');
+  const qual = oneOf(args.consulta, [...Object.keys(CONSULTAS), 'esperando_voce', 'meu_dia', 'configuracoes', 'ficha', 'vigias', 'instagram_direct', 'instagram_fotos', 'instagram_comentarios', 'drive', 'anuncios'], 'consulta');
   const filtros = args.filtros && typeof args.filtros === 'object' ? args.filtros : {};
   if (qual === 'instagram_direct') return verDirect(env, filtros);
+  if (qual === 'anuncios') return verAnuncios(env, filtros);
   if (qual === 'instagram_fotos') return verPublicacoes(env, filtros);
   if (qual === 'instagram_comentarios') return verComentarios(env, filtros);
   if (qual === 'drive') {
@@ -471,14 +476,14 @@ export const ferramentasDoDono = lerId => [
       type: 'object', required: ['id', 'consulta'],
       properties: {
         id: ID,
-        consulta: { type: 'string', enum: [...Object.keys(CONSULTAS), 'esperando_voce', 'meu_dia', 'configuracoes', 'ficha', 'vigias', 'instagram_direct', 'instagram_fotos', 'instagram_comentarios', 'drive'], description: 'instagram_comentarios: os comentários das publicações mais novas dos dois perfis. meu_dia: o dia dele pronto e organizado, para "o que tenho hoje". drive: pastas, arquivos e fotos do Google Drive do Thiago, com pasta, pasta_id ou busca; sem nada, a raiz; abre até 6 fotos para você ver. instagram_direct: quem escreveu no Direct de @maninhocriativos e @manitinhaa, com as mensagens. instagram_fotos: as publicações de um dos dois perfis, 6 por vez, para você ver. vigias: as que estão ligadas. ficha: o que você sabe de uma pessoa, com filtros.busca (nome) ou telefone. esperando_voce: conversas que ficaram para o Thiago, com o motivo. configuracoes: como o sistema está, permissões e conversas travadas' },
+        consulta: { type: 'string', enum: [...Object.keys(CONSULTAS), 'esperando_voce', 'meu_dia', 'configuracoes', 'ficha', 'vigias', 'instagram_direct', 'instagram_fotos', 'instagram_comentarios', 'drive', 'anuncios'], description: 'anuncios: as campanhas do Thiago na Meta, com gasto, toques, conversas, orçamento, os limites do monitoramento e os últimos avisos. instagram_comentarios: os comentários das publicações mais novas dos dois perfis. meu_dia: o dia dele pronto e organizado, para "o que tenho hoje". drive: pastas, arquivos e fotos do Google Drive do Thiago, com pasta, pasta_id ou busca; sem nada, a raiz; abre até 6 fotos para você ver. instagram_direct: quem escreveu no Direct de @maninhocriativos e @manitinhaa, com as mensagens. instagram_fotos: as publicações de um dos dois perfis, 6 por vez, para você ver. vigias: as que estão ligadas. ficha: o que você sabe de uma pessoa, com filtros.busca (nome) ou telefone. esperando_voce: conversas que ficaram para o Thiago, com o motivo. configuracoes: como o sistema está, permissões e conversas travadas' },
         filtros: {
           type: 'object', additionalProperties: false,
           properties: {
             mes: texto('Em resumo_do_mes: AAAA-MM. Vazio é o mês atual'),
             situacao: texto('Em cobrancas e despesas: pendentes, atrasadas, pagas ou todas. Em orcamentos: todos ou new'),
             busca: texto('Em clientes, conversas e ficha: nome. Em drive: parte do nome do arquivo'), pasta: texto('Em drive: nome da pasta'), pasta_id: texto('Em drive: id de uma pasta que a consulta trouxe'), fotos_desde: { type: 'integer', description: 'Em drive: o número de ha_mais_fotos' }, telefone: texto('Em ficha'),
-            limite: { type: 'integer' }, perfil: { type: 'string', enum: PERFIS, description: 'Nas consultas do instagram. O seu é manitinhaa' }, depois: texto('Em instagram_fotos: copie de mais_antigas. Em drive: copie de mais_itens'),
+            dias: { type: 'integer', enum: [1, 7, 30], description: 'Em anuncios: 1 é só hoje. 7 se ele não disser' }, limite: { type: 'integer' }, perfil: { type: 'string', enum: PERFIS, description: 'Nas consultas do instagram. O seu é manitinhaa' }, depois: texto('Em instagram_fotos: copie de mais_antigas. Em drive: copie de mais_itens'),
           },
         },
       },
@@ -505,7 +510,7 @@ export const ferramentasDoDono = lerId => [
       type: 'object', required: ['id', 'acao', 'dados'],
       properties: {
         id: ID,
-        acao: { type: 'string', enum: Object.keys(ACOES_DO_DONO), description: 'publicar_no_instagram: perfil, formato (feed, story ou reel; se ele não disse e for vídeo, pergunte), legenda (menos em story) e um arquivo: id_da_foto (uma que ele mandou aqui), foto_do_album, foto_do_drive, id_do_video (vídeo que ele mandou aqui) ou video_do_drive; o do Drive vai sozinho com a prévia; se for do álbum, mande também em sua_foto para ele ver. Feed é só foto, reel é só vídeo, story aceita os dois. responder_direct: conversa_direct e mensagem. responder_comentario: comentario_id, de instagram_comentarios, e mensagem; é pública. cobrar_no_whatsapp: id_da_cobranca em dados.id. ja_resolvi (vale na hora, sem sim): telefone de quem ele diz que já respondeu ou resolveu; sai da lista de espera. criar_vigia (vale na hora, sem sim): vigiar pagamento (id da cobrança), resposta ou sem_resposta (telefone e minutos); dias se ele disser outro prazo. encerrar_vigia (vale na hora): id de vigias. mensagem_ao_cliente: cliente_id e mensagem. responder_conversa: telefone e mensagem, para quem não é cliente. lancar: tipo, descricao, valor e vencimento. cadastrar_cliente: nome e o que ele disse. mudar_etapa: cliente_id e etapa. aprender: pergunta, resposta e duvida_id. marcar_reuniao: inicio, titulo, duracao_min e telefone ou sugestao_id. remarcar_reuniao: id, de reunioes, e o novo inicio; nunca cancele e marque de novo. cancelar_reuniao: id, de reunioes. enviar_email (só na Secretária): para, assunto e texto_do_email; para responder, também conversa_do_email. alterar_cliente: cliente_id e o que muda, menos contatos. alterar_lancamento: id e o que muda, ou cancelar. gerar_proxima: id. baixar_cobranca e baixar_despesa: id, data_pagamento e forma_pagamento. cobranca_automatica: cliente_id e ligar, multa ou juros. emitir_recibo: cobranca_id, ou cliente_id, servico, valor e forma_pagamento; com enviar_em já manda o PDF. enviar_recibo: id, de recibos. cancelar_mensagem: id, de mensagens_programadas. categoria: tipo e nome; id e nome para renomear; id e apagar. atualizar_orcamento: id, situacao_do_orcamento ou anotacao. ajustar_avisos: avisos que o Thiago recebe. travar_conversa: telefone; você para de responder a pessoa, na hora. voltar_a_responder: telefone; você responde o que o cliente escreveu enquanto o Thiago atendia, na hora. liberar_conversa, arquivar_conversa e desarquivar_conversa: telefone. mudar_configuracao: configuracao e valor_novo. mudar_permissao: permissao e ligar. resolver_erro: id, o código de erros_do_sistema' },
+        acao: { type: 'string', enum: Object.keys(ACOES_DO_DONO), description: 'publicar_no_instagram: perfil, formato (feed, story ou reel; se ele não disse e for vídeo, pergunte), legenda (menos em story) e um arquivo: id_da_foto (uma que ele mandou aqui), foto_do_album, foto_do_drive, id_do_video (vídeo que ele mandou aqui) ou video_do_drive; o do Drive vai sozinho com a prévia; se for do álbum, mande também em sua_foto para ele ver. Feed é só foto, reel é só vídeo, story aceita os dois. responder_direct: conversa_direct e mensagem. responder_comentario: comentario_id, de instagram_comentarios, e mensagem; é pública. cobrar_no_whatsapp: id_da_cobranca em dados.id. ja_resolvi (vale na hora, sem sim): telefone de quem ele diz que já respondeu ou resolveu; sai da lista de espera. pausar_campanha (vale na hora, sem sim, só quando ele pedir): campanha_id, conjunto_id ou anuncio_id, da consulta anuncios. mudar_campanha: o mesmo id e mudanca ativar, ou orcamento com valor; se ele não disse o valor, pergunte. monitorar_anuncios: monitorar, pausar_sozinha, avisar_com e pausar_com, só o que muda. criar_vigia (vale na hora, sem sim): vigiar pagamento (id da cobrança), resposta ou sem_resposta (telefone e minutos); dias se ele disser outro prazo. encerrar_vigia (vale na hora): id de vigias. mensagem_ao_cliente: cliente_id e mensagem. responder_conversa: telefone e mensagem, para quem não é cliente. lancar: tipo, descricao, valor e vencimento. cadastrar_cliente: nome e o que ele disse. mudar_etapa: cliente_id e etapa. aprender: pergunta, resposta e duvida_id. marcar_reuniao: inicio, titulo, duracao_min e telefone ou sugestao_id. remarcar_reuniao: id, de reunioes, e o novo inicio; nunca cancele e marque de novo. cancelar_reuniao: id, de reunioes. enviar_email (só na Secretária): para, assunto e texto_do_email; para responder, também conversa_do_email. alterar_cliente: cliente_id e o que muda, menos contatos. alterar_lancamento: id e o que muda, ou cancelar. gerar_proxima: id. baixar_cobranca e baixar_despesa: id, data_pagamento e forma_pagamento. cobranca_automatica: cliente_id e ligar, multa ou juros. emitir_recibo: cobranca_id, ou cliente_id, servico, valor e forma_pagamento; com enviar_em já manda o PDF. enviar_recibo: id, de recibos. cancelar_mensagem: id, de mensagens_programadas. categoria: tipo e nome; id e nome para renomear; id e apagar. atualizar_orcamento: id, situacao_do_orcamento ou anotacao. ajustar_avisos: avisos que o Thiago recebe. travar_conversa: telefone; você para de responder a pessoa, na hora. voltar_a_responder: telefone; você responde o que o cliente escreveu enquanto o Thiago atendia, na hora. liberar_conversa, arquivar_conversa e desarquivar_conversa: telefone. mudar_configuracao: configuracao e valor_novo. mudar_permissao: permissao e ligar. resolver_erro: id, o código de erros_do_sistema' },
         depende_da_acao: { type: 'integer', description: 'Número da ação desta lista que precisa dar certo antes. Se ela cadastra o cliente ou lança a cobrança, os ids vão sozinhos: não informe cliente_id nem id' },
         recomecar: { type: 'boolean', description: 'true: apaga o que já foi preparado neste pedido e começa a lista de novo' },
         dados: {
@@ -532,6 +537,8 @@ export const ferramentasDoDono = lerId => [
             perfil: { type: 'string', enum: PERFIS, description: 'Em publicar_no_instagram' }, legenda: texto('Em publicar_no_instagram: até 1500 letras. Sai como ele aprovar'), id_da_foto: texto('Em publicar_no_instagram: id_da_foto da leitura'), foto_do_album: texto('Em publicar_no_instagram: nome em seu_album'), foto_do_drive: texto('Em publicar_no_instagram: id da foto, da consulta drive'), formato: { type: 'string', enum: ['feed', 'story', 'reel'], description: 'Em publicar_no_instagram' }, id_do_video: texto('Em publicar_no_instagram: id_do_video da leitura'), video_do_drive: texto('Em publicar_no_instagram: id do vídeo, da consulta drive'), comentario_id: texto('Em responder_comentario'), conversa_direct: { type: 'integer', description: 'Em responder_direct: de instagram_direct' },
             configuracao: { type: 'string', enum: Object.keys(AJUSTES), description: 'Em mudar_configuracao. Veja o que cada uma aceita em configuracoes' },
             valor_novo: { type: ['boolean', 'number', 'string', 'array'], items: { type: 'string' }, description: 'Em mudar_configuracao, no formato que a consulta diz' },
+            campanha_id: texto('Em pausar_campanha e mudar_campanha: da consulta anuncios'), conjunto_id: texto('No lugar de campanha_id'), anuncio_id: texto('No lugar de campanha_id'), mudanca: { type: 'string', enum: ['ativar', 'orcamento'], description: 'Em mudar_campanha' },
+            monitorar: { type: 'boolean', description: 'Em monitorar_anuncios: liga ou desliga tudo' }, pausar_sozinha: { type: 'boolean', description: 'Em monitorar_anuncios' }, avisar_com: { type: 'number', description: 'Em monitorar_anuncios: reais gastos sem conversa' }, pausar_com: { type: 'number', description: 'Em monitorar_anuncios: reais gastos sem conversa' },
             vigiar: { type: 'string', enum: Object.keys(TIPOS_DE_VIGIA), description: 'Em criar_vigia' }, minutos: { type: 'integer', description: 'Em criar_vigia sem_resposta: de 5 a 1440. 60 se ele não disser' }, dias: { type: 'integer', description: 'Em criar_vigia: 14 se ele não disser' },
             permissao: texto('Em mudar_permissao: a chave, de configuracoes'),
             nome: texto('Nome do cliente novo'), whatsapp: texto('Com DDD'), email: texto('E-mail'), instagram: texto('Instagram'), observacoes: texto('Observações'),

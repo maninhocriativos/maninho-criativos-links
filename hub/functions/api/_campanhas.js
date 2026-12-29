@@ -7,7 +7,7 @@ import { chamarGraph } from './_meta.js';
 
 export const TIPOS = {
   campanha: { rota: 'campaigns', campos: 'id,name,account_id,status,effective_status,daily_budget,lifetime_budget,objective' },
-  conjunto: { rota: 'adsets', campos: 'id,name,account_id,status,effective_status,daily_budget,lifetime_budget,campaign_id' },
+  conjunto: { rota: 'adsets', campos: 'id,name,account_id,status,effective_status,daily_budget,lifetime_budget,campaign_id,destination_type,optimization_goal' },
   anuncio: { rota: 'ads', campos: 'id,name,account_id,status,effective_status,adset_id,campaign_id' },
 };
 // Nestas moedas a Meta conta em centavos, como o Hub. Nas outras a conta seria diferente.
@@ -19,6 +19,8 @@ const orcamentoDe = o => (Number(o.daily_budget) > 0 ? { tipo: 'diario', centavo
 const lido = o => ({
   id: String(o.id), nome: texto(o.name) || 'Sem nome', ligada: o.status === 'ACTIVE', situacao: texto(o.effective_status, 40),
   orcamento: orcamentoDe(o), campanha_id: texto(o.campaign_id, 40), conjunto_id: texto(o.adset_id, 40),
+  // Só no conjunto: ele leva a pessoa para uma conversa?
+  ...(o.destination_type || o.optimization_goal ? { conversa: /WHATSAPP|MESSENGER|INSTAGRAM_DIRECT|MESSAGING/.test(o.destination_type || '') || o.optimization_goal === 'CONVERSATIONS' } : {}),
 });
 
 /** 502 na resposta seria trocado pela página de erro da Cloudflare, e a pessoa não veria o motivo. */

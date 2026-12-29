@@ -3,6 +3,7 @@
 
 import { guardarRegra } from './manitinha-regras.js';
 import { mudarVigia } from './manitinha-vigias.js';
+import { mudarAnuncio, mudarLimites } from './manitinha-anuncios.js';
 import { audit, centsToBRL, McpError, permissoesDesligadas, TELA_APROVACOES } from './_shared.js';
 import { mudarAutomaticaCrm } from './crm-cobranca.js';
 import { baixarCobrancaCrm, baixarDespesaCrm } from './crm.js';
@@ -50,6 +51,9 @@ export const ACOES = [
   { tool: 'crm.instagram.responder', rotulo: 'Responder no Direct quando você pedir', area: 'Manitinha' },
   { tool: 'crm.instagram.comentar', rotulo: 'Responder comentário quando você pedir', area: 'Manitinha' },
   { tool: 'crm.manitinha.conversa', rotulo: 'Travar, liberar ou arquivar uma conversa', area: 'Manitinha' },
+  { tool: 'crm.anuncios.pausar', rotulo: 'Pausar campanha de anúncio quando você pedir', area: 'Manitinha' },
+  { tool: 'crm.anuncios.mudar', rotulo: 'Ativar campanha e mudar orçamento de anúncio', area: 'Manitinha' },
+  { tool: 'crm.anuncios.limites', rotulo: 'Mudar quando ela avisa e pausa os anúncios', area: 'Manitinha' },
   { tool: 'crm.manitinha.vigia', rotulo: 'Ligar e encerrar vigias (avisos só para você)', area: 'Manitinha' },
   { tool: 'crm.sistema.ajustar', rotulo: 'Mudar configurações do sistema', area: 'Manitinha' },
   { tool: 'crm.sistema.permissao', rotulo: 'Ligar ou desligar outras permissões', area: 'Manitinha' },
@@ -429,6 +433,9 @@ export const EXECUTORS = {
   'crm.instagram.responder': responderDirect,
   'crm.instagram.comentar': responderComentario,
   'crm.manitinha.conversa': mudarConversa,
+  'crm.anuncios.pausar': mudarAnuncio,
+  'crm.anuncios.mudar': mudarAnuncio,
+  'crm.anuncios.limites': mudarLimites,
   'crm.manitinha.vigia': mudarVigia,
   'crm.sistema.ajustar': mudarAjuste,
   'crm.sistema.permissao': mudarPermissao,
