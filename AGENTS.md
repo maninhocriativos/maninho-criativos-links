@@ -294,7 +294,7 @@ Testes: `test/hub-cripto`, `hub-oauth`, `hub-webhook`, `hub-mensagens` (80 teste
 - Nome e foto de quem escreve são copiados (`_perfis.js`, `foto/[id].js`); o CRM avisa o que falta por `POST /api/interno/perfis`, que não recebe nem devolve dado.
 - **O que não pode mudar, por ser regra da Meta:** story em que marcam a conta nunca é copiado, só o link; mensagem apagada perde o conteúdo aqui; no Instagram ela se apresenta só como "Manitinha, da Maninho Criativos" (decisão do dono, 2026-12-29), mas **nunca diz que é gente e confirma que é virtual a quem perguntar**: a Meta proíbe enganar e só obriga o aviso inicial quando a lei exige; nada fora das 24 h; comentário some em 60 dias.
 - As páginas de privacidade, termos e exclusão descrevem isso. Mudou o tratamento de dados? Mude as páginas junto.
-- Material do App Review: [hub/REVISAO-META.md](hub/REVISAO-META.md). O dono é quem envia. Decisão dele (2026-12-29): verificação e envio só quando o aplicativo estiver 100%; não cobrar antes. Ele relatou que, num teste, chegou Direct de um perfil de fora do aplicativo (relato dele, não conferido no banco).
+- Material do App Review: [hub/REVISAO-META.md](hub/REVISAO-META.md). O dono é quem envia. Decisão dele (2026-12-29): verificação e envio só quando o aplicativo estiver 100%; não cobrar antes. Direct de um perfil de fora já chega e a resposta sai (visto no banco em 2026-12-29, no @maninhocriativos): não afirme que só chega depois da aprovação. O envio à Meta é para poder comercializar.
 
 ## 7.4 Maninho Hub multiempresa: cada CRM conecta o próprio Instagram
 
