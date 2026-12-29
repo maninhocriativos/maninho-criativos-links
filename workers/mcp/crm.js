@@ -169,11 +169,18 @@ export async function acharConversa(env, telefone) {
   if (numero.length < 8) {
     throw new McpError('Informe o telefone da conversa, como aparece em crm_listar_conversas', 'campo_invalido');
   }
-  const conversa = await crmDb(env).prepare(
+  const { results } = await crmDb(env).prepare(
     `SELECT phone, COALESCE(NULLIF(apelido, ''), NULLIF(name, ''), NULLIF(push_name, '')) nome,
             last_body, last_ts, last_from_me, unread
-     FROM whatsapp_chats WHERE phone = ? OR phone LIKE ? ORDER BY last_ts DESC LIMIT 1`
-  ).bind(numero, `%${numero.slice(-8)}`).first();
+     FROM whatsapp_chats WHERE phone = ? OR phone LIKE ? ORDER BY last_ts DESC LIMIT 20`
+  ).bind(numero, `%${numero.slice(-8)}`).all();
+  // Mesmo final em DDD ou pais diferente e outra pessoa: na duvida, nao escolhe.
+  const comDdd = results.filter(c => c.phone.startsWith((numero.length >= 12 ? numero : `55${numero}`).slice(0, 4)));
+  const possiveis = numero.length >= 10 && comDdd.length ? comDdd : results;
+  const conversa = results.find(c => c.phone === numero) || possiveis[0];
+  if (conversa && conversa.phone !== numero && new Set(possiveis.map(c => c.phone.slice(0, 4))).size > 1) {
+    throw new McpError('Há mais de uma conversa com esse final de telefone. Informe o número inteiro, com DDD.', 'ambiguo');
+  }
   if (!conversa) {
     throw new McpError(
       'Não há conversa com este número no WhatsApp do CRM. Veja crm_listar_conversas.',

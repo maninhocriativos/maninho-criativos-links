@@ -855,3 +855,74 @@ test('e-mail: o sim poe na fila exatamente o que ele viu', async () => {
   const e = c.b.prepare('SELECT para, assunto, texto, situacao FROM manitinha_emails').all();
   assert.deepEqual(e.map(x => ({ ...x })), [{ para: 'ana@exemplo.com', assunto: 'Oi', texto: 'Texto aprovado', situacao: 'a_enviar' }]);
 });
+
+// ---- Contexto, nomes parecidos e formato (2026-12-29) ----
+
+const lerDono = async (c, n) => JSON.parse((await c.usar('ler_pedido', n)).texto);
+const poeChat = (c, phone, nome, corpo = 'oi', deMim = 0, ts = T0 - 50) => c.b.prepare('INSERT INTO whatsapp_chats (phone, name, last_body, last_ts, last_from_me) VALUES (?, ?, ?, ?, ?)').run(phone, nome, corpo, ts, deMim);
+
+test('pedido do dono: diz onde ela está, quem falou e quem ele citou, mesmo escrito de outro jeito', async () => {
+  const c = ambiente();
+  poeChat(c, '5592911110001', 'Luiz Kessler', 'Segue o orçamento', 1); poeChat(c, '5592911110002', 'Raphaela Moura', 'Cadê o logo?'); poeChat(c, '5592911110003', 'José Raphael');
+  c.b.prepare("INSERT INTO manitinha_conversas (phone, esperando_dono, motivo, passou_em) VALUES ('5592911110002', 1, 'Quer o logo', '2026-12-28T12:00:00.000Z')").run();
+  c.pedido(1, T0); c.fala(T0 - 90000, 'assunto velho'); c.fala(T0, 'E o Luis Kesler, já respondi? E a rafaela?');
+  const p = await lerDono(c, 1);
+  assert.equal(p.onde_voce_esta.quem_fala_agora, 'Thiago'); assert.match(p.formato, /meu_dia/);
+  assert.deepEqual(p.mensagens.map(m => [m.de, m.nova ?? false, m.conversa_anterior ?? false]), [['thiago', false, true], ['thiago', true, false]]);
+  const [luiz, rafa] = ['Luiz Kessler', 'Raphaela Moura'].map(n => p.pessoas_citadas.pessoas.find(x => x.nome === n));
+  assert.equal(p.pessoas_citadas.pessoas.length, 2);
+  assert.match(luiz.situacao, /já foi respondida/); assert.match(rafa.situacao, /espera uma resposta do Thiago.*Quer o logo/); assert.doesNotMatch(p.pessoas_citadas.orientacao, /MAIS DE UMA/);
+});
+
+test('nome que serve para duas pessoas: avisa para perguntar, na leitura e na hora de preparar', async () => {
+  const c = ambiente();
+  poeChat(c, '5592911110001', 'Raphael Moura'); poeChat(c, '5592911110002', 'José Rafael');
+  c.pedido(1, T0); c.fala(T0, 'manda um oi pro Rafael');
+  const p = await lerDono(c, 1);
+  assert.equal(p.pessoas_citadas.pessoas.length, 2); assert.match(p.pessoas_citadas.orientacao, /MAIS DE UMA PESSOA/);
+  const r = await c.usar('preparar', 1, { acao: 'responder_conversa', dados: { telefone: '5592911110001', mensagem: 'Oi!' } });
+  assert.match(r.texto, /nome parecido: preparei para Raphael Moura \(final 0001\), mas também existe José Rafael \(final 0002\)/);
+});
+
+test('conversa comum não vira pessoa, e a permissão desligada esconde todo mundo', async () => {
+  const c = ambiente(); poeChat(c, '5592911110001', 'Meu numero:'); poeChat(c, '5592911110002', 'Beatriz');
+  c.pedido(1, T0); c.fala(T0, 'qual o meu numero de clientes hoje?');
+  assert.equal((await lerDono(c, 1)).pessoas_citadas, undefined);
+  c.env.DB.banco.exec("INSERT INTO mcp_tool_blocked (tool) VALUES ('ler.crm.conversas')");
+  c.pedido(2, T0 + 10); c.fala(T0 + 10, 'e a beatris?');
+  assert.equal((await lerDono(c, 2)).pessoas_citadas, undefined);
+});
+
+test('já resolvi: tira da espera na hora, só quem estava esperando', async () => {
+  const c = ambiente(); poeChat(c, '5592911110001', 'Raphael Moura');
+  c.b.prepare("INSERT INTO manitinha_conversas (phone, esperando_dono, motivo, passou_em) VALUES ('5592911110001', 1, 'Quer preço', '2026-12-28T12:00:00.000Z')").run();
+  c.pedido(1, T0);
+  const antes = JSON.parse((await c.usar('consultar', 1, { consulta: 'esperando_voce' })).texto);
+  assert.deepEqual([antes.conversas_esperando_o_thiago[0].telefone, antes.conversas_esperando_o_thiago[0].ultima_mensagem.de], ['5592911110001', 'essa pessoa']);
+  assert.match((await c.usar('preparar', 1, { acao: 'ja_resolvi', dados: { telefone: '5592911110001' } })).texto, /^Feito: Raphael Moura saiu da lista/);
+  assert.equal(c.b.prepare('SELECT esperando_dono e FROM manitinha_conversas').get().e, 0);
+  const outra = await c.usar('preparar', 1, { acao: 'ja_resolvi', dados: { telefone: '5592911110001' } });
+  assert.equal(outra.erro, true); assert.match(outra.texto, /já não está na lista/);
+});
+
+test('meu dia: vem pronto do CRM, preso ao pedido; sem ele, não inventa', async t => {
+  const c = ambiente(); c.env.CRM_URL = 'https://crm.exemplo'; c.pedido(1, T0);
+  let pedido = 'outro';
+  t.mock.method(globalThis, 'fetch', async url => { if (String(url).endsWith('/dia')) c.b.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('manitinha_dia', ?)").run(JSON.stringify({ pedido, texto: '🗓️ *Agenda de hoje*\n• 10:00 Dentista' })); return Response.json({}); });
+  assert.equal((await c.usar('consultar', 1, { consulta: 'meu_dia' })).erro, true);
+  c.b.exec("DELETE FROM settings WHERE key = 'manitinha_dia'"); pedido = uuid(1);
+  assert.match((await c.usar('consultar', 1, { consulta: 'meu_dia' })).texto, /como está[\s\S]*\*Agenda de hoje\*\n• 10:00 Dentista/);
+});
+
+test('a prévia vai marcada, para o CRM mandar separada da conversa', async () => {
+  const c = ambiente(); await mostrado(c);
+  const p = c.b.prepare('SELECT texto, anotacoes FROM manitinha_pedidos').get(), corte = JSON.parse(p.anotacoes).previa_em;
+  assert.equal(p.texto.slice(0, corte), 'Olha só\n\n'); assert.match(p.texto.slice(corte), /^\*[\s\S]*Posso fazer\?/);
+});
+
+test('mesmo final de telefone em DDD diferente: não escolhe a pessoa por conta própria', async () => {
+  const c = ambiente(); poeChat(c, '5592911110001', 'De Manaus'); poeChat(c, '5511911110001', 'De São Paulo');
+  c.pedido(1, T0);
+  assert.match((await c.usar('ver_conversa', 1, { telefone: '11110001' })).texto, /mais de uma conversa/);
+  assert.match((await c.usar('ver_conversa', 1, { telefone: '11911110001' })).texto, /De São Paulo/);
+});

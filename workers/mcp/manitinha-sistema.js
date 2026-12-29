@@ -35,6 +35,7 @@ const EFEITOS = {
   travar: ['Travar', 'Paro de responder esta conversa até você liberar'],
   liberar: ['Liberar', 'Volto a responder o que a pessoa escrever daqui para a frente'],
   retomar: ['Voltar a responder', 'Respondo o que a pessoa escreveu enquanto você atendia'],
+  resolver: ['Tirar da espera', 'O Thiago já resolveu com esta pessoa: sai da lista de quem espera por ele'],
   arquivar: ['Arquivar', 'Sai da lista. Volta sozinha se a pessoa escrever'],
   desarquivar: ['Desarquivar', 'Volta para a lista'],
 };
@@ -43,6 +44,7 @@ export const prepararConversa = fazer => async (env, args, pedido) => {
   // Travar a conversa dele tiraria dele o jeito de destravar.
   if (c.phone === pedido.phone) recusa('Esta é a conversa dele com você. Para te desligar aqui, ele usa a tela do CRM.', 'so_na_tela');
   if (fazer === 'retomar' && (await crmDb(env).prepare('SELECT ligada FROM manitinha_conversas WHERE phone = ?').bind(c.phone).first())?.ligada === 0) recusa('Esta conversa está travada. Para voltar, use liberar_conversa.', 'travada');
+  if (fazer === 'resolver' && (await crmDb(env).prepare('SELECT esperando_dono FROM manitinha_conversas WHERE phone = ?').bind(c.phone).first())?.esperando_dono !== 1) recusa(`${c.nome || c.phone} já não está na lista de espera. Diga isso a ele, sem preparar nada.`, 'sem_mudanca');
   const [verbo, efeito] = EFEITOS[fazer];
   return { title: `${verbo} a conversa com ${c.nome || c.phone}`, summary: efeito, preview: `Quem: ${c.nome || 'sem nome'} (${c.phone})\n${efeito}`, payload: { fazer, phone: c.phone, nome: c.nome || c.phone } };
 };
@@ -52,6 +54,8 @@ export async function mudarConversa(env, p) {
   if (p.fazer === 'arquivar' || p.fazer === 'desarquivar') {
     const { meta } = await db.prepare('UPDATE whatsapp_chats SET arquivada = ? WHERE phone = ?').bind(p.fazer === 'arquivar' ? 1 : 0, p.phone).run();
     if (!meta?.changes) throw new Error('A conversa não foi encontrada');
+  } else if (p.fazer === 'resolver') {
+    await db.prepare('UPDATE manitinha_conversas SET esperando_dono = 0, motivo = NULL WHERE phone = ? AND esperando_dono = 1').bind(p.phone).run();
   } else if (p.fazer === 'retomar') {
     // O mesmo que o botao Reativar da tela: o CRM pega o que ficou sem resposta no proximo ciclo.
     await db.prepare(
@@ -67,6 +71,7 @@ export async function mudarConversa(env, p) {
   }
   await registro(env, 'manitinha', p.phone, { fazer: p.fazer }).run();
   if (p.fazer === 'travar') return `conversa com ${p.nome} travada no sistema. Você não responde mais essa pessoa até o Thiago liberar.`;
+  if (p.fazer === 'resolver') return `${p.nome} saiu da lista de quem espera resposta.`;
   if (p.fazer === 'retomar') return `voltei a cuidar da conversa com ${p.nome}. A resposta sai em um ou dois minutos.`;
   if (p.fazer === 'liberar') return `conversa com ${p.nome} liberada. Você responde o que chegar a partir de agora.`;
   return `conversa com ${p.nome} ${p.fazer === 'arquivar' ? 'arquivada' : 'de volta à lista'}.`;

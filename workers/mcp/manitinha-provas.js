@@ -5,6 +5,7 @@
 
 import { McpError, oneOf, requireText } from './_shared.js';
 import { SENTIMENTOS } from './cerebro.js';
+import { ondeVoceEsta } from './manitinha-contexto.js';
 import { ensinamentos } from './manitinha-extras.js';
 import { regrasAprendidas } from './manitinha-regras.js';
 import { FOTO_DA_PROVA } from './prova-foto.js';
@@ -27,6 +28,8 @@ export async function lerProva(db, prova, textos) {
     text: JSON.stringify({
       situacao: 'aguardando_texto',
       quem_escreve: c.do_dono ? 'thiago' : 'cliente',
+      onde_voce_esta: ondeVoceEsta({ doDono: c.do_dono, nome: c.contato }),
+      formato: c.do_dono ? textos.formatoDono : textos.formatoCliente,
       ...(c.do_dono ? { rotina_dele: { acordar: 'não combinado', dormir: 'não combinado' } } : {
         quem_e: { cadastro: c.cadastro, historico: { primeira_mensagem: deManaus(c.mensagens[0].em), mensagens_da_pessoa: c.historico.pessoa, mensagens_da_equipe: c.historico.equipe, ultima_da_equipe: c.historico.equipe ? deManaus(c.mensagens.find(m => m.de === 'equipe')?.em ?? c.agora - 30 * 864e5) : 'a equipe nunca escreveu' } },
       }),
@@ -46,7 +49,7 @@ export async function lerProva(db, prova, textos) {
       sobre_o_thiago: { pode_contar: config?.publico || '', ...(c.do_dono ? { so_entre_voces: '' } : {}) },
       aviso: textos.aviso,
       mensagens: c.mensagens.map(m => ({
-        id: m.id, de: m.de, quando: deManaus(m.em), ...(m.nova ? { nova: true } : {}), texto: m.texto,
+        id: m.id, de: c.do_dono && m.de === 'cliente' ? 'thiago' : m.de, quando: deManaus(m.em), ...(m.nova ? { nova: true } : {}), texto: m.texto,
         ...(m.tipo ? { tipo: m.tipo } : {}), ...(m.foto ? { foto: 1, id_da_foto: m.id } : m.conteudo ? { conteudo: m.conteudo } : {}),
       })),
     }, null, 1),
@@ -58,7 +61,7 @@ export async function lerProva(db, prova, textos) {
 export async function responderProva(db, prova, args) {
   const acao = oneOf(args.acao, ['responder', 'passar_para_o_thiago', 'falar_com_conhecido', 'ficar_quieta'], 'acao');
   const resposta = {
-    acao, texto: requireText(args.texto, 'texto', { max: 1000, required: acao === 'responder' || acao === 'falar_com_conhecido' }) || (acao === 'passar_para_o_thiago' ? 'Vou confirmar isso com o Thiago e ele te responde por aqui, tá bom?' : ''),
+    acao, texto: requireText(args.texto, 'texto', { max: 2500, required: acao === 'responder' || acao === 'falar_com_conhecido' }) || (acao === 'passar_para_o_thiago' ? 'Vou confirmar isso com o Thiago e ele te responde por aqui, tá bom?' : ''),
     motivo: requireText(args.motivo, 'motivo', { max: 300, required: acao === 'passar_para_o_thiago' || acao === 'falar_com_conhecido' }),
     duvida: String(args.duvida || '').slice(0, 300), urgente: args.urgente === true, mandar_pix: args.mandar_pix === true,
     ficha: (Array.isArray(args.ficha) ? args.ficha : []).slice(0, 15).map(f => ({ texto: String(f?.texto || '').slice(0, 300), tipo: String(f?.tipo || '').slice(0, 30) })),
