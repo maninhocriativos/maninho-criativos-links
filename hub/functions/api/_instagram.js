@@ -48,7 +48,8 @@ export function contextoDoToken(autorizacao) {
 export async function autorizacoesDaEmpresa(env, companyId, ambiente) {
   const linhas = await env.DB.prepare(
     `SELECT id, company_id, app_slug, ambiente, meta_app_id, config_id, client_business_id,
-            token_origem, token_expira_em, status, validado_em, criado_em, criado_por
+            token_origem, token_expira_em, status, validado_em, criado_em, criado_por,
+            perfis_oferecidos
        FROM hub_authorizations
       WHERE company_id = ? AND app_slug = 'instagram-direct' AND ambiente = ?
       ORDER BY criado_em DESC`

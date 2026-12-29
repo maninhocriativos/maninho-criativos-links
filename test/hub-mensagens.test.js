@@ -370,6 +370,18 @@ test('desconectar um perfil preserva o outro da mesma autorizacao', async () => 
   assert.equal((await segunda.json()).token_eliminado, true);
 });
 
+test('perfil oferecido e ainda nao vinculado aparece para escolher, mesmo ja havendo perfis', async () => {
+  const { env, interna, contasA } = await cenario();
+  const sessao = await sessaoDoDono(env, interna);
+  const ja = await env.DB.prepare(`SELECT ig_user_id FROM hub_ig_accounts WHERE id = ?`).bind(contasA[0]).first();
+  await env.DB.prepare(`UPDATE hub_authorizations SET perfis_oferecidos = ?`)
+    .bind(JSON.stringify([{ id: ja.ig_user_id, username: 'ja_vinculado' }, { id: '999000111', username: 'perfil_novo' }])).run();
+  const resposta = await lerPerfis({ request: pedido('/api/integracoes/instagram/contas', { sessao }), env });
+  const dados = await resposta.json();
+  assert.equal(resposta.status, 200);
+  assert.deepEqual(dados.aguardando_confirmacao.flatMap(grupo => grupo.perfis.map(perfil => perfil.username)), ['perfil_novo']);
+});
+
 test('confirmar perfil so aceita o que a Meta ofereceu', async () => {
   const { env, interna } = await cenario();
   const sessao = await sessaoDoDono(env, interna);
