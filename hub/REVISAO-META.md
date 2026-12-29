@@ -24,7 +24,7 @@ Peça só as permissões que a configuração do Login Unificado já usa. Se a t
 >
 > The interface is in Brazilian Portuguese. English captions in the screencast explain every step.
 >
-> Automated replies: on accounts where it is turned on, a virtual assistant called Manitinha answers first. It tells people it is a virtual assistant at the start of the conversation, after a long pause, and when it takes over again from a human. People can ask for a human at any time. Prices, deadlines, payments and complaints are always handed to a person.
+> Automated replies: on accounts where it is turned on, a virtual assistant called Manitinha answers first. It introduces itself by name, never claims to be a human, and confirms it is a virtual assistant whenever someone asks. Our public privacy policy also explains it. People can ask for a human at any time. Prices, deadlines, payments and complaints are always handed to a person.
 >
 > The app never messages someone who has not written first, and the server blocks replies more than 24 hours after the person's last message.
 
@@ -36,7 +36,7 @@ Peça só as permissões que a configuração do Login Unificado já usa. Se a t
 
 **instagram_manage_messages**
 
-> We use this permission to receive Direct messages sent to the connected account and to reply to them. Incoming messages (text, images, audio, video and files) appear on the "Conversas" screen with the sender's name, username and picture. A team member, or the virtual assistant identified as such, replies from the same account that received the message. Replies are only possible within 24 hours of the person's last message. Without it, the studio could not serve its customers from its own system.
+> We use this permission to receive Direct messages sent to the connected account and to reply to them. Incoming messages (text, images, audio, video and files) appear on the "Conversas" screen with the sender's name, username and picture. A team member, or the virtual assistant, replies from the same account that received the message. Replies are only possible within 24 hours of the person's last message. Without it, the studio could not serve its customers from its own system.
 
 **instagram_content_publish**
 
@@ -61,7 +61,7 @@ Tela cheia, 1080p ou mais, sem cortes no login. Se der, legenda em inglês. Use 
 | 3 | O perfil aparece com nome e foto | instagram_basic: the connected account is identified |
 | 4 | No celular, a conta de teste manda texto, foto e áudio; tudo chega em Conversas | instagram_manage_messages: incoming messages |
 | 5 | Responder pelo Hub e mostrar a resposta chegando no Instagram do celular | The reply arrives in Instagram Direct |
-| 6 | A assistente se apresentando como virtual | The virtual assistant identifies itself |
+| 6 | A assistente se apresenta pelo nome e, perguntada, confirma que é virtual | The virtual assistant introduces itself and confirms it is virtual when asked |
 | 7 | O dono recebe a prévia de uma foto, aprova, e ela aparece no perfil. Repetir com story e reel | instagram_content_publish: the owner approves each post |
 | 8 | Ligar os comentários no CRM, comentar com a conta de teste e mostrar a resposta no Instagram | instagram_manage_comments: turned on by the owner |
 | 9 | Desconectar o perfil e abrir a página de exclusão de dados | Disconnecting and data deletion |
