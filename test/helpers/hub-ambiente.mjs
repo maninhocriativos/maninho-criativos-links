@@ -84,7 +84,7 @@ export function bancoDeTeste() {
     CREATE TABLE rate_limits (key TEXT, bucket INTEGER, count INTEGER, PRIMARY KEY (key, bucket));
   `);
   // Todas as migrações do Hub, em ordem: o teste roda contra o schema real.
-  for (const arquivo of ['0022_maninho_hub.sql', '0023_hub_perfis_e_eco.sql', '0024_hub_instalacoes_crm.sql', '0025_hub_midia.sql', '0026_hub_seguranca.sql']) {
+  for (const arquivo of ['0022_maninho_hub.sql', '0023_hub_perfis_e_eco.sql', '0024_hub_instalacoes_crm.sql', '0025_hub_midia.sql', '0026_hub_seguranca.sql', '0031_hub_pedidos.sql']) {
     db.exec(readFileSync(join(raiz, 'migrations', arquivo), 'utf8'));
   }
   return adaptarD1(db);

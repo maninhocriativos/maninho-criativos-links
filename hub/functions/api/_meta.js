@@ -246,6 +246,48 @@ export async function enviarMidiaDireta(env, { igUserId, destinatarioId, tipo, u
   return { mid: dados?.message_id || '', destinatario: dados?.recipient_id || destinatarioId };
 }
 
+// ── Publicações do perfil: ver (instagram_basic) e publicar (instagram_content_publish). ──
+
+const CAMPOS_MIDIA = 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,children{id,media_type,media_url,thumbnail_url}';
+
+/** As publicações do perfil, da mais nova para a mais antiga. As URLs das imagens expiram. */
+export async function listarPublicacoes(env, { igUserId, token, graphVersion, limite = 12, depois = '' }) {
+  const dados = await chamarGraph(env, {
+    caminho: `/${encodeURIComponent(igUserId)}/media`, graphVersion, token,
+    params: { fields: CAMPOS_MIDIA, limit: limite, after: depois },
+  });
+  return { itens: dados?.data || [], proxima: dados?.paging?.next ? dados.paging?.cursors?.after || '' : '' };
+}
+
+/** Primeiro passo: a Meta busca a foto e prepara. Ainda não aparece para ninguém. */
+export async function prepararPublicacao(env, { igUserId, token, graphVersion, url, legenda }) {
+  const dados = await chamarGraph(env, {
+    metodo: 'POST', caminho: `/${encodeURIComponent(igUserId)}/media`, graphVersion, token,
+    corpo: { image_url: url, caption: legenda },
+  });
+  if (!dados?.id) throw new HttpError(502, 'A Meta não preparou a foto.');
+  return String(dados.id);
+}
+
+export async function situacaoDaPublicacao(env, { preparada, token, graphVersion }) {
+  const dados = await chamarGraph(env, { caminho: `/${encodeURIComponent(preparada)}`, graphVersion, token, params: { fields: 'status_code' } });
+  return String(dados?.status_code || '');
+}
+
+/** Segundo passo: agora sim vai ao ar. */
+export async function publicarPreparada(env, { igUserId, preparada, token, graphVersion }) {
+  const dados = await chamarGraph(env, {
+    metodo: 'POST', caminho: `/${encodeURIComponent(igUserId)}/media_publish`, graphVersion, token,
+    corpo: { creation_id: preparada },
+  });
+  return String(dados?.id || '');
+}
+
+export async function linkDaPublicacao(env, { id, token, graphVersion }) {
+  const dados = await chamarGraph(env, { caminho: `/${encodeURIComponent(id)}`, graphVersion, token, params: { fields: 'permalink' } });
+  return String(dados?.permalink || '');
+}
+
 /** Busca o arquivo de um anexo recebido. A URL da Meta expira. */
 export async function baixarAnexo(env, { url, token }) {
   const buscar = env?.FETCH || fetch;

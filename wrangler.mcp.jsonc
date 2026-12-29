@@ -31,9 +31,15 @@
     {
       "binding": "CRM_ARQUIVOS",
       "bucket_name": "maninhos-gestor-files"
+    },
+    // Pasta hub-midia do Hub: fotos do Direct e a foto que vai ser publicada.
+    {
+      "binding": "HUB_MIDIA",
+      "bucket_name": "maninho-criativos-storage"
     }
   ],
   "vars": {
+    "HUB_URL": "https://maninhohub.maninhocriativos.com.br",
     "CRM_URL": "https://crm.maninhocriativos.com.br",
     "PUBLIC_MCP_URL": "https://mcp.maninhocriativos.com.br",
     "CF_ACCOUNT_ID": "375b2294ff94a6b815441e2a764e7413"

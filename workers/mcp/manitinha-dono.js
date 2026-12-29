@@ -24,6 +24,7 @@ import { consultarFicha } from './manitinha-memoria.js';
 import { lerRespostas } from './manitinha-escolha.js';
 import { PONTOS, prepararRegra } from './manitinha-regras.js';
 import { conferirFerramenta } from './permissoes.js';
+import { PERFIS, prepararPublicacao, prepararRespostaDirect, verDirect, verPublicacoes } from './manitinha-instagram.js';
 import { READ_TOOLS } from './tools-read.js';
 
 const CONSULTAS = {
@@ -87,6 +88,8 @@ const ACOES_DO_DONO = {
   remarcar_reuniao: ['crm.reuniao.remarcar', prepararRemarcarReuniao],
   cancelar_reuniao: ['crm.reuniao.cancelar', prepararCancelarReuniao],
   enviar_email: ['crm.email.enviar', prepararEmail],
+  publicar_no_instagram: ['crm.instagram.publicar', prepararPublicacao],
+  responder_direct: ['crm.instagram.responder', prepararRespostaDirect],
   travar_conversa: ['crm.manitinha.conversa', prepararConversa('travar')],
   voltar_a_responder: ['crm.manitinha.conversa', prepararConversa('retomar')],
   liberar_conversa: ['crm.manitinha.conversa', prepararConversa('liberar')],
@@ -174,7 +177,10 @@ export async function acaoPendente(env, id) {
 
 async function consultar(env, id, args, session) {
   await pedidoDoDono(env, id);
-  const qual = oneOf(args.consulta, [...Object.keys(CONSULTAS), 'esperando_voce', 'configuracoes', 'ficha', 'vigias'], 'consulta');
+  const qual = oneOf(args.consulta, [...Object.keys(CONSULTAS), 'esperando_voce', 'configuracoes', 'ficha', 'vigias', 'instagram_direct', 'instagram_fotos'], 'consulta');
+  const filtros = args.filtros && typeof args.filtros === 'object' ? args.filtros : {};
+  if (qual === 'instagram_direct') return verDirect(env, filtros);
+  if (qual === 'instagram_fotos') return verPublicacoes(env, filtros);
   if (qual === 'ficha') return consultarFicha(env, args.filtros && typeof args.filtros === 'object' ? args.filtros : {});
   if (qual === 'vigias') return vigiasLigadas(env);
   if (qual === 'configuracoes') return configuracoesDeHoje(env);
@@ -437,14 +443,14 @@ export const ferramentasDoDono = lerId => [
       type: 'object', required: ['id', 'consulta'],
       properties: {
         id: ID,
-        consulta: { type: 'string', enum: [...Object.keys(CONSULTAS), 'esperando_voce', 'configuracoes', 'ficha', 'vigias'], description: 'vigias: as que estão ligadas. ficha: o que você sabe de uma pessoa, com filtros.busca (nome) ou telefone. esperando_voce: conversas que ficaram para o Thiago, com o motivo. configuracoes: como o sistema está, permissões e conversas travadas' },
+        consulta: { type: 'string', enum: [...Object.keys(CONSULTAS), 'esperando_voce', 'configuracoes', 'ficha', 'vigias', 'instagram_direct', 'instagram_fotos'], description: 'instagram_direct: quem escreveu no Direct de @maninhocriativos e @manitinhaa, com as mensagens. instagram_fotos: as publicações de um dos dois perfis, 6 por vez, para você ver. vigias: as que estão ligadas. ficha: o que você sabe de uma pessoa, com filtros.busca (nome) ou telefone. esperando_voce: conversas que ficaram para o Thiago, com o motivo. configuracoes: como o sistema está, permissões e conversas travadas' },
         filtros: {
           type: 'object', additionalProperties: false,
           properties: {
             mes: texto('Em resumo_do_mes: AAAA-MM. Vazio é o mês atual'),
             situacao: texto('Em cobrancas e despesas: pendentes, atrasadas, pagas ou todas. Em orcamentos: todos ou new'),
             busca: texto('Em clientes, conversas e ficha: nome'), telefone: texto('Em ficha'),
-            limite: { type: 'integer' },
+            limite: { type: 'integer' }, perfil: { type: 'string', enum: PERFIS, description: 'Nas consultas do instagram. O seu é manitinhaa' }, depois: texto('Em instagram_fotos: copie de mais_antigas'),
           },
         },
       },
@@ -471,7 +477,7 @@ export const ferramentasDoDono = lerId => [
       type: 'object', required: ['id', 'acao', 'dados'],
       properties: {
         id: ID,
-        acao: { type: 'string', enum: Object.keys(ACOES_DO_DONO), description: 'cobrar_no_whatsapp: id_da_cobranca em dados.id. criar_vigia (vale na hora, sem sim): vigiar pagamento (id da cobrança), resposta ou sem_resposta (telefone e minutos); dias se ele disser outro prazo. encerrar_vigia (vale na hora): id de vigias. mensagem_ao_cliente: cliente_id e mensagem. responder_conversa: telefone e mensagem, para quem não é cliente. lancar: tipo, descricao, valor e vencimento. cadastrar_cliente: nome e o que ele disse. mudar_etapa: cliente_id e etapa. aprender: pergunta, resposta e duvida_id. marcar_reuniao: inicio, titulo, duracao_min e telefone ou sugestao_id. remarcar_reuniao: id, de reunioes, e o novo inicio; nunca cancele e marque de novo. cancelar_reuniao: id, de reunioes. enviar_email (só na Secretária): para, assunto e texto_do_email; para responder, também conversa_do_email. alterar_cliente: cliente_id e o que muda, menos contatos. alterar_lancamento: id e o que muda, ou cancelar. gerar_proxima: id. baixar_cobranca e baixar_despesa: id, data_pagamento e forma_pagamento. cobranca_automatica: cliente_id e ligar, multa ou juros. emitir_recibo: cobranca_id, ou cliente_id, servico, valor e forma_pagamento; com enviar_em já manda o PDF. enviar_recibo: id, de recibos. cancelar_mensagem: id, de mensagens_programadas. categoria: tipo e nome; id e nome para renomear; id e apagar. atualizar_orcamento: id, situacao_do_orcamento ou anotacao. ajustar_avisos: avisos que o Thiago recebe. travar_conversa: telefone; você para de responder a pessoa, na hora. voltar_a_responder: telefone; você responde o que o cliente escreveu enquanto o Thiago atendia, na hora. liberar_conversa, arquivar_conversa e desarquivar_conversa: telefone. mudar_configuracao: configuracao e valor_novo. mudar_permissao: permissao e ligar. resolver_erro: id, o código de erros_do_sistema' },
+        acao: { type: 'string', enum: Object.keys(ACOES_DO_DONO), description: 'publicar_no_instagram: perfil, legenda e a foto, que é id_da_foto (uma que ele mandou aqui) ou foto_do_album; se for do álbum, mande também em sua_foto para ele ver. Só foto, no feed. responder_direct: conversa_direct e mensagem. cobrar_no_whatsapp: id_da_cobranca em dados.id. criar_vigia (vale na hora, sem sim): vigiar pagamento (id da cobrança), resposta ou sem_resposta (telefone e minutos); dias se ele disser outro prazo. encerrar_vigia (vale na hora): id de vigias. mensagem_ao_cliente: cliente_id e mensagem. responder_conversa: telefone e mensagem, para quem não é cliente. lancar: tipo, descricao, valor e vencimento. cadastrar_cliente: nome e o que ele disse. mudar_etapa: cliente_id e etapa. aprender: pergunta, resposta e duvida_id. marcar_reuniao: inicio, titulo, duracao_min e telefone ou sugestao_id. remarcar_reuniao: id, de reunioes, e o novo inicio; nunca cancele e marque de novo. cancelar_reuniao: id, de reunioes. enviar_email (só na Secretária): para, assunto e texto_do_email; para responder, também conversa_do_email. alterar_cliente: cliente_id e o que muda, menos contatos. alterar_lancamento: id e o que muda, ou cancelar. gerar_proxima: id. baixar_cobranca e baixar_despesa: id, data_pagamento e forma_pagamento. cobranca_automatica: cliente_id e ligar, multa ou juros. emitir_recibo: cobranca_id, ou cliente_id, servico, valor e forma_pagamento; com enviar_em já manda o PDF. enviar_recibo: id, de recibos. cancelar_mensagem: id, de mensagens_programadas. categoria: tipo e nome; id e nome para renomear; id e apagar. atualizar_orcamento: id, situacao_do_orcamento ou anotacao. ajustar_avisos: avisos que o Thiago recebe. travar_conversa: telefone; você para de responder a pessoa, na hora. voltar_a_responder: telefone; você responde o que o cliente escreveu enquanto o Thiago atendia, na hora. liberar_conversa, arquivar_conversa e desarquivar_conversa: telefone. mudar_configuracao: configuracao e valor_novo. mudar_permissao: permissao e ligar. resolver_erro: id, o código de erros_do_sistema' },
         depende_da_acao: { type: 'integer', description: 'Número da ação desta lista que precisa dar certo antes. Se ela cadastra o cliente ou lança a cobrança, os ids vão sozinhos: não informe cliente_id nem id' },
         recomecar: { type: 'boolean', description: 'true: apaga o que já foi preparado neste pedido e começa a lista de novo' },
         dados: {
@@ -495,6 +501,7 @@ export const ferramentasDoDono = lerId => [
             pergunta: texto('Em aprender: o que os clientes perguntam'), resposta: texto('Em aprender: a resposta, com as palavras do Thiago'), duvida_id: texto('Em aprender: se veio na iniciativa'),
             inicio: texto('Em marcar_reuniao e remarcar_reuniao: AAAA-MM-DDTHH:MM em Manaus'), titulo: texto('Em marcar_reuniao'), duracao_min: { type: 'integer', description: 'Só se ele disser: sem isso vale o padrão dele' }, sem_folga: { type: 'boolean', description: 'Em reunião: só se ele quiser colada em outra' }, lembrar_cliente: { type: 'boolean', description: 'Em marcar_reuniao: só se ele autorizar lembrar a pessoa 15 minutos antes' }, fuso_da_pessoa: texto('Em marcar_reuniao: só se ela mora em outro fuso, ex.: Europe/Lisbon. No Brasil o sistema vê pelo DDD'), sugestao_id: texto('Em marcar_reuniao: id do pedido de agenda do cliente'),
             para: texto('Em enviar_email: o endereço; mais de um, separe por vírgula'), copia: texto('Em enviar_email: só se ele pedir'), assunto: texto('Em enviar_email; em resposta, o mesmo da conversa'), texto_do_email: texto('Em enviar_email: o texto inteiro, até 2000 letras. Sai como ele aprovar'), conversa_do_email: texto('Em enviar_email, para responder: threadId do Gmail'), message_id: texto('Em enviar_email, para responder: cabeçalho Message-ID, se o Gmail mostrar'),
+            perfil: { type: 'string', enum: PERFIS, description: 'Em publicar_no_instagram' }, legenda: texto('Em publicar_no_instagram: até 1500 letras. Sai como ele aprovar'), id_da_foto: texto('Em publicar_no_instagram: id_da_foto da leitura'), foto_do_album: texto('Em publicar_no_instagram: nome em seu_album'), conversa_direct: { type: 'integer', description: 'Em responder_direct: de instagram_direct' },
             configuracao: { type: 'string', enum: Object.keys(AJUSTES), description: 'Em mudar_configuracao. Veja o que cada uma aceita em configuracoes' },
             valor_novo: { type: ['boolean', 'number', 'string', 'array'], items: { type: 'string' }, description: 'Em mudar_configuracao, no formato que a consulta diz' },
             vigiar: { type: 'string', enum: Object.keys(TIPOS_DE_VIGIA), description: 'Em criar_vigia' }, minutos: { type: 'integer', description: 'Em criar_vigia sem_resposta: de 5 a 1440. 60 se ele não disser' }, dias: { type: 'integer', description: 'Em criar_vigia: 14 se ele não disser' },

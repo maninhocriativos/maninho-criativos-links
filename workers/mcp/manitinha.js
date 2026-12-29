@@ -17,6 +17,7 @@ import { anexosDe, ehFoto, faltamFotos, fotoDaMensagem, FOTOS_DESDE, guardarFoto
 import { CAMPOS_DE_MEMORIA, ferramentaDeMemoria, fichaDe, lerMemoria, pendenciasDe } from './manitinha-memoria.js';
 import { lerProva, PARTE_CRIATIVA, provaAberta, responderProva } from './manitinha-provas.js';
 import { regrasAprendidas } from './manitinha-regras.js';
+import { directAberto, guardarRespostaDirect, lerDirect } from './manitinha-direct.js';
 import { acaoPendente, esperandoVoce, ferramentasDoDono, jaPreparou, previaDoPedido } from './manitinha-dono.js';
 
 const SITUACOES = {
@@ -236,6 +237,8 @@ async function lerPedido(env, args) {
   if (!pedido) {
     const prova = await provaAberta(db, id);
     if (prova) return lerProva(db, prova, { aviso: AVISO, comprovante: SE_COMPROVANTE, cuidados: CUIDADOS });
+    const direct = await directAberto(db, id);
+    if (direct) return lerDirect(env, direct, { aviso: AVISO, cuidados: CUIDADOS });
     throw new McpError('Pedido não encontrado', 'nao_encontrado');
   }
   // Pedido encerrado nao mostra mais a conversa.
@@ -367,9 +370,18 @@ async function responder(env, args) {
   if (!pedido) {
     const prova = await provaAberta(db, id);
     if (prova) return responderProva(db, prova, args);
+    const direct = await directAberto(db, id);
+    if (direct) {
+      const r = await guardarRespostaDirect(db, direct, args, VOU_CONFIRMAR);
+      await avisarCrm(env, id);
+      return r;
+    }
   }
   const doDono = Boolean(pedido?.do_dono);
   if (doDono && (pessoal || (calada && !pedido.iniciativa))) throw new McpError('Campo inválido: quem escreveu foi o Thiago, responda a ele', 'campo_invalido');
+  const doInstagram = [...new Set((Array.isArray(args.fotos_do_instagram) ? args.fotos_do_instagram : []).map(String))].slice(0, 3);
+  if (doInstagram.length && !doDono) throw new McpError('Campo inválido: fotos_do_instagram só vale quando quem escreveu foi o Thiago', 'campo_invalido');
+  if (doInstagram.some(f => !/^\d{5,40}$/.test(f))) throw new McpError('Campo inválido: fotos_do_instagram deve ter ids de instagram_fotos', 'campo_invalido');
   if (args.sua_foto && !doDono) throw new McpError('Campo inválido: sua_foto só vale quando quem escreveu foi o Thiago', 'campo_invalido');
   // Calada e um "passar" com a marca nas anotacoes: o CRM nao envia nada.
   // Conhecido e um "responder" marcado: o CRM envia e deixa a conversa com o Thiago.
@@ -395,7 +407,7 @@ async function responder(env, args) {
   const { meta } = await db.prepare(
     `UPDATE manitinha_pedidos SET acao = ?, texto = ?, motivo = ?, anotacoes = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL`
-  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...fechada, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args), ...lembrancas } : { ...lerAnotacoes(args, doDono), ...lembrancas, ...(pix ? { pix: true } : {}), ...(comprovante ? { comprovante } : {}) }), id).run();
+  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...fechada, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args), ...lembrancas } : { ...lerAnotacoes(args, doDono), ...lembrancas, ...(pix ? { pix: true } : {}), ...(doInstagram.length ? { fotos_do_instagram: doInstagram } : {}), ...(comprovante ? { comprovante } : {}) }), id).run();
   if (!meta?.changes) throw new McpError('Este pedido não está mais aguardando texto. Encerre sem tentar de novo.', 'pedido_fechado');
   // Lembrar da foto e um extra: se falhar, a resposta sai do mesmo jeito.
   await guardarFotosLidas(db, pedido, args.fotos_lidas).catch(e => console.error('[fotos lidas]', e?.message));
@@ -445,6 +457,7 @@ export const MANITINHA_TOOLS = [
         },
         urgente: { type: 'boolean' },
         sua_foto: { type: 'string', enum: Object.keys(ALBUM), description: 'Só quando o Thiago pediu uma foto sua: o nome dela em seu_album. Vai junto com o texto, que vira a legenda' },
+        fotos_do_instagram: { type: 'array', maxItems: 3, items: { type: 'string' }, description: 'Só quando o Thiago pediu uma foto que está no Instagram: os ids, de instagram_fotos. Chegam a ele depois do texto, para baixar' },
         agenda: {
           type: 'array', maxItems: 5, description: 'Compromissos e lembretes novos. Do cliente, viram sugestão para o Thiago confirmar',
           items: {
