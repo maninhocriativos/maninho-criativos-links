@@ -1,21 +1,32 @@
-// O que a Manitinha faz no Instagram: responder o Direct, ver as publicações e publicar uma foto.
+// O que a Manitinha faz no Instagram: responder o Direct, ver as publicações, publicar (feed, story e reel) e cuidar dos comentários.
 //
 // O pedido nasce no banco (hub_pedidos), gravado pelo CRM ou pelo conector. Aqui ele é reservado, feito uma
 // única vez e o resultado volta para a mesma linha. Só os perfis de PERFIS, sempre da empresa interna.
+//
+// Vídeo demora para o Instagram preparar: o pedido fica em 'fazendo' com o que já foi preparado, e uma nova
+// chamada com o mesmo id continua de onde parou. 'publicando' é gravado antes do último passo, para nunca sair duas vezes.
 
 import { HttpError } from '../../../functions/api/_utils.js';
 import { enviarResposta } from './_envio.js';
 import { ambienteAtual, configMeta, empresaInterna, origemConfiavel, registrar } from './_hub.js';
 import { contaAutorizada, tokenDaConta } from './_instagram.js';
-import { linkDaPublicacao, listarPublicacoes, prepararPublicacao, publicarPreparada, situacaoDaPublicacao } from './_meta.js';
-import { publicar } from './_midia.js';
+import { linkDaPublicacao, listarComentarios, listarPublicacoes, prepararPublicacao, publicarPreparada, responderComentario, situacaoDaPublicacao } from './_meta.js';
+import { apagar, publicar } from './_midia.js';
 import { pausaAtiva } from './_seguranca.js';
 
 /** Os perfis que ela cuida (decisão do dono, 2026-12-28). O mesmo par está no CRM e no conector. */
 export const PERFIS = ['maninhocriativos', 'manitinhaa'];
 const VALIDADE_MIN = 10;
 const PREFIXO_FOTO = 'hub-midia/instagram/';
+const FORMATOS = { feed: 'foto', story: 'story', reel: 'reel' };
+/** Vídeo: minutos até desistir do preparo, e até dar por incerto um último passo sem resposta. */
+const PREPARO_MIN = 20, SEM_NOTICIA_MIN = 3;
 const FOTO_DO_ALBUM = /^https:\/\/crm\.maninhocriativos\.com\.br\/manitinha\/[a-z0-9-]+\.jpg$/;
+
+const MAX_COMENTARIOS = 50;
+/** A recusa por falta de permissão vem em inglês e não diz o que fazer. */
+const explicar = (mensagem, acao) => (/comentario/.test(acao || '') && /permission|capability|\(#10\)|\(#200\)/i.test(mensagem)
+  ? 'Falta a permissão de comentários (instagram_manage_comments). Inclua no aplicativo da Meta e reconecte o perfil no Hub.' : String(mensagem).slice(0, 300));
 
 const dormir = ms => new Promise(ok => { setTimeout(ok, ms); });
 const semResposta = erro => /falar com a Meta/.test(String(erro?.message || '')) || !(erro instanceof HttpError);
@@ -24,7 +35,7 @@ async function perfilDoPedido(env, perfil, ambiente, pessoa) {
   // Ela só cuida dos dois perfis. Resposta escrita por uma pessoa na tela do CRM vale para qualquer perfil da empresa interna.
   if (!pessoa && !PERFIS.includes(perfil)) throw new HttpError(403, 'Este perfil não é cuidado pela Manitinha.');
   const conta = await env.DB.prepare(
-    `SELECT ig.id, ig.company_id, emp.nome AS empresa_nome FROM hub_ig_accounts ig JOIN hub_companies emp ON emp.id = ig.company_id
+    `SELECT ig.id, ig.company_id, ig.username, emp.nome AS empresa_nome FROM hub_ig_accounts ig JOIN hub_companies emp ON emp.id = ig.company_id
       WHERE lower(ig.username) = ? AND emp.slug = ? AND ig.ambiente = ? AND ig.status <> 'desconectado'`
   ).bind(perfil, empresaInterna(env), ambiente).first();
   if (!conta) throw new HttpError(404, `O perfil @${perfil} não está conectado ao Hub.`);
@@ -56,48 +67,123 @@ async function verFotos(env, acesso, dados) {
   };
 }
 
-async function publicarFoto(env, conta, acesso, dados, { esperar }) {
+async function lerComentarios(env, conta, acesso) {
+  const publicacoes = await listarComentarios(env, { ...acesso, porPublicacao: MAX_COMENTARIOS });
+  const deles = [];
+  for (const p of publicacoes) {
+    const lista = (p.comments?.data || []).filter(c => c.id && !c.parent_id);
+    const daqui = lista.filter(c => !c.hidden);
+    // O que a pessoa apagou lá some daqui também. Lista cheia pode estar cortada: aí não dá para saber.
+    if ((p.comments?.data || []).length < MAX_COMENTARIOS) {
+      await env.DB.prepare('DELETE FROM hub_comentarios WHERE ig_account_id = ? AND publicacao_id = ? AND id NOT IN (SELECT value FROM json_each(?))').bind(conta.id, String(p.id), JSON.stringify(daqui.map(c => String(c.id)))).run();
+    }
+    for (const c of daqui) deles.push([p, c]);
+  }
+  const nosso = nome => String(nome || '').toLowerCase() === conta.username.toLowerCase();
+  const gravar = deles.map(([p, c]) => env.DB.prepare(
+    `INSERT INTO hub_comentarios (id, ig_account_id, publicacao_id, publicacao_link, publicacao_legenda, autor_id, autor, texto, respondido, comentado_em)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET texto = excluded.texto, respondido = MAX(respondido, excluded.respondido), visto_em = datetime('now')`
+  ).bind(String(c.id), conta.id, String(p.id), String(p.permalink || ''), String(p.caption || '').slice(0, 600), String(c.from?.id || ''), String(c.username || c.from?.username || '').slice(0, 80),
+    String(c.text || '').slice(0, 2200), (c.replies?.data || []).some(r => nosso(r.username)) ? 1 : 0, new Date(Date.parse(c.timestamp) || Date.now()).toISOString().replace('T', ' ').slice(0, 19)));
+  if (gravar.length) await env.DB.batch(gravar);
+  // Guardar só o que ainda serve para atender.
+  await env.DB.prepare("DELETE FROM hub_comentarios WHERE visto_em < datetime('now', '-60 days')").run();
+  return { comentarios: gravar.length };
+}
+
+async function responderNoComentario(env, conta, acesso, dados) {
+  await semPausa(env, conta);
+  const c = await env.DB.prepare('SELECT id, respondido FROM hub_comentarios WHERE id = ? AND ig_account_id = ?').bind(String(dados.comentario_id || ''), conta.id).first();
+  if (!c) throw new HttpError(404, 'Comentário não encontrado neste perfil.');
+  if (c.respondido && !dados.de_novo) throw new HttpError(409, 'Este comentário já foi respondido.');
+  const texto = String(dados.texto || '').trim();
+  if (!texto || texto.length > 1000) throw new HttpError(400, 'A resposta precisa ter de 1 a 1.000 letras.');
+  const id = await responderComentario(env, { ...acesso, comentarioId: c.id, texto });
+  await env.DB.prepare('UPDATE hub_comentarios SET respondido = 1 WHERE id = ?').bind(c.id).run();
+  return { resposta_id: id };
+}
+
+async function semPausa(env, conta) {
   const pausa = await pausaAtiva(env, { companyId: conta.company_id, contaId: conta.id });
   if (pausa) throw new HttpError(409, pausa.motivo);
-  let url = String(dados.url || '');
-  if (dados.chave) {
-    // Foto que ele mandou no WhatsApp: a Meta busca por um endereço que vale poucos minutos.
-    if (!String(dados.chave).startsWith(PREFIXO_FOTO)) throw new HttpError(403, 'Arquivo fora da pasta de publicação.');
-    const origem = origemConfiavel(env);
-    if (!origem) throw new HttpError(503, 'A origem HTTPS do Hub não está configurada.');
-    url = (await publicar(env, { chave: dados.chave, mime: 'image/jpeg', companyId: conta.company_id, origem })).url;
-  } else if (!FOTO_DO_ALBUM.test(url)) throw new HttpError(403, 'Endereço de foto não permitido.');
+}
 
-  const preparada = await prepararPublicacao(env, { ...acesso, url, legenda: String(dados.legenda || '').slice(0, 2200) });
-  for (let volta = 0; ; volta++) {
+/** `anterior` é o que uma chamada passada já deixou preparado. Devolve { preparada } quando o vídeo ainda não ficou pronto. */
+async function publicarNoPerfil(env, conta, acesso, dados, { esperar, anterior, anotar }) {
+  const formato = Object.hasOwn(FORMATOS, dados.formato || 'feed') ? dados.formato || 'feed' : '', video = dados.video === true;
+  if (!formato || (formato === 'feed' && video) || (formato === 'reel' && !video)) throw new HttpError(400, 'Formato de publicação inválido.');
+  await semPausa(env, conta);
+  let preparada = anterior?.preparada;
+  if (!preparada) {
+    let url = String(dados.url || '');
+    if (dados.chave) {
+      // Arquivo que ele mandou: a Meta busca por um endereço que vale poucos minutos.
+      if (!String(dados.chave).startsWith(PREFIXO_FOTO)) throw new HttpError(403, 'Arquivo fora da pasta de publicação.');
+      const origem = origemConfiavel(env);
+      if (!origem) throw new HttpError(503, 'A origem HTTPS do Hub não está configurada.');
+      url = (await publicar(env, { chave: dados.chave, mime: video ? 'video/mp4' : 'image/jpeg', companyId: conta.company_id, origem })).url;
+    } else if (video || !FOTO_DO_ALBUM.test(url)) throw new HttpError(403, 'Endereço de foto não permitido.');
+    preparada = await prepararPublicacao(env, { ...acesso, url, formato, video, legenda: String(dados.legenda || '').slice(0, 2200) });
+    await anotar({ preparada });
+  }
+  const voltas = video ? 4 : 8;
+  for (let volta = 1; ; volta++) {
     const situacao = await situacaoDaPublicacao(env, { ...acesso, preparada });
     if (situacao === 'FINISHED') break;
-    if (situacao === 'ERROR' || situacao === 'EXPIRED') throw new HttpError(422, 'O Instagram não aceitou esta foto.');
-    if (volta >= 7) throw new HttpError(504, 'O Instagram demorou para preparar a foto. Nada foi publicado.');
-    await esperar(2000);
+    if (situacao === 'PUBLISHED') return { publicacao_id: '', link: '' };
+    if (situacao === 'ERROR' || situacao === 'EXPIRED') throw new HttpError(422, `O Instagram não aceitou ${video ? 'este vídeo: confira se é MP4 e se a duração serve' : 'esta foto'}.`);
+    if (volta >= voltas) {
+      if (video) return { aguardando: true, preparada };
+      throw new HttpError(504, 'O Instagram demorou para preparar a foto. Nada foi publicado.');
+    }
+    await esperar(video ? 4000 : 2000);
   }
+  await anotar({ preparada, publicando: true });
   let id;
   try { id = await publicarPreparada(env, { ...acesso, preparada }); }
-  // Só este passo põe a foto no ar: sem resposta, não dá para saber.
+  // Só este passo põe no ar: sem resposta, não dá para saber.
   catch (erro) { if (semResposta(erro)) erro.incerto = true; throw erro; }
   return { publicacao_id: id, link: id ? await linkDaPublicacao(env, { ...acesso, id }).catch(() => '') : '' };
 }
 
-/** Faz o pedido uma única vez. Devolve a situação final, ou null se não havia nada a fazer. */
-export async function executarPedido(env, id, { esperar = dormir } = {}) {
-  const vez = await env.DB.prepare(
+const lerJson = t => { try { return JSON.parse(t || '{}'); } catch { return {}; } };
+
+/** Reserva o pedido: novo, ou vídeo que ficou em preparo. Quem não consegue reservar não faz nada. */
+async function reservar(env, id) {
+  const novo = await env.DB.prepare(
     `UPDATE hub_pedidos SET situacao = 'fazendo', atualizado_em = datetime('now')
       WHERE id = ? AND situacao = 'a_fazer' AND criado_em > datetime('now', ?)`
   ).bind(id, `-${VALIDADE_MIN} minutes`).run();
-  if (!vez.meta.changes) return null;
+  if (novo.meta.changes) return {};
+  const parado = await env.DB.prepare(
+    `UPDATE hub_pedidos SET atualizado_em = datetime('now') WHERE id = ? AND situacao = 'fazendo' AND tipo = 'publicar'
+        AND ((resultado ->> 'aguardando' = 1 AND atualizado_em <= datetime('now', '-30 seconds')) OR atualizado_em <= datetime('now', ?))
+      RETURNING resultado, criado_em <= datetime('now', ?) AS velho`
+  ).bind(id, `-${SEM_NOTICIA_MIN} minutes`, `-${PREPARO_MIN} minutes`).first();
+  if (!parado) return null;
+  const anterior = lerJson(parado.resultado);
+  if (anterior.publicando) return { fim: ['incerto', 'O Instagram não confirmou a publicação.'] };
+  if (!anterior.preparada) return { fim: ['erro', 'O envio parou no meio. Nada foi publicado.'] };
+  if (parado.velho) return { fim: ['erro', 'O Instagram demorou demais para preparar. Nada foi publicado.'] };
+  return { anterior };
+}
+
+/** Faz o pedido uma única vez. Devolve a situação final, ou null se não havia nada a fazer. */
+export async function executarPedido(env, id, { esperar = dormir } = {}) {
+  const vez = await reservar(env, id);
+  if (!vez) return null;
   const pedido = await env.DB.prepare('SELECT tipo, perfil, dados FROM hub_pedidos WHERE id = ?').bind(id).first();
+  // 'demorou' avisa o CRM que a resposta na conversa já saiu e que ele precisa contar o final ao dono.
+  const demorou = vez.anterior || vez.fim ? { demorou: true } : {};
   const fechar = (situacao, resultado, erro) => env.DB.prepare(
     `UPDATE hub_pedidos SET situacao = ?, resultado = ?, erro = ?, atualizado_em = datetime('now') WHERE id = ?`
-  ).bind(situacao, resultado ? JSON.stringify(resultado) : null, erro, id).run();
+  ).bind(situacao, resultado || demorou.demorou ? JSON.stringify({ ...resultado, ...demorou }) : null, erro, id).run();
+  if (vez.fim) { await fechar(vez.fim[0], null, vez.fim[1]); return vez.fim[0]; }
 
-  let conta = null, situacao = 'feito', pessoa = false;
+  let conta = null, situacao = 'feito', pessoa = false, dados = {};
   try {
-    const dados = JSON.parse(pedido.dados);
+    dados = JSON.parse(pedido.dados);
     pessoa = pedido.tipo === 'direct' && dados.quem === 'equipe';
     const ambiente = ambienteAtual(env), { graph_version: graphVersion } = await configMeta(env);
     conta = await perfilDoPedido(env, pedido.perfil, ambiente, pessoa);
@@ -106,14 +192,19 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
     else {
       const autorizada = await contaAutorizada(env, { companyId: conta.company_id, contaId: conta.id, ambiente });
       const acesso = { igUserId: autorizada.ig_user_id, token: await tokenDaConta(env, autorizada), graphVersion };
-      resultado = pedido.tipo === 'fotos' ? await verFotos(env, acesso, dados) : await publicarFoto(env, conta, acesso, dados, { esperar });
+      if (pedido.tipo === 'fotos') resultado = dados.acao === 'comentarios' ? await lerComentarios(env, conta, acesso) : await verFotos(env, acesso, dados);
+      else if (dados.acao === 'responder_comentario') resultado = await responderNoComentario(env, conta, acesso, dados);
+      else resultado = await publicarNoPerfil(env, conta, acesso, dados, { esperar, anterior: vez.anterior, anotar: r => fechar('fazendo', r, null) });
     }
+    if (resultado.aguardando) { await fechar('fazendo', resultado, null); return 'fazendo'; }
     await fechar('feito', resultado, null);
   } catch (erro) {
-    situacao = erro?.incerto || (pedido.tipo === 'direct' && semResposta(erro)) ? 'incerto' : 'erro';
-    await fechar(situacao, null, erro instanceof HttpError ? String(erro.message).slice(0, 300) : 'Erro inesperado no Hub');
+    situacao = erro?.incerto || ((pedido.tipo === 'direct' || dados.acao === 'responder_comentario') && semResposta(erro)) ? 'incerto' : 'erro';
+    await fechar(situacao, null, erro instanceof HttpError ? explicar(erro.message, dados.acao) : 'Erro inesperado no Hub');
     if (!(erro instanceof HttpError)) console.error(JSON.stringify({ level: 'error', scope: 'hub:pedido', tipo: pedido.tipo, message: String(erro?.message || '').slice(0, 200) }));
   }
-  if (pedido.tipo !== 'fotos') await registrar(env, { ator: pessoa ? 'crm' : 'manitinha', acao: pedido.tipo === 'direct' ? 'responder_direct' : 'publicar_foto', companyId: conta?.company_id ?? null, alvo: pedido.perfil, resultado: situacao === 'feito' ? 'ok' : 'erro' });
+  // Já foi (ou não vai mais): o arquivo não precisa ficar guardado.
+  if (dados.chave && String(dados.chave).startsWith(PREFIXO_FOTO) && situacao !== 'incerto') await apagar(env, dados.chave);
+  if (pedido.tipo !== 'fotos') await registrar(env, { ator: pessoa ? 'crm' : 'manitinha', acao: pedido.tipo === 'direct' ? 'responder_direct' : dados.acao === 'responder_comentario' ? 'responder_comentario' : `publicar_${FORMATOS[dados.formato || 'feed'] || 'foto'}`, companyId: conta?.company_id ?? null, alvo: pedido.perfil, resultado: situacao === 'feito' ? 'ok' : 'erro' });
   return situacao;
 }

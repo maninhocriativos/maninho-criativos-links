@@ -152,7 +152,9 @@ test('duas conversas da mesma autorizacao usam o token decifrado uma vez', async
   });
   const resultado = await atualizarPerfis(env, { companyId: empresaId, ambiente: 'teste', graphVersion: 'v27.0' });
   assert.equal(resultado.resolvidas, 2);
-  for (const chamada of env.chamadas) assert.equal(chamada.headers.Authorization, 'Bearer token-da-A');
+  for (const chamada of env.chamadas.filter(c => c.url.includes('igsid-'))) assert.equal(chamada.headers.Authorization, 'Bearer token-da-A');
+  // A foto é um endereço público já assinado: o token não vai junto.
+  for (const chamada of env.chamadas.filter(c => c.url.includes('cdninstagram'))) assert.equal(chamada.headers.Authorization, undefined);
 });
 
 test('a caixa de entrada entrega o contato ja identificado', async () => {

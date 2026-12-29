@@ -9,10 +9,11 @@
 // Nada de conteúdo de conversa, identificador de cliente ou segredo vai para
 // log, erro ou telemetria: o diagnóstico guarda só o que falhou.
 
-import { ambienteAtual, registrar, segredoDoApp, tokenVerificacao } from '../../_hub.js';
+import { ambienteAtual, configMeta, registrar, segredoDoApp, tokenVerificacao } from '../../_hub.js';
 import { igualSeguro } from '../../_cripto.js';
 import { guardaTexto, hashDoTexto, publicarEvento } from '../../_eventos.js';
-import { ingerirPendentes } from '../../_midia.js';
+import { apagar, ingerirPendentes } from '../../_midia.js';
+import { atualizarPerfis } from '../../_perfis.js';
 import { assinaturaConfere, normalizarEventos } from '../../_meta.js';
 
 const LIMITE_BYTES = 1_048_576; // 1 MiB: lote da Meta não passa disso.
@@ -21,6 +22,26 @@ function textoPuro(corpo, status = 200) {
   return new Response(corpo, {
     status,
     headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
+}
+
+/** A pessoa apagou a mensagem no Instagram: o texto e o arquivo somem daqui também. Fica só o aviso. */
+async function apagarMensagem(env, conta, evento) {
+  const { results } = await env.DB.prepare(
+    `SELECT m.id, m.midia_chave, m.conversation_id FROM hub_messages m JOIN hub_conversations c ON c.id = m.conversation_id
+      WHERE c.ig_account_id = ? AND (m.mid = ? OR substr(m.mid, 1, length(?) + 1) = ? || '#')`
+  ).bind(conta.id, evento.mid, evento.mid, evento.mid).all();
+  for (const m of results || []) {
+    await env.DB.prepare(
+      `UPDATE hub_messages SET tipo = 'anexo_nao_suportado', texto = '', texto_hash = '', aviso = 'Mensagem apagada por quem enviou.',
+              midia_tipo = '', midia_chave = '', midia_mime = '', midia_bytes = 0, midia_origem = '', midia_status = '', midia_erro = '', midia_nome = '', midia_link = ''
+        WHERE id = ?`
+    ).bind(m.id).run();
+    await apagar(env, m.midia_chave);
+  }
+  if (results?.length) await publicarEvento(env, {
+    companyId: conta.company_id, tipo: 'mensagem.apagada', conversaId: results[0].conversation_id, contaId: conta.id,
+    dados: { mid: evento.mid, ocorrido_em: evento.ocorridoEm },
   });
 }
 
@@ -88,6 +109,7 @@ export async function onRequestPost(contexto) {
   let repetidos = 0;
   let desconhecidos = 0;
   let precisaBaixarMidia = false;
+  const empresas = new Set();
 
   for (const evento of eventos) {
     try {
@@ -112,6 +134,12 @@ export async function onRequestPost(contexto) {
         `INSERT OR IGNORE INTO hub_webhook_events (ig_user_id, tipo, evento_id) VALUES (?, ?, ?)`
       ).bind(evento.igUserId, evento.tipo, evento.eventoId).run();
       if (!marca?.meta?.changes) { repetidos += 1; continue; }
+
+      if (evento.tipo === 'mensagem_apagada') {
+        await apagarMensagem(env, conta, evento);
+        continue;
+      }
+      empresas.add(conta.company_id);
 
       await env.DB.prepare(
         `INSERT INTO hub_conversations (ig_account_id, company_id, participante_id, ultima_mensagem_em)
@@ -163,14 +191,15 @@ export async function onRequestPost(contexto) {
       const insercao = await env.DB.prepare(
         `INSERT OR IGNORE INTO hub_messages
            (conversation_id, direcao, mid, tipo, texto, texto_hash, aviso, status, ocorrido_em, eco_confirmado,
-            midia_tipo, midia_origem, midia_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            midia_tipo, midia_origem, midia_status, midia_nome, midia_link)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         conversa.id, evento.direcao, evento.mid, evento.tipo,
         guardar ? evento.texto : '', impressao,
         evento.aviso, evento.direcao === 'saida' ? 'enviada' : 'recebida',
         evento.ocorridoEm, evento.direcao === 'saida' ? 1 : 0,
         midia ? midia.tipo : '', midia ? midia.url : '', midia ? 'pendente' : '',
+        guardar ? evento.nome || '' : '', guardar ? evento.link || '' : '',
       ).run();
       if (!insercao?.meta?.changes) { repetidos += 1; continue; }
       if (midia) precisaBaixarMidia = true;
@@ -203,6 +232,8 @@ export async function onRequestPost(contexto) {
           midia_tipo: evento.midia ? evento.midia.tipo : '',
           texto: evento.texto,
           aviso: evento.aviso,
+          link: evento.link || '',
+          nome: evento.nome || '',
           ocorrido_em: evento.ocorridoEm,
           participante_id: evento.participanteId,
           conta: { id: conta.id, ig_user_id: conta.ig_user_id, username: conta.username },
@@ -223,8 +254,14 @@ export async function onRequestPost(contexto) {
 
   // Baixar o anexo da CDN da Meta fica FORA do caminho da resposta: a Meta
   // espera confirmação rápida, e a URL dela expira em minutos.
-  if (precisaBaixarMidia) {
-    const tarefa = ingerirPendentes(env, { limite: 5 });
+  // Pelo mesmo motivo, quem escreveu também é identificado aqui, sem depender de alguém abrir a caixa.
+  if (precisaBaixarMidia || empresas.size) {
+    const tarefa = Promise.all([
+      precisaBaixarMidia ? ingerirPendentes(env, { limite: 10 }) : null,
+      empresas.size ? configMeta(env).then(config => Promise.all([...empresas].map(companyId => atualizarPerfis(env, {
+        companyId, ambiente, graphVersion: config.graph_version, limite: 5,
+      })))) : null,
+    ]).catch(() => {});
     if (typeof contexto.waitUntil === 'function') contexto.waitUntil(tarefa); else await tarefa;
   }
 

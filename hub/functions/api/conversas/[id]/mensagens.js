@@ -7,7 +7,7 @@
 import { errorResponse, integer, json, readJson } from '../../../../../functions/api/_utils.js';
 import { ambienteAtual, configMeta, exigirCaixaInterna, exigirCsrf, exigirSessao, registrar } from '../../_hub.js';
 import { HttpError } from '../../../../../functions/api/_utils.js';
-import { arrobaDeExibicao, nomeDeExibicao } from '../../_perfis.js';
+import { arrobaDeExibicao, fotoDeExibicao, nomeDeExibicao } from '../../_perfis.js';
 import { guardaTexto } from '../../_eventos.js';
 import { enviarResposta } from '../../_envio.js';
 import { JANELA_PADRAO_HORAS, dentroDaJanela } from '../../_meta.js';
@@ -16,7 +16,7 @@ import { JANELA_PADRAO_HORAS, dentroDaJanela } from '../../_meta.js';
 async function conversaDaEmpresa(env, { companyId, conversaId, ambiente }) {
   const conversa = await env.DB.prepare(
     `SELECT c.id, c.ig_account_id, c.company_id, c.participante_id, c.participante_nome,
-            c.participante_username, c.participante_foto, c.perfil_erro,
+            c.participante_username, c.participante_foto, c.foto_chave, c.perfil_atualizado_em, c.perfil_erro,
             c.ultima_entrada_em, ig.username, ig.ig_user_id, ig.status AS conta_status,
             emp.retencao_mensagens
        FROM hub_conversations c
@@ -39,7 +39,7 @@ async function mensagensDaConversa(env, conversaId, { antesDe = 0, limite = 40 }
   const teto = Math.min(Math.max(Number(limite) || 40, 1), 100);
   const linhas = await env.DB.prepare(
     `SELECT id, direcao, mid, tipo, texto, aviso, status, erro, ocorrido_em,
-            midia_tipo, midia_mime, midia_bytes, midia_duracao, midia_status, midia_erro
+            midia_tipo, midia_mime, midia_bytes, midia_duracao, midia_status, midia_erro, midia_nome, midia_link
        FROM hub_messages
       WHERE conversation_id = ? AND (? = 0 OR id < ?)
       ORDER BY id DESC
@@ -48,6 +48,8 @@ async function mensagensDaConversa(env, conversaId, { antesDe = 0, limite = 40 }
 
   const encontradas = linhas.results || [];
   const temMais = encontradas.length > teto;
+  // Página que a Meta entregou no lugar do arquivo, de antes de isso ser conferido.
+  for (const m of encontradas) if (m.midia_mime === 'text/html') m.midia_status = 'falhou';
   // Volta em ordem cronológica, que é como a tela desenha.
   return { mensagens: encontradas.slice(0, teto).reverse(), tem_mais: temMais };
 }
@@ -81,7 +83,7 @@ export async function onRequestGet({ request, env, params }) {
         nome: nomeDeExibicao(conversa),
         arroba: arrobaDeExibicao(conversa),
         username: conversa.participante_username || '',
-        foto: conversa.participante_foto || '',
+        foto: fotoDeExibicao(conversa),
         identificado: Boolean(conversa.participante_nome || conversa.participante_username),
       },
       canal: 'instagram',

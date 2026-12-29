@@ -360,7 +360,7 @@ test('download que falha nao derruba a mensagem, so marca a midia', async () => 
   assert.equal(total.n, 1);
 });
 
-test('conteudo que o Hub nao exibe continua virando aviso, sem se perder', async () => {
+test('story em que marcam o perfil: fica o aviso e o link, nunca uma copia', async () => {
   const { env } = await cenario();
   await postar(env, {
     object: 'instagram',
@@ -372,10 +372,13 @@ test('conteudo que o Hub nao exibe continua virando aviso, sem se perder', async
       }],
     }],
   });
-  const mensagem = await env.DB.prepare(`SELECT tipo, midia_tipo, aviso FROM hub_messages`).first();
+  const mensagem = await env.DB.prepare(`SELECT tipo, midia_tipo, aviso, midia_link, midia_chave FROM hub_messages`).first();
   assert.equal(mensagem.tipo, 'anexo_nao_suportado');
   assert.equal(mensagem.midia_tipo, '');
-  assert.match(mensagem.aviso, /não exibe/i);
+  assert.match(mensagem.aviso, /story/i);
+  assert.equal(mensagem.midia_link, 'https://cdn.meta/story');
+  assert.equal(mensagem.midia_chave, '');
+  assert.ok(!env.chamadas.some(c => c.url.includes('cdn.meta')), 'a midia do story nao pode ser baixada');
 });
 
 test('legenda com imagem preserva o texto', async () => {
@@ -452,4 +455,45 @@ test('evento sem objeto message vira evento nao suportado', () => {
   });
   assert.equal(evento.tipo, 'evento_nao_suportado');
   assert.match(evento.aviso, /sem suporte/i);
+});
+
+const comMensagem = message => ({ object: 'instagram', entry: [{ id: '100', time: Date.now(), messaging: [{ sender: { id: 'cliente-1' }, recipient: { id: '100' }, timestamp: Date.now(), message }] }] });
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).buffer, PDF = new TextEncoder().encode('%PDF-1.7 conteudo').buffer;
+
+test('varios anexos numa mensagem viram varias, cada um com o tipo que o arquivo tem de verdade', async () => {
+  const { env } = await cenario();
+  env.enfileirar({ teste: u => u.includes('/a'), bytes: PNG, mime: 'application/octet-stream' }, { teste: u => u.includes('/b'), bytes: PDF, mime: 'application/octet-stream' });
+  await postar(env, comMensagem({ mid: 'dois', attachments: [{ type: 'image', payload: { url: 'https://cdn.meta/a' } }, { type: 'file', payload: { url: 'https://cdn.meta/b' } }] }));
+  const { results } = await env.DB.prepare('SELECT midia_tipo, midia_mime, midia_status FROM hub_messages ORDER BY id').all();
+  assert.deepEqual(results.map(r => ({ ...r })), [{ midia_tipo: 'imagem', midia_mime: 'image/png', midia_status: 'guardada' }, { midia_tipo: 'arquivo', midia_mime: 'application/pdf', midia_status: 'guardada' }]);
+});
+
+test('pagina no lugar do arquivo nao entra como video; o token so segue para servidor da Meta que o exija', async () => {
+  const { env } = await cenario();
+  const pagina = { teste: u => u.includes('/v'), bytes: new TextEncoder().encode('<!DOCTYPE html><html></html>').buffer, mime: 'text/html' };
+  env.enfileirar(pagina, pagina);
+  await postar(env, comMensagem({ mid: 'v', attachments: [{ type: 'video', payload: { url: 'https://cdn.meta/v' } }] }));
+  assert.equal((await env.DB.prepare('SELECT midia_status FROM hub_messages').first()).midia_status, 'falhou');
+  assert.ok(env.chamadas.filter(c => c.url.includes('cdn.meta')).every(c => !c.headers.Authorization));
+});
+
+test('mensagem apagada por quem enviou: texto e arquivo somem', async () => {
+  const { env } = await cenario();
+  env.enfileirar({ teste: u => u.includes('/a'), bytes: PNG, mime: 'image/png' });
+  await postar(env, comMensagem({ mid: 'x', text: 'segredo', attachments: [{ type: 'image', payload: { url: 'https://cdn.meta/a' } }] }));
+  assert.equal([...env.midiaGuardada.keys()].filter(k => !k.endsWith('/perfil')).length, 1);
+  await postar(env, comMensagem({ mid: 'x', is_deleted: true }));
+  const m = await env.DB.prepare('SELECT texto, midia_tipo, midia_chave, aviso FROM hub_messages').first();
+  assert.equal(m.texto + m.midia_tipo + m.midia_chave, ''); assert.match(m.aviso, /apagada/i);
+  assert.equal([...env.midiaGuardada.keys()].filter(k => !k.endsWith('/perfil')).length, 0);
+});
+
+test('publicacao compartilhada guarda so o link; o nome de quem escreve chega junto com a mensagem', async () => {
+  const { env } = await cenario();
+  env.enfileirar({ teste: u => u.includes('/cliente-1'), corpo: { id: 'cliente-1', name: 'Ana', username: 'ana', profile_pic: 'https://scontent.cdninstagram.com/f.jpg' } }, { teste: u => u.includes('/f.jpg'), bytes: PNG, mime: 'image/png' });
+  await postar(env, comMensagem({ mid: 'r', attachments: [{ type: 'ig_reel', payload: { url: 'https://cdn.meta/reel', title: 'Bastidores' } }] }));
+  const m = await env.DB.prepare('SELECT midia_tipo, midia_link, midia_nome FROM hub_messages').first();
+  assert.deepEqual({ ...m }, { midia_tipo: '', midia_link: 'https://cdn.meta/reel', midia_nome: 'Bastidores' });
+  const c = await env.DB.prepare('SELECT participante_nome AS nome, foto_chave FROM hub_conversations').first();
+  assert.equal(c.nome, 'Ana'); assert.ok(env.midiaGuardada.has(c.foto_chave));
 });

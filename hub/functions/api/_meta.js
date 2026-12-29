@@ -260,12 +260,16 @@ export async function listarPublicacoes(env, { igUserId, token, graphVersion, li
 }
 
 /** Primeiro passo: a Meta busca a foto e prepara. Ainda não aparece para ninguém. */
-export async function prepararPublicacao(env, { igUserId, token, graphVersion, url, legenda }) {
+export async function prepararPublicacao(env, { igUserId, token, graphVersion, url, legenda, formato = 'feed', video = false }) {
+  // Story não tem legenda; vídeo no feed é sempre reel (regra da Meta desde 2022).
+  const corpo = formato === 'story' ? { media_type: 'STORIES', ...(video ? { video_url: url } : { image_url: url }) }
+    : formato === 'reel' ? { media_type: 'REELS', video_url: url, caption: legenda, share_to_feed: true }
+      : { image_url: url, caption: legenda };
   const dados = await chamarGraph(env, {
     metodo: 'POST', caminho: `/${encodeURIComponent(igUserId)}/media`, graphVersion, token,
-    corpo: { image_url: url, caption: legenda },
+    corpo,
   });
-  if (!dados?.id) throw new HttpError(502, 'A Meta não preparou a foto.');
+  if (!dados?.id) throw new HttpError(502, 'A Meta não preparou a publicação.');
   return String(dados.id);
 }
 
@@ -288,10 +292,33 @@ export async function linkDaPublicacao(env, { id, token, graphVersion }) {
   return String(dados?.permalink || '');
 }
 
+const CAMPOS_COMENTARIO = 'id,text,username,from,timestamp,hidden,parent_id,replies.limit(25){username}';
+/** Os comentários das publicações mais novas, numa chamada só. Exige instagram_manage_comments. */
+export async function listarComentarios(env, { igUserId, token, graphVersion, publicacoes = 12, porPublicacao = 50 }) {
+  const dados = await chamarGraph(env, {
+    caminho: `/${encodeURIComponent(igUserId)}/media`, graphVersion, token,
+    params: { fields: `id,caption,permalink,comments_count,comments.limit(${porPublicacao}){${CAMPOS_COMENTARIO}}`, limit: publicacoes },
+  });
+  return dados?.data || [];
+}
+
+/** Resposta pública, embaixo do comentário. */
+export async function responderComentario(env, { comentarioId, texto, token, graphVersion }) {
+  const dados = await chamarGraph(env, {
+    metodo: 'POST', caminho: `/${encodeURIComponent(comentarioId)}/replies`, graphVersion, token, corpo: { message: texto },
+  });
+  return String(dados?.id || '');
+}
+
+const DA_META = /^https:\/\/([a-z0-9-]+\.)*(fbsbx\.com|facebook\.com)\//i;
 /** Busca o arquivo de um anexo recebido. A URL da Meta expira. */
 export async function baixarAnexo(env, { url, token }) {
   const buscar = env?.FETCH || fetch;
-  const resposta = await buscar(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  // O endereço já vem assinado: o token não acompanha. Só um servidor da própria Meta que o exija recebe.
+  let resposta = await buscar(url, { headers: {} });
+  if ([401, 403].includes(resposta.status) && token && DA_META.test(url)) {
+    resposta = await buscar(url, { headers: { Authorization: `Bearer ${token}` } });
+  }
   if (!resposta.ok) throw new HttpError(502, `A Meta recusou o download do anexo (${resposta.status}).`);
   const mime = resposta.headers.get('content-type') || 'application/octet-stream';
   const corpo = await resposta.arrayBuffer();
@@ -319,13 +346,24 @@ export async function assinaturaConfere(appSecret, bytes, cabecalho) {
   return diferenca === 0;
 }
 
-/** Como a Meta nomeia os anexos → como o Hub os trata. */
+/** O que a pessoa mandou de próprio: o Hub baixa e guarda. */
 export const TIPO_DO_ANEXO = {
-  image: 'imagem', ig_photo: 'imagem',
+  image: 'imagem', ig_photo: 'imagem', sticker: 'imagem',
   audio: 'audio', voice: 'audio',
-  video: 'video', ig_video: 'video', reel: 'video', ig_reel: 'video',
+  video: 'video', ig_video: 'video',
   file: 'arquivo',
 };
+
+/**
+ * Conteúdo de outra pessoa que foi compartilhado: fica só o endereço, nunca a cópia.
+ * Para story a Meta proíbe com todas as letras guardar a mídia; para publicação e reel seguimos o mesmo cuidado.
+ */
+const COMPARTILHADO = {
+  share: 'Publicação compartilhada', ig_post: 'Publicação compartilhada', post: 'Publicação compartilhada', media: 'Publicação compartilhada',
+  ig_reel: 'Reel compartilhado', reel: 'Reel compartilhado', story_mention: 'Marcou você em um story', story: 'Story compartilhado', ig_story: 'Story compartilhado',
+};
+const curto = (valor, max) => (typeof valor === 'string' ? valor.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+const enderecoHttps = valor => (/^https:\/\//i.test(String(valor || '')) ? String(valor) : '');
 
 function instante(timestampMs) {
   const numero = Number(timestampMs);
@@ -382,30 +420,42 @@ export function normalizarEventos(payload) {
 
       const mid = String(mensagem.mid || '');
       if (!mid) continue;
+      const comum = {
+        igUserId, participanteId, echo,
+        direcao: echo ? 'saida' : 'entrada',
+        ocorridoEm: instante(mensagem.timestamp || item?.timestamp),
+      };
+      // A pessoa apagou: o que guardamos daquela mensagem também some.
+      if (mensagem.is_deleted === true) {
+        eventos.push({ ...comum, tipo: 'mensagem_apagada', eventoId: `apagada:${mid}`, mid, texto: '', aviso: '' });
+        continue;
+      }
       const texto = typeof mensagem.text === 'string' ? mensagem.text : '';
       const anexos = Array.isArray(mensagem.attachments) ? mensagem.attachments : [];
-      // Imagem, áudio e vídeo nós buscamos e guardamos. O resto (menção em
-      // story, compartilhamento) vira aviso em vez de evento perdido.
-      const primeiro = anexos.find(anexo => TIPO_DO_ANEXO[anexo?.type]) || null;
-      const midia = primeiro && primeiro?.payload?.url
-        ? { tipo: TIPO_DO_ANEXO[primeiro.type], url: String(primeiro.payload.url) }
-        : null;
-      const semSuporte = !midia && (anexos.length > 0 || mensagem.is_unsupported === true) && !texto;
+      const partes = anexos.map(anexo => {
+        const url = enderecoHttps(anexo?.payload?.url), nome = curto(anexo?.payload?.title || anexo?.payload?.name, 180);
+        if (TIPO_DO_ANEXO[anexo?.type] && url) return { midia: { tipo: TIPO_DO_ANEXO[anexo.type], url, nome } };
+        if (COMPARTILHADO[anexo?.type]) return { aviso: COMPARTILHADO[anexo.type], link: url, nome };
+        if (anexo?.type === 'ephemeral') return { aviso: 'Mídia de visualização única. Só abre no aplicativo do Instagram.' };
+        return { aviso: 'Mensagem com conteúdo que o Hub ainda não exibe. Veja no aplicativo do Instagram.' };
+      });
+      if (!partes.length) partes.push(mensagem.is_unsupported === true && !texto
+        ? { aviso: 'Mensagem com conteúdo que o Hub ainda não exibe. Veja no aplicativo do Instagram.' } : {});
 
-      eventos.push({
-        igUserId,
-        participanteId,
-        direcao: echo ? 'saida' : 'entrada',
-        echo,
-        tipo: semSuporte ? 'anexo_nao_suportado' : 'texto',
-        eventoId: mid,
-        mid,
-        texto: semSuporte ? '' : texto,
-        midia,
-        aviso: semSuporte
-          ? 'Mensagem com conteúdo que o Hub ainda não exibe. Veja no aplicativo do Instagram.'
-          : '',
-        ocorridoEm: instante(mensagem.timestamp || item?.timestamp),
+      // Várias fotos vêm num evento só: cada uma vira uma mensagem, e o texto fica com a primeira.
+      partes.forEach((parte, indice) => {
+        const meuTexto = indice ? '' : texto;
+        eventos.push({
+          ...comum,
+          tipo: parte.aviso && !meuTexto ? 'anexo_nao_suportado' : 'texto',
+          eventoId: indice ? `${mid}#${indice}` : mid,
+          mid: indice ? `${mid}#${indice}` : mid,
+          texto: meuTexto,
+          midia: parte.midia || null,
+          aviso: parte.aviso || '',
+          link: parte.link || '',
+          nome: parte.nome || parte.midia?.nome || '',
+        });
       });
     }
   }

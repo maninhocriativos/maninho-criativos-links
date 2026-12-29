@@ -6,7 +6,7 @@
 import { errorResponse, json } from '../../../functions/api/_utils.js';
 import { ambienteAtual, configMeta, exigirCaixaInterna, exigirSessao } from './_hub.js';
 import { ROTULOS } from './_instagram.js';
-import { arrobaDeExibicao, atualizarPerfis, nomeDeExibicao } from './_perfis.js';
+import { arrobaDeExibicao, atualizarPerfis, fotoDeExibicao, nomeDeExibicao } from './_perfis.js';
 import { JANELA_PADRAO_HORAS, dentroDaJanela } from './_meta.js';
 
 const ROTULO_MIDIA = { audio: 'Mensagem de voz', imagem: 'Foto', video: 'Vídeo', arquivo: 'Arquivo' };
@@ -15,7 +15,7 @@ const ROTULO_MIDIA = { audio: 'Mensagem de voz', imagem: 'Foto', video: 'Vídeo'
 function previaDe(linha) {
   if (linha.previa_midia) return ROTULO_MIDIA[linha.previa_midia] || 'Anexo';
   if (linha.previa_tipo === 'texto') return linha.previa || '';
-  return 'Conteúdo não exibido aqui';
+  return linha.previa_aviso || 'Conteúdo não exibido aqui';
 }
 
 export async function onRequestGet(contexto) {
@@ -33,10 +33,11 @@ export async function onRequestGet(contexto) {
 
     const linhas = await env.DB.prepare(
       `SELECT c.id, c.participante_id, c.participante_nome, c.participante_username,
-              c.participante_foto, c.ultima_mensagem_em, c.ultima_entrada_em,
+              c.participante_foto, c.foto_chave, c.perfil_atualizado_em, c.ultima_mensagem_em, c.ultima_entrada_em,
               c.nao_lidas, ig.id AS conta_id, ig.username, ig.ig_user_id, ig.status AS conta_status,
               (SELECT texto FROM hub_messages m WHERE m.conversation_id = c.id ORDER BY m.ocorrido_em DESC, m.id DESC LIMIT 1) AS previa,
               (SELECT tipo FROM hub_messages m WHERE m.conversation_id = c.id ORDER BY m.ocorrido_em DESC, m.id DESC LIMIT 1) AS previa_tipo,
+              (SELECT aviso FROM hub_messages m WHERE m.conversation_id = c.id ORDER BY m.ocorrido_em DESC, m.id DESC LIMIT 1) AS previa_aviso,
               (SELECT midia_tipo FROM hub_messages m WHERE m.conversation_id = c.id ORDER BY m.ocorrido_em DESC, m.id DESC LIMIT 1) AS previa_midia,
               (SELECT direcao FROM hub_messages m WHERE m.conversation_id = c.id ORDER BY m.ocorrido_em DESC, m.id DESC LIMIT 1) AS previa_direcao
          FROM hub_conversations c
@@ -58,7 +59,7 @@ export async function onRequestGet(contexto) {
           nome: nomeDeExibicao(linha),
           arroba: arrobaDeExibicao(linha),
           username: linha.participante_username || '',
-          foto: linha.participante_foto || '',
+          foto: fotoDeExibicao(linha),
           identificado: Boolean(linha.participante_nome || linha.participante_username),
         },
         ultima_mensagem_em: linha.ultima_mensagem_em,

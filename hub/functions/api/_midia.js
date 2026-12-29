@@ -32,7 +32,39 @@ const EXTENSOES = {
   'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/ogg': 'ogg',
   'audio/webm': 'webm', 'audio/wav': 'wav',
   'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm',
+  'application/pdf': 'pdf', 'text/plain': 'txt', 'text/csv': 'csv', 'application/zip': 'zip',
+  'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
 };
+
+/** Só estes abrem dentro da página. O resto, inclusive HTML, é sempre baixado. */
+export const ABRE_NA_TELA = /^(image\/(jpeg|png|webp|gif)|audio\/[\w.+-]+|video\/(mp4|quicktime|webm|3gpp|ogg))$/i;
+
+/**
+ * O tipo de verdade, pelos primeiros bytes: a CDN às vezes responde genérico, e áudio de voz chega como video/mp4.
+ * Uma página no lugar do arquivo não é mídia: devolve text/html e quem chama recusa.
+ */
+export function tipoReal(corpo, mime, declarado = '') {
+  const b = new Uint8Array(corpo.slice(0, 64)), letras = String.fromCharCode(...b);
+  const de = (inicio, texto) => letras.slice(inicio, inicio + texto.length) === texto;
+  if (/^\s*(<!doctype html|<html|<head|<script)/i.test(letras.replace(/^\u00ef\u00bb\u00bf/, ''))) return 'text/html';
+  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
+  if (de(0, '\u0089PNG')) return 'image/png';
+  if (de(0, 'GIF8')) return 'image/gif';
+  if (de(0, 'RIFF') && de(8, 'WEBP')) return 'image/webp';
+  if (de(0, 'RIFF') && de(8, 'WAVE')) return 'audio/wav';
+  if (de(0, '%PDF')) return 'application/pdf';
+  if (de(4, 'ftyp')) return declarado === 'audio' || de(8, 'M4A') ? 'audio/mp4' : de(8, 'qt') ? 'video/quicktime' : 'video/mp4';
+  if (de(0, 'OggS')) return declarado === 'video' ? 'video/ogg' : 'audio/ogg';
+  if (de(0, 'ID3')) return 'audio/mpeg';
+  const limpo = String(mime || '').split(';')[0].trim().toLowerCase();
+  if (declarado === 'audio' && /^video\//.test(limpo)) return limpo.replace('video/', 'audio/');
+  return limpo || 'application/octet-stream';
+}
+
+/** Apaga um arquivo guardado. Falhar aqui não pode parar quem chamou. */
+export const apagar = (env, chave) => (chave ? env?.MIDIA?.delete(chave).catch(() => {}) : undefined);
 
 export function tipoPorMime(mime) {
   const limpo = String(mime || '').split(';')[0].trim().toLowerCase();
@@ -108,22 +140,27 @@ export async function ingerirPendentes(env, { limite = 5 } = {}) {
           meta_app_id: linha.meta_app_id, company_id: linha.autorizacao_empresa,
         })));
       }
-      const { corpo, mime } = await baixarAnexo(env, { url: linha.midia_origem, token: tokens.get(linha.autorizacao_id) });
+      const baixar = () => baixarAnexo(env, { url: linha.midia_origem, token: tokens.get(linha.autorizacao_id) });
+      const { corpo, mime: dito } = await baixar().catch(baixar);
+      const mime = tipoReal(corpo, dito, linha.midia_tipo);
+      if (mime === 'text/html') throw new HttpError(415, 'A Meta entregou uma página no lugar do arquivo.');
       const chave = chaveNova({ companyId: linha.company_id, conversaId: linha.conversa_id, mime });
       const guardada = await guardar(env, { chave, corpo, mime });
 
-      await env.DB.prepare(
+      const gravada = await env.DB.prepare(
         `UPDATE hub_messages
             SET midia_chave = ?, midia_mime = ?, midia_bytes = ?, midia_status = 'guardada',
-                midia_erro = '', midia_origem = ''
-          WHERE id = ?`
-      ).bind(guardada.chave, guardada.mime, guardada.bytes, linha.id).run();
+                midia_erro = '', midia_origem = '', midia_tipo = ?
+          WHERE id = ? AND midia_status = 'pendente'`
+      ).bind(guardada.chave, guardada.mime, guardada.bytes, tipoPorMime(mime) === 'arquivo' ? linha.midia_tipo : tipoPorMime(mime), linha.id).run();
+      // Apagada pela pessoa, ou guardada por outra chamada, enquanto baixava: esta cópia não fica.
+      if (!gravada.meta?.changes) { await apagar(env, chave); continue; }
       resultado.guardadas += 1;
     } catch (erro) {
       resultado.falharam += 1;
       // A URL da Meta expira rápido: depois de falhar, não adianta insistir.
       await env.DB.prepare(
-        `UPDATE hub_messages SET midia_status = 'falhou', midia_erro = ? WHERE id = ?`
+        `UPDATE hub_messages SET midia_status = 'falhou', midia_erro = ? WHERE id = ? AND midia_status = 'pendente'`
       ).bind(String(erro?.message || 'falha ao baixar').slice(0, 180), linha.id).run().catch(() => {});
       console.error(JSON.stringify({ level: 'error', scope: 'hub:midia', message: limparParaLog(erro?.message) }));
     }

@@ -30,3 +30,6 @@ export async function onRequestGet({ env, params }) {
     return new Response('Arquivo indisponível.', { status: 404, headers: { 'Cache-Control': 'no-store' } });
   }
 }
+
+// Alguns buscadores conferem o tamanho antes de baixar.
+export const onRequestHead = onRequestGet;

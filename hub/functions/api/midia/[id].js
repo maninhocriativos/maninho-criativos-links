@@ -6,7 +6,7 @@
 
 import { errorResponse, integer, json } from '../../../../functions/api/_utils.js';
 import { ambienteAtual, ehProprietario, empresaInterna, exigirSessao } from '../_hub.js';
-import { ler } from '../_midia.js';
+import { ABRE_NA_TELA, extensaoPorMime, ler } from '../_midia.js';
 
 export async function onRequestGet({ request, env, params }) {
   try {
@@ -15,7 +15,7 @@ export async function onRequestGet({ request, env, params }) {
 
     const mensagemId = integer(params.id, { min: 1, max: 1_000_000_000 });
     const linha = await env.DB.prepare(
-      `SELECT m.midia_chave, m.midia_mime, m.midia_tipo, m.midia_status, c.company_id
+      `SELECT m.midia_chave, m.midia_mime, m.midia_nome, m.midia_status, c.company_id
          FROM hub_messages m
          JOIN hub_conversations c ON c.id = m.conversation_id
          JOIN hub_ig_accounts ig ON ig.id = c.ig_account_id
@@ -39,13 +39,15 @@ export async function onRequestGet({ request, env, params }) {
     const objeto = await ler(env, linha.midia_chave);
     const mime = linha.midia_mime || objeto.httpMetadata?.contentType || 'application/octet-stream';
 
+    const abre = ABRE_NA_TELA.test(mime), nome = linha.midia_nome || `arquivo-${mensagemId}.${extensaoPorMime(mime)}`;
     const cabecalhos = {
-      'Content-Type': mime,
+      'Content-Type': abre ? mime : 'application/octet-stream',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
       // Mídia de conversa não entra em cache compartilhado.
       'Cache-Control': 'private, max-age=600',
       'Accept-Ranges': 'bytes',
       // O arquivo é exibido, nunca executado.
-      'Content-Disposition': `inline; filename="midia-${mensagemId}"`,
+      'Content-Disposition': abre ? 'inline' : `attachment; filename*=UTF-8''${encodeURIComponent(nome).replace(/['()*]/g, '_')}`,
       'X-Content-Type-Options': 'nosniff',
     };
 

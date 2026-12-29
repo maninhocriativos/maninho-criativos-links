@@ -14,7 +14,8 @@
 
 import { decifrar } from './_cripto.js';
 import { contextoDoToken } from './_instagram.js';
-import { consultarPerfilUsuario, limparParaLog } from './_meta.js';
+import { baixarAnexo, consultarPerfilUsuario, limparParaLog } from './_meta.js';
+import { PREFIXO, guardar, tipoReal } from './_midia.js';
 
 // A foto vale menos de um dia: renovamos antes de a URL morrer.
 export const VALIDADE_HORAS = 20;
@@ -29,7 +30,7 @@ export const ESPERA_APOS_FALHAS_HORAS = 24 * 7;
  */
 export async function conversasPendentes(env, { companyId, ambiente, limite = 8 }) {
   const linhas = await env.DB.prepare(
-    `SELECT c.id, c.participante_id, c.perfil_tentativas, c.perfil_atualizado_em,
+    `SELECT c.id, c.company_id, c.participante_id, c.perfil_tentativas, c.perfil_atualizado_em,
             ig.ig_user_id, ig.status AS conta_status,
             a.id AS autorizacao_id, a.ambiente AS autorizacao_ambiente,
             a.meta_app_id AS autorizacao_app, a.company_id AS autorizacao_empresa,
@@ -59,6 +60,24 @@ export async function conversasPendentes(env, { companyId, ambiente, limite = 8 
   ).all();
   return linhas.results || [];
 }
+
+/** Guarda uma cópia da foto, sempre no mesmo lugar: a nova entra por cima da antiga. Sem foto, fica a que havia. */
+async function guardarFoto(env, conversa, url) {
+  if (!url || !env.MIDIA) return;
+  try {
+    const { corpo, mime } = await baixarAnexo(env, { url });
+    const tipo = tipoReal(corpo, mime);
+    if (!/^image\/(jpeg|png|webp)$/.test(tipo) || corpo.byteLength > 2_000_000) return;
+    const chave = `${PREFIXO}/${conversa.company_id}/${conversa.id}/perfil`;
+    await guardar(env, { chave, corpo, mime: tipo });
+    await env.DB.prepare('UPDATE hub_conversations SET foto_chave = ? WHERE id = ?').bind(chave, conversa.id).run();
+  } catch (erro) {
+    console.error(JSON.stringify({ level: 'warn', scope: 'hub:foto', message: limparParaLog(erro?.message) }));
+  }
+}
+
+/** Endereço da foto dentro do próprio Hub. A versão muda quando a foto é renovada. */
+export const fotoDeExibicao = linha => (linha.foto_chave ? `/api/foto/${linha.id}?v=${encodeURIComponent(linha.perfil_atualizado_em || '')}` : linha.participante_foto || '');
 
 async function gravarSucesso(env, conversaId, perfil) {
   await env.DB.prepare(
@@ -123,6 +142,7 @@ export async function atualizarPerfis(env, { companyId, ambiente, graphVersion, 
 
       if (perfil.ok) {
         await gravarSucesso(env, conversa.id, perfil);
+        await guardarFoto(env, conversa, perfil.foto);
         resultado.resolvidas += 1;
       } else {
         await gravarFalha(env, conversa.id, perfil.motivo);

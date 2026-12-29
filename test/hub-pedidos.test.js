@@ -115,3 +115,68 @@ test('publicar: sem permissão, foto recusada, demora e queda no último passo',
     assert.equal(c.chamadas.some(y => y.caminho.endsWith('media_publish')), publicou);
   }
 });
+
+const ha = (c, id, min) => c.env.DB.prepare("UPDATE hub_pedidos SET atualizado_em = datetime('now', ?) WHERE id = ?").bind(`-${min} minutes`, id).run();
+const VIDEO = 'hub-midia/instagram/v.mp4';
+
+test('story sai sem legenda e reel com ela; feed não aceita vídeo nem reel aceita foto', async () => {
+  const c = await cenario(publicacao());
+  await executarPedido(c.env, await c.pedir('publicar', 'maninhocriativos', { url: DO_ALBUM, legenda: 'x', formato: 'story' }), { esperar });
+  assert.deepEqual(c.chamadas[0].corpo, { media_type: 'STORIES', image_url: DO_ALBUM });
+  await executarPedido(c.env, await c.pedir('publicar', 'maninhocriativos', { chave: VIDEO, video: true, legenda: 'x', formato: 'reel' }), { esperar });
+  const reel = c.chamadas.filter(x => x.caminho === '/100/media')[1].corpo;
+  assert.equal(reel.media_type, 'REELS'); assert.equal(reel.caption, 'x'); assert.match(reel.video_url, /midia-publica/);
+  const antes = c.chamadas.length;
+  for (const dados of [{ chave: VIDEO, video: true }, { url: DO_ALBUM, formato: 'reel' }, { url: DO_ALBUM, formato: 'outro' }, { url: 'https://mau.exemplo/v.mp4', video: true, formato: 'reel' }]) assert.equal(await executarPedido(c.env, await c.pedir('publicar', 'maninhocriativos', dados), { esperar }), 'erro');
+  assert.equal(c.chamadas.length, antes);
+});
+
+test('vídeo em preparo: a segunda chamada continua de onde parou e publica uma vez', async () => {
+  const x = { situacao: 'IN_PROGRESS' }, c = await cenario(publicacao(x));
+  const id = await c.pedir('publicar', 'maninhocriativos', { chave: VIDEO, video: true, formato: 'reel' });
+  assert.equal(await executarPedido(c.env, id, { esperar }), 'fazendo');
+  assert.equal(await executarPedido(c.env, id, { esperar }), null, 'cedo demais');
+  x.situacao = 'FINISHED'; await ha(c, id, 1);
+  assert.equal(await executarPedido(c.env, id, { esperar }), 'feito'); assert.equal(await executarPedido(c.env, id, { esperar }), null);
+  assert.equal(c.chamadas.filter(y => y.caminho === '/100/media').length, 1); assert.equal(c.chamadas.filter(y => y.caminho.endsWith('media_publish')).length, 1);
+  assert.equal(JSON.parse((await c.ver(id)).resultado).demorou, true);
+});
+
+test('parou no último passo: fica incerto e não publica de novo; preparo eterno desiste', async () => {
+  const x = { situacao: 'IN_PROGRESS' }, c = await cenario(publicacao(x));
+  const pedir = () => c.pedir('publicar', 'maninhocriativos', { chave: VIDEO, video: true, formato: 'reel' });
+  const a = await pedir(), b = await pedir();
+  await executarPedido(c.env, a, { esperar }); await executarPedido(c.env, b, { esperar });
+  await c.env.DB.prepare("UPDATE hub_pedidos SET resultado = '{\"preparada\":\"P1\",\"publicando\":true}' WHERE id = ?").bind(a).run();
+  await ha(c, a, 1); assert.equal(await executarPedido(c.env, a, { esperar }), null);
+  await ha(c, a, 5); assert.equal(await executarPedido(c.env, a, { esperar }), 'incerto');
+  await c.env.DB.prepare("UPDATE hub_pedidos SET criado_em = datetime('now', '-30 minutes') WHERE id = ?").bind(b).run(); await ha(c, b, 1);
+  assert.equal(await executarPedido(c.env, b, { esperar }), 'erro');
+  assert.ok(!c.chamadas.some(y => y.caminho.endsWith('media_publish')));
+});
+
+const COMENTARIOS = { data: [{ id: 'M1', caption: 'Logo nova', permalink: 'https://www.instagram.com/p/a/', comments: { data: [
+  { id: 'C1', text: 'Lindo!', username: 'ana', from: { id: '9' }, timestamp: '2026-12-29T10:00:00+0000' },
+  { id: 'C2', text: 'Quanto custa?', username: 'beto', timestamp: '2026-12-29T11:00:00+0000', replies: { data: [{ username: 'ManinhoCriativos' }] } },
+  { id: 'C3', text: 'feio', username: 'spam', hidden: true, timestamp: '2026-12-29T11:00:00+0000' }] } }] };
+
+test('comentários: guarda os visíveis, marca os já respondidos e apaga os que sumiram', async () => {
+  let resposta = COMENTARIOS; const c = await cenario(() => resposta);
+  const ler = async () => executarPedido(c.env, await c.pedir('fotos', 'maninhocriativos', { acao: 'comentarios' }), { esperar });
+  assert.equal(await ler(), 'feito');
+  const linhas = async () => (await c.env.DB.prepare('SELECT id, respondido, autor FROM hub_comentarios ORDER BY id').all()).results.map(r => ({ ...r }));
+  assert.deepEqual(await linhas(), [{ id: 'C1', respondido: 0, autor: 'ana' }, { id: 'C2', respondido: 1, autor: 'beto' }]);
+  resposta = { data: [{ id: 'M1', comments: { data: [COMENTARIOS.data[0].comments.data[1]] } }] }; await ler();
+  assert.deepEqual((await linhas()).map(l => l.id), ['C2']);
+});
+
+test('responder comentário: uma vez, só do próprio perfil, e falta de permissão vem explicada', async () => {
+  const c = await cenario(x => (x.metodo === 'POST' ? { id: 'R1' } : COMENTARIOS));
+  await executarPedido(c.env, await c.pedir('fotos', 'maninhocriativos', { acao: 'comentarios' }), { esperar });
+  const responder = async (comentario_id, perfil = 'maninhocriativos') => executarPedido(c.env, await c.pedir('publicar', perfil, { acao: 'responder_comentario', comentario_id, texto: 'Obrigada!' }), { esperar });
+  assert.equal(await responder('C1'), 'feito'); assert.equal(await responder('C1'), 'erro'); assert.equal(await responder('C2'), 'erro'); assert.equal(await responder('ZZ'), 'erro'); assert.equal(await responder('C1', 'thiagosilvaaut'), 'erro');
+  const posts = c.chamadas.filter(x => x.metodo === 'POST'); assert.equal(posts.length, 1); assert.equal(posts[0].caminho, '/C1/replies'); assert.deepEqual(posts[0].corpo, { message: 'Obrigada!' });
+  const s = await cenario(() => ({ status: 400, corpo: { error: { code: 10, message: '(#10) Application does not have permission for this action' } } }));
+  const id = await s.pedir('fotos', 'maninhocriativos', { acao: 'comentarios' }); await executarPedido(s.env, id, { esperar });
+  assert.match((await s.ver(id)).erro, /instagram_manage_comments/);
+});
