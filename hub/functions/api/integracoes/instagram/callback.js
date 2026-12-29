@@ -160,9 +160,9 @@ async function callbackDoPainel({ request, env, stateHash, code, erroMeta }) {
 
     const me = await consultarMe(env, { token, graphVersion: config.graph_version });
     const portfolio = String(me?.client_business_id || '');
-    const contas = await (anuncios ? listarContasDeAnuncio : listarContasAtribuidas)(env, {
-      token, graphVersion: config.graph_version, appId: registro.meta_app_id || config.app_id, appSecret: segredo.valor,
-    });
+    const { contas, diagnostico: notas } = anuncios
+      ? await listarContasDeAnuncio(env, { token, graphVersion: config.graph_version, appId: registro.meta_app_id || config.app_id, appSecret: segredo.valor })
+      : { contas: await listarContasAtribuidas(env, { token, graphVersion: config.graph_version }) };
     const configId = registro.config_id;
 
     const existente = await env.DB.prepare(
@@ -200,7 +200,7 @@ async function callbackDoPainel({ request, env, stateHash, code, erroMeta }) {
 
     // Nenhuma conta de anúncio entra sozinha, nem sendo a única: a tela da Meta pode abrir no portfólio de um cliente.
     if (anuncios) {
-      await registrar(env, { ator: sessao.email, acao, companyId: empresa.id, resultado: contas.length ? 'ok' : 'sem_contas', detalhe: `${contas.length} contas oferecidas` });
+      await registrar(env, { ator: sessao.email, acao, companyId: empresa.id, resultado: contas.length ? 'ok' : 'sem_contas', detalhe: `${contas.length} contas oferecidas | ${notas}` });
       return voltar(env, retorno, { conexao: contas.length ? 'selecionar' : 'sem_contas' });
     }
 

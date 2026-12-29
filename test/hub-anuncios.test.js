@@ -26,7 +26,7 @@ const chamar = async (rota, { env, sessao }, metodo = 'GET', corpo, busca = '') 
 };
 
 const recusa = { status: 403, corpo: { error: { code: 200, message: '(#200) Missing Permissions' } } };
-async function conectar(c, contas = [{ teste: u => u.includes('/me/assigned_ad_accounts'), corpo: { data: CONTAS } }]) {
+async function conectar(c, contas = [{ teste: u => u.includes('/debug_token'), corpo: { data: {} } }, { teste: u => u.includes('/me/assigned_ad_accounts'), corpo: { data: CONTAS } }]) {
   const r = await iniciar({ request: pedido('/api/integracoes/instagram/iniciar', { metodo: 'POST', corpo: { aplicativo: 'anuncios', retorno: '/anuncios' }, sessao: c.sessao }), env: c.env });
   const url = new URL((await r.json()).url);
   c.env.enfileirar(
@@ -65,22 +65,27 @@ test('conecta com configuração própria, sem mexer no Direct e sem ligar conta
   assert.ok(!JSON.stringify(dados).includes(TOKEN));
 });
 
-test('listagem recusada: usa as contas do próprio token; se nada servir, a auditoria guarda o motivo sem segredo', async () => {
+test('sem a lista da Meta, a autorização fica guardada e a conta entra pelo número, se a Meta confirmar', async () => {
+  const permissoes = target_ids => ({ teste: u => u.includes('/debug_token'), corpo: { data: { scopes: ['ads_read'], granular_scopes: [{ scope: 'ads_read', target_ids }] } } });
+  const conta = CONTAS.find(x => x.account_id === '111222');
   const c = await cenario();
-  const { destino } = await conectar(c, [
-    { teste: u => u.includes('/me/assigned_ad_accounts'), ...recusa },
-    { teste: u => u.includes('/debug_token'), corpo: { data: { granular_scopes: [{ scope: 'ads_read', target_ids: ['111222'] }] } } },
-    { teste: u => u.includes('/act_111222?'), corpo: CONTAS.find(x => x.account_id === '111222') },
-  ]);
-  assert.equal(destino.searchParams.get('conexao'), 'selecionar');
+  await conectar(c, [permissoes(['111222']), { teste: u => u.includes('/act_111222?'), corpo: conta }]);
   assert.deepEqual((await chamar(tela, c)).dados.escolher.map(x => x.id), ['111222']);
 
   const d = await cenario();
-  const falha = await conectar(d, ['/me/assigned_ad_accounts', '/debug_token', '/me/adaccounts'].map(p => ({ teste: u => u.includes(p), ...recusa })));
-  assert.equal(falha.destino.searchParams.get('conexao'), 'erro');
+  const { destino } = await conectar(d, [permissoes(undefined), ...['/me/assigned_ad_accounts', '/me/adaccounts'].map(p => ({ teste: u => u.includes(p), ...recusa }))]);
+  assert.equal(destino.searchParams.get('conexao'), 'sem_contas');
   const { detalhe } = await d.env.DB.prepare(`SELECT detalhe FROM hub_audit WHERE acao = 'conectar_anuncios' ORDER BY rowid DESC LIMIT 1`).first();
-  assert.match(detalhe, /atribuidas: .*Missing Permissions.*token: .*usuario: /);
+  assert.match(detalhe, /permissoes: ads_read.*atribuidas: .*Missing Permissions.*usuario: /);
   assert.ok(!detalhe.includes(TOKEN));
+  assert.equal((await chamar(tela, d)).dados.autorizado, true);
+
+  assert.equal((await chamar(ligar, d, 'POST', { numero: '1/../me' })).status, 400);
+  d.env.enfileirar({ teste: u => u.includes('/act_999888?'), ...recusa });
+  assert.equal((await chamar(ligar, d, 'POST', { numero: '999888' })).status, 502);
+  assert.equal((await chamar(tela, d)).dados.contas.length, 0);
+  d.env.enfileirar({ teste: u => u.includes('/act_111222?'), corpo: conta });
+  assert.equal((await chamar(ligar, d, 'POST', { numero: 'act_111222' })).dados.ligadas, 1);
 });
 
 test('só liga conta que a Meta ofereceu, e só o proprietário entra', async () => {

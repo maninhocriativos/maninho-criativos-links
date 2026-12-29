@@ -604,7 +604,7 @@ function tratarRetornoDaMeta() {
   const daTelaDeAnuncios = location.pathname === '/anuncios';
   irPara(daTelaDeAnuncios ? '/anuncios' : '/perfis', { substituir: true });
   if (daTelaDeAnuncios && conexao === 'selecionar') { avisar('Autorização recebida. Se houver conta nova, ela aparece abaixo para você marcar.', 'ok'); return; }
-  if (conexao === 'sem_contas') { avisar('O login funcionou, mas nenhuma conta de anúncios foi liberada. Refaça e marque a conta na tela da Meta.', 'aviso'); return; }
+  if (conexao === 'sem_contas') { avisar('Autorização guardada. A Meta não mandou a lista de contas: informe abaixo o número da sua.', 'aviso'); return; }
 
   if (conexao === 'ok') avisar('Perfil conectado. Agora toque em Ligar recebimento para as mensagens começarem a chegar.', 'ok');
   // Quais perfis faltam confirmar só se sabe depois de carregar a lista: carregarPerfis avisa.
@@ -1577,7 +1577,7 @@ function desenharAnuncios() {
     !d.pronto ? el('div', { class: 'banner aviso', style: 'margin:0', texto: 'Falta cadastrar em Configurações o ID da configuração de login dos anúncios.' }) : null,
     conta?.reconectar ? el('div', { class: 'banner aviso', style: 'margin:0', texto: 'A Meta deixou de aceitar esta autorização. Toque em Reconectar para voltar a atualizar.' }) : null,
     conta?.erro && !conta.reconectar ? el('div', { class: 'banner erro', style: 'margin:0', texto: `A última leitura falhou: ${conta.erro}` }) : null,
-    d.escolher.length ? escolherContas(d.escolher) : null,
+    d.escolher.length ? escolherContas(d.escolher) : d.autorizado && !conta ? informarConta() : null,
     conta || veioAlguem ? filtrosDeAnuncio(d) : null,
     conta ? numerosDeAnuncio(d, conta) : null,
     conta || veioAlguem ? caminhoDaPessoa(d, Boolean(conta)) : null,
@@ -1589,7 +1589,7 @@ function desenharAnuncios() {
     conta ? tabelaDeAnuncios(d, conta) : null,
     veioAlguem ? conversasDeAnuncio(d) : null,
     conta ? el('p', { class: 'dica' }, [`${conta.nome}, conta ${conta.conta_id}. `, el('button', { type: 'button', class: 'link-perigo', onclick: () => desligarAnuncios(conta) }, 'Desligar esta conta')])
-      : d.escolher.length || veioAlguem ? null
+      : d.escolher.length || d.autorizado || veioAlguem ? null
         : el('div', { class: 'cartao' }, vazio('Nenhuma conta de anúncios ligada', 'Toque em Conectar anúncios. O Hub só lê os números: não cria, não pausa e não muda campanha.', GLIFOS.anuncios)),
   ]);
 }
@@ -1740,6 +1740,25 @@ function conversasDeAnuncio(d) {
         el('span', { class: 'dica', texto: `${plural(x.respondidas, 'respondida', 'respondidas')}, ${plural(x.clientes, 'já é cliente', 'já são clientes')}, ${plural(x.fecharam, 'pagou', 'pagaram')}` }),
       ]))) : el('p', { class: 'carregando-linha', texto: 'Ninguém no período.' }),
     ]),
+  ]);
+}
+
+function informarConta() {
+  const campo = el('input', { type: 'text', id: 'ad-numero', inputmode: 'numeric', autocomplete: 'off', maxlength: '24', required: true });
+  const ligar = el('button', { type: 'submit', class: 'botao primario' }, 'Ligar conta');
+  const formulario = el('form', {}, [el('label', { for: 'ad-numero', texto: 'Número da conta de anúncios' }), campo, ligar]);
+  formulario.addEventListener('submit', async evento => {
+    evento.preventDefault();
+    ligar.disabled = true;
+    try {
+      await api('/api/anuncios', { metodo: 'POST', corpo: { numero: campo.value } });
+      avisar('Conta ligada. Os números dos últimos 90 dias estão sendo lidos.', 'ok');
+      carregarAnuncios();
+    } catch (falha) { mostrarErro(falha.message); ligar.disabled = false; }
+  });
+  return el('article', { class: 'cartao destaque-cartao', style: 'margin:0' }, [
+    el('h2', { texto: 'Qual é a sua conta de anúncios?' }),
+    el('p', { class: 'apoio', texto: 'O número aparece no Gerenciador de Anúncios, ao lado do nome da conta. Só funciona com a conta que você liberou na tela da Meta.' }), formulario,
   ]);
 }
 

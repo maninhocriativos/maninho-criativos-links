@@ -39,37 +39,38 @@ async function paginas(env, { caminho, params, token, graphVersion, limite = 20 
   throw new HttpError(502, 'A Meta devolveu dados demais de uma vez. A leitura foi interrompida para não mostrar número errado.');
 }
 
-/** Contas que o próprio token diz alcançar. É a saída quando a Meta recusa a listagem. */
-async function contasDoToken(env, { token, graphVersion, appId, appSecret, params }) {
-  const { data } = await chamarGraph(env, { caminho: '/debug_token', token: `${appId}|${appSecret}`, graphVersion, params: { input_token: token } });
-  const ids = (data?.granular_scopes || []).filter(e => e.scope === 'ads_read').flatMap(e => e.target_ids || []).map(id => String(id).replace(/^act_/, '')).filter(id => /^\d+$/.test(id));
-  if (!ids.length) throw new HttpError(502, 'O token não diz quais contas de anúncios alcança.');
-  const lidas = await Promise.allSettled([...new Set(ids)].slice(0, 50).map(id => chamarGraph(env, { caminho: `/act_${id}`, token, graphVersion, params })));
-  const contas = lidas.filter(l => l.status === 'fulfilled').map(l => l.value);
-  if (!contas.length) throw lidas[0].reason;
-  return contas;
+const CAMPOS_DA_CONTA = { fields: 'account_id,name,currency,timezone_name' };
+const contaLida = c => ({ id: String(c.account_id), nome: texto(c.name, 120), moeda: texto(c.currency, 3) || 'BRL', fuso: texto(c.timezone_name, 60) || 'America/Manaus' });
+
+/** Lê uma conta pelo número. A Meta só responde se o dono a tiver liberado para este token. */
+export async function lerConta(env, { id, token, graphVersion }) {
+  const c = await chamarGraph(env, { caminho: `/act_${id}`, token, graphVersion, params: CAMPOS_DA_CONTA });
+  if (String(c?.account_id) !== String(id)) throw new HttpError(502, 'A Meta não reconheceu esta conta de anúncios.');
+  return contaLida(c);
 }
 
 /**
  * O token daqui é de usuário do sistema: /me/adaccounts responde "(#200) Missing Permissions" só com ads_read
- * (visto em 2026-12-29), e a documentação não diz qual consulta vale. Tenta em ordem; se nenhuma servir, conta o porquê.
+ * (visto em 2026-12-29), e a documentação não diz qual consulta vale. Tenta em ordem e nunca lança: a autorização
+ * tem de ficar guardada mesmo sem lista, para o dono não refazer o login. O diagnóstico vai para a auditoria.
  */
 export async function listarContasDeAnuncio(env, { token, graphVersion, appId, appSecret }) {
-  const params = { fields: 'account_id,name,currency,timezone_name' };
-  const caminhos = [
-    ['atribuidas', () => paginas(env, { caminho: '/me/assigned_ad_accounts', token, graphVersion, params: { ...params, limit: 100 } })],
-    ['token', () => contasDoToken(env, { token, graphVersion, appId, appSecret, params })],
-    ['usuario', () => paginas(env, { caminho: '/me/adaccounts', token, graphVersion, params: { ...params, limit: 100 } })],
-  ];
-  const motivos = [];
-  let contas = [];
-  for (const [nome, ler] of caminhos) {
-    try { contas = await ler(); if (contas.length) break; motivos.push(`${nome}: vazio`); } catch (erro) { motivos.push(`${nome}: ${limparParaLog(erro?.message).slice(0, 140)}`); }
-  }
-  if (!contas.length && motivos.some(m => !m.endsWith(': vazio'))) throw new HttpError(502, motivos.join(' | '));
-  return contas.filter(c => /^\d+$/.test(String(c.account_id || ''))).map(c => ({
-    id: String(c.account_id), nome: texto(c.name, 120), moeda: texto(c.currency, 3) || 'BRL', fuso: texto(c.timezone_name, 60) || 'America/Manaus',
-  }));
+  const notas = [];
+  const tentar = async (nome, ler) => {
+    try { const r = await ler(); if (!r.length) notas.push(`${nome}: vazio`); return r; } catch (erro) { notas.push(`${nome}: ${limparParaLog(erro?.message).slice(0, 110)}`); return []; }
+  };
+  const lista = caminho => async () => (await paginas(env, { caminho, token, graphVersion, params: { ...CAMPOS_DA_CONTA, limit: 100 } })).filter(c => /^\d+$/.test(String(c.account_id || ''))).map(contaLida);
+  const doToken = async () => {
+    const { data } = await chamarGraph(env, { caminho: '/debug_token', token: `${appId}|${appSecret}`, graphVersion, params: { input_token: token } });
+    notas.push(`permissoes: ${(data?.scopes || []).join(',').slice(0, 120) || 'nenhuma'}`);
+    const ids = (data?.granular_scopes || []).filter(e => e.scope === 'ads_read').flatMap(e => e.target_ids || []).map(id => String(id).replace(/^act_/, '')).filter(id => /^\d+$/.test(id));
+    const lidas = await Promise.allSettled([...new Set(ids)].slice(0, 50).map(id => lerConta(env, { id, token, graphVersion })));
+    return lidas.filter(l => l.status === 'fulfilled').map(l => l.value);
+  };
+  let contas = await tentar('token', doToken);
+  if (!contas.length) contas = await tentar('atribuidas', lista('/me/assigned_ad_accounts'));
+  if (!contas.length) contas = await tentar('usuario', lista('/me/adaccounts'));
+  return { contas, diagnostico: notas.join(' | ') };
 }
 
 export async function contasLigadas(env, companyId, ambiente) {
@@ -82,6 +83,22 @@ export async function contasLigadas(env, companyId, ambiente) {
   return results || [];
 }
 
+const abrirToken = (env, a) => decifrar(env, { cifra: a.token_cifra, iv: a.token_iv, versao_chave: a.token_versao_chave, aad: a.token_aad }, contextoDoToken(a));
+
+/** Liga pelo número: confere com a Meta em cada autorização de anúncios DESTA empresa. */
+export async function contaPeloNumero(env, { id, companyId, ambiente, graphVersion }) {
+  const { results } = await env.DB.prepare(
+    `SELECT id, ambiente, meta_app_id, company_id, token_cifra, token_iv, token_versao_chave, token_aad FROM hub_authorizations
+      WHERE company_id = ? AND ambiente = ? AND app_slug = 'anuncios' AND status = 'autorizado' AND token_cifra <> '' ORDER BY validado_em DESC`
+  ).bind(companyId, ambiente).all();
+  if (!results?.length) throw new HttpError(409, 'Conecte os anúncios antes de informar a conta.');
+  let falha;
+  for (const a of results) {
+    try { return { ...(await lerConta(env, { id, token: await abrirToken(env, a), graphVersion })), autorizacao_id: a.id }; } catch (erro) { falha = erro; }
+  }
+  throw falha;
+}
+
 async function tokenDe(env, contaId, companyId) {
   const a = await env.DB.prepare(
     `SELECT a.id, a.ambiente, a.meta_app_id, a.company_id, a.token_cifra, a.token_iv, a.token_versao_chave, a.token_aad, a.status
@@ -89,7 +106,7 @@ async function tokenDe(env, contaId, companyId) {
       WHERE c.id = ? AND c.company_id = ? AND a.company_id = c.company_id AND a.app_slug = 'anuncios'`
   ).bind(contaId, companyId).first();
   if (!a || a.status !== 'autorizado') throw new HttpError(409, 'A autorização dos anúncios precisa ser refeita.');
-  return { autorizacaoId: a.id, token: await decifrar(env, { cifra: a.token_cifra, iv: a.token_iv, versao_chave: a.token_versao_chave, aad: a.token_aad }, contextoDoToken(a)) };
+  return { autorizacaoId: a.id, token: await abrirToken(env, a) };
 }
 
 /** Uma instrução para muitas linhas: o D1 limita quantas instruções cabem por chamada. */

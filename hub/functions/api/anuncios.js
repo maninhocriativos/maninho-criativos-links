@@ -1,7 +1,7 @@
 // Tela de Anúncios da empresa interna: números (GET), escolher contas (POST), ler de novo (PUT), desligar (DELETE).
 
 import { HttpError, errorResponse, integer, json, readJson } from '../../../functions/api/_utils.js';
-import { contasLigadas, painelDeAnuncios, precisaLer, sincronizar } from './_anuncios.js';
+import { contaPeloNumero, contasLigadas, painelDeAnuncios, precisaLer, sincronizar } from './_anuncios.js';
 import { ambienteAtual, configMeta, exigirCaixaInterna, exigirCsrf, exigirSessao, registrar } from './_hub.js';
 
 const PERIODOS = [7, 30, 90];
@@ -29,6 +29,7 @@ export async function onRequestGet(contexto) {
     const { env } = contexto;
     const { negado, empresa, ambiente } = await entrar(contexto);
     if (negado) return negado;
+    const autorizado = await env.DB.prepare(`SELECT 1 FROM hub_authorizations WHERE company_id = ? AND app_slug = 'anuncios' AND ambiente = ? AND status = 'autorizado' AND token_cifra <> '' LIMIT 1`).bind(empresa.id, ambiente).first();
     const busca = new URL(contexto.request.url).searchParams;
     const dias = PERIODOS.includes(Number(busca.get('dias'))) ? Number(busca.get('dias')) : 30;
     const contas = await contasLigadas(env, empresa.id, ambiente);
@@ -40,14 +41,14 @@ export async function onRequestGet(contexto) {
       if (typeof contexto.waitUntil === 'function') contexto.waitUntil(tarefa); else await tarefa;
     }
     return json({
-      pronto: Boolean(config.config_id_anuncios), contas: contas.map(daTela), conta_id: conta?.id ?? null, lendo: vaiLer || Boolean(conta?.lendo),
+      pronto: Boolean(config.config_id_anuncios), autorizado: Boolean(autorizado), contas: contas.map(daTela), conta_id: conta?.id ?? null, lendo: vaiLer || Boolean(conta?.lendo),
       escolher: await oferecidas(env, empresa.id, ambiente, contas),
       ...(await painelDeAnuncios(env, { conta, companyId: empresa.id, ambiente, dias })),
     });
   } catch (erro) { return errorResponse(erro); }
 }
 
-/** Liga só as contas marcadas, e só entre as que a Meta ofereceu nesta autorização. */
+/** Liga só as contas marcadas entre as que a Meta ofereceu, ou uma pelo número, se a Meta confirmar o acesso a ela. */
 export async function onRequestPost(contexto) {
   try {
     const { env, request } = contexto;
@@ -55,7 +56,11 @@ export async function onRequestPost(contexto) {
     if (negado) return negado;
     const corpo = await readJson(request, 8_192);
     const pedidas = new Set((Array.isArray(corpo.contas) ? corpo.contas : []).slice(0, 50).map(String));
-    const lista = (await oferecidas(env, empresa.id, ambiente, [])).filter(c => pedidas.has(c.id));
+    const numero = String(corpo.numero || '').trim().replace(/^act_/i, '');
+    if (numero && !/^\d{5,20}$/.test(numero)) throw new HttpError(400, 'O número da conta de anúncios tem só algarismos.');
+    const lista = numero
+      ? [await contaPeloNumero(env, { id: numero, companyId: empresa.id, ambiente, graphVersion: (await configMeta(env)).graph_version })]
+      : (await oferecidas(env, empresa.id, ambiente, [])).filter(c => pedidas.has(c.id));
     if (!lista.length) throw new HttpError(400, 'Marque pelo menos uma conta de anúncios.');
     await env.DB.batch(lista.map(c => env.DB.prepare(
       `INSERT INTO hub_ad_accounts (authorization_id, company_id, ambiente, conta_id, nome, moeda, fuso) VALUES (?, ?, ?, ?, ?, ?, ?)
