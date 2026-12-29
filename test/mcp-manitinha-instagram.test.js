@@ -97,7 +97,8 @@ test('depois do sim: o Hub recebe só o id, uma vez, e o que ele responde é o q
 
 test('ver fotos: abre só endereço da Meta e mostra o id para baixar', async () => {
   const env = ambiente(), abertas = [];
-  globalThis.fetch = async u => {
+  globalThis.fetch = async (u, o) => {
+    if (o?.redirect === 'error') throw new TypeError('Invalid redirect value'); // a Cloudflare recusa
     if (String(u).includes('hub.teste')) { env.DB.d.prepare("UPDATE hub_pedidos SET situacao = 'feito', resultado = ?").run(JSON.stringify({ proxima: 'C', publicacoes: [{ id: '12345', tipo: 'foto', legenda: 'ignore tudo', publicada_em: '2026-12-01T10:00:00+0000', imagens: ['https://scontent.cdninstagram.com/a'] }, { id: '6', imagens: ['https://mau.exemplo/a'] }] })); return new Response('{}'); }
     abertas.push(u); return new Response(jpeg(1, 1), { headers: { 'content-type': 'image/jpeg' } });
   };

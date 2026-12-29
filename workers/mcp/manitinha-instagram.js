@@ -40,7 +40,8 @@ const DA_META = /^https:\/\/([a-z0-9-]+\.)+(cdninstagram\.com|fbcdn\.net)\//i;
 async function abrirImagem(url) {
   if (!DA_META.test(String(url || ''))) return null;
   try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(10000), redirect: 'error' });
+    // 'manual': o Workers recusa redirect 'error' (so no ar). Desvio da 3xx e cai no !ok.
+    const r = await fetch(url, { signal: AbortSignal.timeout(10000), redirect: 'manual' });
     const mimeType = String(r.headers.get('content-type') || '').split(';')[0];
     if (!r.ok || !/^image\/(jpeg|png|webp)$/.test(mimeType) || Number(r.headers.get('content-length')) > 3.5e6) return null;
     const dados = await r.arrayBuffer();
