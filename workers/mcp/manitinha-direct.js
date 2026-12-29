@@ -43,7 +43,7 @@ export async function lerDirect(env, p, textos) {
   const paginas = new Map();
   for (const m of mensagens.filter(nova)) for (let n = 1; n <= paginasLidas(lidas.get(m.id)) && fotos.size + paginas.size < MAX_FOTOS + 2; n++) {
     const segundos = Math.floor(Date.parse(`${m.ocorrido_em.replace(' ', 'T')}Z`) / 1000);
-    const arquivo = await env.CRM_ARQUIVOS?.get(`whatsapp/midia/direct:${p.conversa_id}/${segundos}-${m.id}-p${n}`).catch(() => null);
+    const arquivo = await env.CRM_ARQUIVOS?.get(`instagram/leitura/${p.conversa_id}/${segundos}-${m.id}-p${n}`).catch(() => null);
     if (!arquivo || arquivo.size > 3.5e6) break;
     const numero = fotos.size + [...paginas.values()].flat().length + 1;
     paginas.set(m.id, [...(paginas.get(m.id) || []), numero]);

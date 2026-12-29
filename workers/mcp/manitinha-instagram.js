@@ -76,7 +76,7 @@ const conversasSql = `SELECT c.id, lower(ig.username) AS perfil, c.participante_
 export const textoDoDirect = m => [m.midia_tipo ? `[${m.midia_tipo}${m.midia_nome ? `: ${m.midia_nome}` : ''}]` : m.tipo !== 'texto' ? `[${m.aviso || 'conteúdo que só abre no aplicativo'}${m.midia_nome ? ` Título: ${m.midia_nome}` : ''}]` : '', m.texto].filter(Boolean).join(' ');
 /** O que o CRM ja leu desta conversa (audio, documento, link): Map do id da mensagem no Hub para a leitura. */
 export async function leiturasDoDirect(db, conversa) {
-  const { results } = await db.prepare("SELECT id, estado, texto, motivo FROM manitinha_leituras WHERE phone = ? ORDER BY timestamp DESC LIMIT 80").bind(`direct:${conversa}`).all().catch(() => ({ results: [] }));
+  const { results } = await db.prepare("SELECT id, estado, texto, motivo FROM instagram_leituras WHERE conversa = ? ORDER BY timestamp DESC LIMIT 80").bind(conversa).all().catch(() => ({ results: [] }));
   return new Map((results || []).map(l => [Number(l.id), l]));
 }
 const PAGINAS = /(?:^|\n)paginas:([1-9])$/;

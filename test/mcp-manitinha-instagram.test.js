@@ -35,7 +35,7 @@ function ambiente() {
     CREATE TABLE manitinha_provas (id TEXT, conversa TEXT, situacao TEXT, resposta TEXT, tentou TEXT);
     CREATE TABLE manitinha_aprendizados (id TEXT, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT); CREATE TABLE manitinha_regras (id TEXT, regra TEXT, ligada INTEGER, criado_em TEXT, atualizado_em TEXT);
     CREATE TABLE whatsapp_messages (id TEXT, phone TEXT, timestamp INTEGER, from_me INTEGER); INSERT INTO whatsapp_messages VALUES ('FOTO1', '${DONO}', 1000, 0), ('FOTO2', '5592900000001', 1000, 0), ('VIDEO1', '${DONO}', 1000, 0), ('VIDEO2', '5592900000001', 1000, 0);
-    CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT, motivo TEXT);
+    CREATE TABLE instagram_leituras (conversa INTEGER, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT, motivo TEXT);
     CREATE TABLE manitinha_comentarios (id TEXT, comentario_id TEXT, perfil TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT); INSERT INTO manitinha_comentarios (id, comentario_id, perfil, situacao) VALUES ('${COM}', 'C1', 'maninhocriativos', 'aguardando_texto');
     CREATE TABLE manitinha_direct (id TEXT, conversa_id INTEGER, perfil TEXT, ultima_msg INTEGER, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, propaganda INTEGER, texto_em TEXT, enviado_em TEXT, hub_mensagem_id INTEGER);
     INSERT INTO manitinha_direct VALUES ('${ID}', 10, 'maninhocriativos', 5, 'aguardando_texto', NULL, NULL, NULL, 0, NULL, NULL, NULL), ('velho', 10, 'maninhocriativos', 1, 'enviada', 'responder', 'Oi, Ana', NULL, 0, 'x', 'x', 2);`);
@@ -122,7 +122,7 @@ test('direct: áudio e documento chegam em texto; o que não abriu vem com o mot
   const env = ambiente();
   env.DB.d.exec(`INSERT INTO hub_messages (id, conversation_id, direcao, tipo, texto, midia_tipo, midia_nome, ocorrido_em) VALUES (7, 10, 'entrada', 'texto', '', 'audio', '', '${hub(1)}'), (8, 10, 'entrada', 'texto', '', 'arquivo', 'briefing.pdf', '${hub(1)}'), (9, 10, 'entrada', 'anexo_nao_suportado', '', '', 'Bastidores', '${hub(1)}')`);
   env.DB.d.exec("UPDATE hub_messages SET aviso = 'Compartilhou um reel.' WHERE id = 9");
-  env.CRM_DB.d.exec("INSERT INTO manitinha_leituras VALUES ('direct:10', 1, '7', 'pronta', 'quero uma logo', NULL), ('direct:10', 1, '8', 'falhou', NULL, 'protegido por senha'), ('direct:11', 1, '8', 'pronta', 'de outra conversa', NULL)");
+  env.CRM_DB.d.exec("INSERT INTO instagram_leituras VALUES (10, 1, '7', 'pronta', 'quero uma logo', NULL), (10, 1, '8', 'falhou', NULL, 'protegido por senha'), ('direct:11', 1, '8', 'pronta', 'de outra conversa', NULL)");
   const { text } = await lerDirect(env, await directAberto(env.CRM_DB, ID), TEXTOS), m = JSON.parse(text).mensagens;
   assert.equal(m.find(x => x.texto === '[audio]').conteudo, 'quero uma logo'); assert.equal(m.find(x => /briefing/.test(x.texto)).nao_deu_para_abrir, 'protegido por senha');
   assert.match(m.at(-1).texto, /reel.*Bastidores/); assert.doesNotMatch(text, /de outra conversa/);
