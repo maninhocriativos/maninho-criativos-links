@@ -57,6 +57,9 @@ code { font-size: .75rem; overflow-wrap: anywhere; }
 .cartao-login .apoio { color: #a3b5d6; margin-bottom: 10px; }
 .cartao-login label { font-weight: 600; margin: 14px 0 6px; color: #ecf3ff; }
 .cartao-login input { background: rgb(6 15 38 / .7); border-color: rgb(160 200 255 / .2); color: #fff; }
+.cartao-login a.botao { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+.ou { display: flex; align-items: center; gap: 12px; margin: 22px 0 4px; font-size: .8rem; color: #8fa6d6; }
+.ou::before, .ou::after { content: ""; flex: 1; height: 1px; background: rgb(160 200 255 / .16); }
 .campo-senha { position: relative; }
 .campo-senha input { width: 100%; padding-right: 92px; }
 .campo-senha button { position: absolute; right: 4px; top: 4px; bottom: 4px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: #a3c4ff; font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; }

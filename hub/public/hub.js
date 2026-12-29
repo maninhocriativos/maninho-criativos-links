@@ -1764,7 +1764,19 @@ $('#nova-empresa').addEventListener('click', () => {
   try {
     const dados = await fetch('/api/sessao', { credentials: 'same-origin' }).then(resposta => resposta.json());
     if (dados?.autenticado) aplicarSessao(dados);
-    else mostrarLogin();
+    else {
+      mostrarLogin();
+      const motivo = {
+        crm: 'O CRM não está aberto com uma conta de administrador neste navegador. Entre nele e toque de novo.',
+        codigo: 'A entrada pelo CRM não foi concluída. Toque de novo em Entrar pelo CRM.',
+        conta: 'Sua conta do CRM ainda não tem acesso ao Hub.',
+      }[new URLSearchParams(location.search).get('entrada')];
+      if (motivo) {
+        $('#erro-login').textContent = motivo;
+        $('#erro-login').hidden = false;
+        history.replaceState(null, '', location.pathname);
+      }
+    }
   } catch {
     $('#carregando').replaceChildren(
       el('strong', { texto: 'Não foi possível falar com o servidor.' }),
