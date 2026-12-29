@@ -138,19 +138,22 @@ async function buscar(env, pedido, args) {
     parecido = true;
     [achadas, ficha, pend] = [await naConversa(false), naFicha(false), nosItens(false)];
   }
+  // O diario dos dois so entra na busca que ele faz, nunca na conversa de cliente.
+  const momentos = pedido.do_dono && !args.telefone ? ((await db.prepare("SELECT texto, criado_em FROM manitinha_diario ORDER BY criado_em DESC LIMIT 3000").all()).results || []).filter(d => bate(d.texto, !parecido) && dentro(d.criado_em)).slice(0, 15) : [];
   const naoLidos = phone ? (await db.prepare(
     `SELECT COUNT(*) AS n FROM whatsapp_messages m WHERE m.phone = ?1 AND m.timestamp >= ?2 AND m.timestamp < ?3 AND m.media ->> 'tipo' IN ('audio', 'documento')
        AND NOT EXISTS (SELECT 1 FROM manitinha_leituras l WHERE l.phone = m.phone AND l.timestamp = m.timestamp AND l.id = m.id AND l.estado = 'pronta')`
   ).bind(phone, desde ?? 0, ate ?? 99999999999).first())?.n || 0 : 0;
   const deQuem = m => (!m.from_me ? (m.phone === pedido.phone && pedido.do_dono ? 'thiago' : 'cliente') : m.autor ? 'manitinha' : 'thiago_ou_equipe');
   const geral = pedido.do_dono && !phone;
-  const nada = !achadas.length && !ficha.length && !pend.length;
+  const nada = !achadas.length && !ficha.length && !pend.length && !momentos.length;
   return JSON.stringify({
     procurei_por: palavras.join(' + '), ...(nome ? { na_conversa_de: nome } : {}),
     ...(nada ? { resultado: 'Não achei nada sobre isso. Diga que não achou. Não complete de cabeça.' } : {}),
     ...(parecido && !nada ? { cuidado: 'Nada tinha todas as palavras juntas. Isto só tem algumas: confira se é mesmo o assunto.' } : {}),
     ...(naoLidos ? { a_busca_nao_alcanca: `${naoLidos} áudios ou documentos desta conversa ainda não lidos` } : {}),
     ...(geral ? { alcance: 'Áudios antigos ainda não lidos não aparecem na busca.' } : {}),
+    ...(momentos.length ? { diario_de_voces: momentos.map(d => ({ dia: dia(d.criado_em), o_que_viveram: d.texto })) } : {}),
     ficha: ficha.slice(0, 15).map(m => ({ ...linhaDaFicha(m), ...(geral ? { cliente: m.nome || 'sem nome' } : {}) })),
     pendencias: pend.slice(0, 10).map(i => ({ ...linhaDaPendencia({ ...i, depende_de: i.depende_de || 'agenda' }), ...(i.situacao === 'feito' ? { resolvida: true } : {}) })),
     conversas: achadas.slice(0, MAX_TRECHOS).map(m => ({

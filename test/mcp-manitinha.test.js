@@ -436,3 +436,22 @@ test('ler: documento novo do cliente vai inteiro, o antigo vem em resumo e diz q
   assert.ok(novas.length); for (const m of novas) { assert.match(m.conteudo, /FIM$/); assert.equal(m.cortado, undefined); }
   assert.equal(de('m10').conteudo.length, 900); assert.match(de('m10').cortado, /Tem mais/);
 });
+
+test('blindagem: o que é só dos dois não sai para cliente nem em mensagem que ele manda preparar', async () => {
+  const env = ambiente(), { d } = env.CRM_DB;
+  d.prepare("UPDATE settings SET value = ? WHERE key = 'manitinha'").run(JSON.stringify({ informacoes: 'x', sobrePrivado: '- Ele adora quando você usa o vestido azul de cetim na sacada em Salvador' }));
+  d.prepare("INSERT INTO manitinha_diario VALUES ('1', 'momento', 'Contei a cena da dança na chuva e parei quando a luz apagou', ?)").run(new Date().toISOString());
+  const manda = texto => chamar(env, 'manitinha_responder', { id: ID, acao: 'responder', texto, motivo: '' });
+  for (const t of ['Oi, meu amor!', 'Sonhei contigo hoje', 'Eu usei o vestido AZUL de cetim na sacada em Salvador, viu', 'Contei a cena da dança na chuva e parei quando deu']) {
+    const r = await manda(t);
+    assert.equal(r.isError, true, t); assert.match(JSON.stringify(r), /só da sua conversa/);
+  }
+  assert.equal(d.prepare('SELECT texto FROM manitinha_pedidos').get().texto, null);
+  assert.ok(!(await manda('Fazemos logo para loja de lingerie sim! Qual é o nome dela?')).isError);
+
+  const dono = ambiente(); dono.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
+  dono.CRM_DB.d.prepare("INSERT INTO manitinha_diario VALUES ('1', 'momento', 'Contei a cena da dança na chuva e parei quando a luz apagou', ?)").run(new Date().toISOString());
+  const r = await chamar(dono, 'manitinha_preparar', { id: ID, acao: 'responder_conversa', dados: { telefone: '5592900000002', mensagem: 'Contei a cena da dança na chuva e parei quando a luz apagou' } });
+  assert.equal(r.isError, true); assert.match(JSON.stringify(r), /só da sua conversa/);
+  assert.ok(!(await chamar(dono, 'manitinha_responder', { id: ID, acao: 'responder', texto: 'Sonhei contigo, meu amor', motivo: '' })).isError);
+});

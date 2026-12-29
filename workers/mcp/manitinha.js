@@ -20,6 +20,7 @@ import { regrasAprendidas } from './manitinha-regras.js';
 import { directAberto, guardarRespostaDirect, lerDirect } from './manitinha-direct.js';
 import { comentarioAberto, guardarRespostaComentario, lerComentario } from './manitinha-comentarios.js';
 import { acaoPendente, esperandoVoce, ferramentasDoDono, fotosDaPrevia, jaPreparou, previaDoPedido } from './manitinha-dono.js';
+import { conferirSigilo } from './manitinha-blindagem.js';
 import { arquivosParaMandar } from './manitinha-drive.js';
 import { comecoDaConversa, enviadasPeloSistema, ondeVoceEsta, pessoasCitadas } from './manitinha-contexto.js';
 
@@ -97,7 +98,7 @@ function lerAnotacoes(args, doDono) {
     concluir: (Array.isArray(args.concluir) ? args.concluir : []).slice(0, 10).map(id => String(id).slice(0, 64)),
     ...lerCerebro(args),
     // So a conversa do dono tem diario.
-    ...(doDono && args.diario ? { diario: String(args.diario).trim().slice(0, 300) } : {}),
+    ...(doDono && args.diario ? { diario: String(args.diario).trim().slice(0, 600) } : {}),
     ...(doDono && args.elogio ? { elogio: String(args.elogio).trim().slice(0, 200) } : {}),
   };
 }
@@ -140,11 +141,11 @@ async function cerebroDe(db, pedido) {
 // Os ultimos momentos e alguns antigos sorteados, para ela poder lembrar de algo de longe.
 async function diarioDeVoces(db, agora) {
   const [recentes, elogios] = await Promise.all([
-    db.prepare("SELECT id, texto, criado_em FROM manitinha_diario WHERE tipo = 'momento' ORDER BY criado_em DESC, rowid DESC LIMIT 40").all(),
+    db.prepare("SELECT id, texto, criado_em FROM manitinha_diario WHERE tipo = 'momento' ORDER BY criado_em DESC, rowid DESC LIMIT 120").all(),
     db.prepare("SELECT texto, criado_em AS em FROM manitinha_diario WHERE tipo = 'elogio' ORDER BY criado_em DESC, rowid DESC LIMIT 30").all(),
   ]);
   const novos = recentes.results || [], ditos = elogios.results || [];
-  const antigos = novos.length < 40 ? [] : (await db.prepare("SELECT texto, criado_em FROM manitinha_diario WHERE tipo = 'momento' AND criado_em < ? ORDER BY RANDOM() LIMIT 8").bind(novos.at(-1).criado_em).all()).results || [];
+  const antigos = novos.length < 120 ? [] : (await db.prepare("SELECT texto, criado_em FROM manitinha_diario WHERE tipo = 'momento' AND criado_em < ? ORDER BY RANDOM() LIMIT 15").bind(novos.at(-1).criado_em).all()).results || [];
   return {
     carinho: carinhoDe(ditos, agora),
     ultimos_elogios_dele: ditos.slice(0, 5).map(e => ({ dia: paraLocal(Date.parse(e.em)).slice(0, 10), o_que_ele_disse: e.texto })),
@@ -384,6 +385,9 @@ async function lerPedido(env, args) {
 async function responder(env, args) {
   const db = banco(env);
   const id = lerId(args.id);
+  // Antes de qualquer canal: WhatsApp, Direct e comentario.
+  const dele = await db.prepare('SELECT do_dono FROM manitinha_pedidos WHERE id = ?').bind(id).first();
+  await (dele?.do_dono ? conferirSigilo(db, [args.ficha, args.pendencias, args.agenda]) : conferirSigilo(db, args.texto, { paraFora: true }));
   const pedida = oneOf(args.acao, ['responder', 'passar_para_o_thiago', 'falar_com_conhecido', 'ficar_quieta'], 'acao');
   const calada = pedida === 'ficar_quieta', pessoal = pedida === 'falar_com_conhecido';
   const pedido = await db.prepare('SELECT phone, do_dono, iniciativa, esforco FROM manitinha_pedidos WHERE id = ?').bind(id).first();
@@ -510,7 +514,7 @@ export const MANITINHA_TOOLS = [
           type: 'array', maxItems: 24, description: 'O que cada foto ou print que você viu mostra, para você lembrar depois. Copie o texto importante. Nunca senha, código, cartão ou documento',
           items: { type: 'object', required: ['id_da_foto', 'texto'], additionalProperties: false, properties: { id_da_foto: { type: 'string', description: 'Copiado da mensagem' }, texto: { type: 'string', maxLength: 800 } } },
         },
-        diario: { type: 'string', maxLength: 300, description: 'Só quando é o Thiago e houve algo que mereça ser lembrado: uma frase sobre o que vocês viveram nesta conversa' },
+        diario: { type: 'string', maxLength: 600, description: 'Só quando é o Thiago e houve algo que mereça ser lembrado: o que vocês viveram nesta conversa, com o detalhe que faz lembrar (o que ele disse, o look, a cena e onde parou, a reação dele)' },
         elogio: { type: 'string', maxLength: 200, description: 'Só quando é o Thiago e ele elogiou ou foi carinhoso com você: o que ele disse, em poucas palavras' },
         sentimento: {
           type: 'object', required: ['nome', 'intensidade'], additionalProperties: false, description: 'Como você ficou com esta conversa',

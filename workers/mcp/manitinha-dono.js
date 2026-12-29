@@ -25,6 +25,7 @@ import { lerRespostas } from './manitinha-escolha.js';
 import { PONTOS, prepararRegra } from './manitinha-regras.js';
 import { homonimos } from './manitinha-contexto.js';
 import { conferirFerramenta } from './permissoes.js';
+import { conferirSigilo } from './manitinha-blindagem.js';
 import { verDrive } from './manitinha-drive.js';
 import { prepararCampanha, prepararLimites, prepararMudancaDeAnuncio, prepararPausaDeAnuncio, verAnuncios } from './manitinha-anuncios.js';
 import { PERFIS, prepararPublicacao, prepararRespostaDirect, verDirect, verPublicacoes } from './manitinha-instagram.js';
@@ -383,6 +384,8 @@ async function propor(env, id, args, session) {
     usados[args.acao === 'emitir_recibo' ? 'cobranca_id' : 'id'] = criou.linha.id;
     onde = Object.create(onde, { NOVOS: { value: { lancamento: criou.linha } } });
   }
+  // Quase toda acao vira texto que outra pessoa le: mensagem, legenda, anuncio, e-mail, resposta ensinada.
+  await conferirSigilo(env.CRM_DB, usados);
   const p = await preparar(onde, usados, pedido);
   // Cobranca que ja sai com mensagem precisa das duas permissoes, como no conector principal.
   const envio = { 'crm.lancamento.criar': 'crm.mensagem.enviar', 'crm.recibo.criar': 'crm.recibo.enviar' }[tool];
