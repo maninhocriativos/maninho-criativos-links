@@ -46,6 +46,10 @@ Peça só as permissões que a configuração do Login Unificado já usa. Se a t
 
 > We use this permission to read comments on the connected account's own recent posts and reply to them. The feature is off by default and only the owner can turn it on. Questions about prices or orders are answered with an invitation to continue in Direct. Offensive comments are left for a person to handle. Comments are deleted from our database after 60 days. Without it, customer questions in comments would go unanswered.
 
+**ads_read** (só se os anúncios entrarem no envio)
+
+> We use this permission to show the owner the results of their own ad campaigns on the "Anúncios" screen: spend, impressions, link clicks, actions and conversations started, per ad and per placement. The access is read-only: the app never creates, edits or pauses ads. The numbers are aggregated, kept separate per company, and deleted when the owner disconnects the ad account. Without it, the owner could not see which ad brings conversations.
+
 **Page permissions, only if Meta lists them as dependencies**
 
 > The Instagram professional account is linked to a Facebook Page. We use this permission only to find that link and subscribe the account to message webhooks. We do not read or publish Page content.

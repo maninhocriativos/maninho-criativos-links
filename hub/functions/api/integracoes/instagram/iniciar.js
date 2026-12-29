@@ -13,7 +13,7 @@ import {
 } from '../../_hub.js';
 import { urlDoDialogo } from '../../_meta.js';
 
-const RETORNOS_PERMITIDOS = new Set(['/', '/instagram', '/perfis', '/configuracoes']);
+const RETORNOS_PERMITIDOS = new Set(['/', '/anuncios', '/instagram', '/perfis', '/configuracoes']);
 
 export async function onRequestPost({ request, env }) {
   try {
@@ -40,33 +40,38 @@ export async function onRequestPost({ request, env }) {
     const retornoPedido = text(corpo.retorno, { max: 64 });
     const retorno = RETORNOS_PERMITIDOS.has(retornoPedido) ? retornoPedido : '/instagram';
 
+    // Anúncios têm configuração de login e autorização próprias: conectar um não mexe no outro.
+    const anuncios = corpo.aplicativo === 'anuncios';
+    const configId = anuncios ? config.config_id_anuncios : config.config_id;
+    if (anuncios && !configId) throw new HttpError(409, 'Cadastre em Configurações o ID da configuração de login dos anúncios.');
+
     const state = valorAleatorio(32);
     await env.DB.prepare(`DELETE FROM hub_oauth_states WHERE expira_em <= datetime('now')`).run();
     await env.DB.prepare(
       `INSERT INTO hub_oauth_states
          (state_hash, session_id, operador, company_id, app_slug, ambiente, meta_app_id, config_id, retorno, expira_em)
-       VALUES (?, ?, ?, ?, 'instagram-direct', ?, ?, ?, ?, datetime('now', '+10 minutes'))`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+10 minutes'))`
     ).bind(
       await hashDe(state), sessao.id, sessao.email, empresa.id,
-      ambiente, config.app_id, config.config_id, retorno,
+      anuncios ? 'anuncios' : 'instagram-direct', ambiente, config.app_id, configId, retorno,
     ).run();
 
     const url = urlDoDialogo({
-      dialogoUrl: config.dialogo_url,
+      dialogoUrl: anuncios ? '' : config.dialogo_url,
       appId: config.app_id,
-      configId: config.config_id,
+      configId,
       redirectUri: endereco.redirecionamento,
       state,
       graphVersion: config.graph_version,
     });
 
-    await registrar(env, { ator: sessao.email, acao: 'iniciar_conexao_instagram', companyId: empresa.id, alvo: empresa.slug });
+    await registrar(env, { ator: sessao.email, acao: anuncios ? 'iniciar_conexao_anuncios' : 'iniciar_conexao_instagram', companyId: empresa.id, alvo: empresa.slug });
 
     return json({
       url,
       empresa: { id: empresa.id, nome: empresa.nome },
       // A interface mostra para qual empresa a conexão vai, antes de sair daqui.
-      aviso: `A conexão será vinculada a ${empresa.nome}. A senha do Instagram é digitada só na tela da Meta, nunca aqui.`,
+      aviso: `A conexão será vinculada a ${empresa.nome}. A senha é digitada só na tela da Meta, nunca aqui.`,
     });
   } catch (erro) { return errorResponse(erro); }
 }

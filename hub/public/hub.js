@@ -288,7 +288,7 @@ const ABAS = {
   '/': { secao: '#v-inicio', titulo: 'Início', glifo: GLIFOS.grade, grupo: 'Visão geral' },
   '/instagram': { secao: '#v-instagram', titulo: 'Conversas', glifo: GLIFOS.balao, grupo: 'Atendimento', cheia: true },
   '/perfis': { secao: '#v-perfis', titulo: 'Perfis do Instagram', glifo: GLIFOS.instagram, grupo: 'Integrações' },
-  '/anuncios': { secao: '#v-anuncios', titulo: 'Anúncios', glifo: GLIFOS.anuncios, grupo: 'Integrações', marcador: 'Em breve' },
+  '/anuncios': { secao: '#v-anuncios', titulo: 'Anúncios', glifo: GLIFOS.anuncios, grupo: 'Atendimento' },
   '/empresas': { secao: '#v-empresas', titulo: 'Empresas', glifo: GLIFOS.predio, grupo: 'Sistema', soPlataforma: true },
   '/configuracoes': { secao: '#v-configuracoes', titulo: 'Configurações', glifo: GLIFOS.engrenagem, grupo: 'Sistema' },
 };
@@ -344,6 +344,7 @@ function renderAba() {
   if (estado.aba === '/') carregarVisaoGeral();
   if (estado.aba === '/instagram') carregarCaixa();
   if (estado.aba === '/perfis') carregarPerfis();
+  if (estado.aba === '/anuncios') carregarAnuncios();
   if (estado.aba === '/empresas') carregarEmpresas();
   if (estado.aba === '/configuracoes') carregarConfiguracoes();
 }
@@ -454,6 +455,8 @@ function limparDadosDaEmpresa() {
   estado.perfilFiltro = 0;
   estado.mensagens = new Map();
   estado.resumo = null;
+  anuncios.conta = 0;
+  $('#ad-conteudo').replaceChildren();
   estado.filtro = '';
   $('#busca-conversa').value = '';
   $('#estatisticas').replaceChildren();
@@ -471,6 +474,7 @@ function limparDadosDaEmpresa() {
 
 function pararRelogio() {
   if (estado.relogio) { clearInterval(estado.relogio); estado.relogio = null; }
+  clearTimeout(anuncios.espera);
 }
 
 function mostrarPendencias(pendencias) {
@@ -543,7 +547,6 @@ function montarCardsApps(dados) {
   }
   for (const app of dados.aplicativos) {
     const ehInstagram = app.slug === 'instagram-direct';
-    const emBreve = app.situacao === 'em_breve';
     area.appendChild(el('article', { class: 'cartao card-app' }, [
       el('header', {}, [
         el('span', { class: `glifo${ehInstagram ? ' ig' : ''}`, 'aria-hidden': 'true', html: GLIFOS[app.icone] || GLIFOS.app }),
@@ -552,8 +555,8 @@ function montarCardsApps(dados) {
       ]),
       el('p', { class: 'apoio', texto: app.finalidade }),
       el('footer', {}, [
-        el('button', { class: 'botao', type: 'button', onclick: () => irPara(emBreve ? '/anuncios' : app.perfis ? '/instagram' : '/perfis') },
-          emBreve ? 'Ver o que vem' : (app.perfis ? 'Abrir conversas' : app.acao_rotulo)),
+        el('button', { class: 'botao', type: 'button', onclick: () => irPara(!ehInstagram ? '/anuncios' : app.perfis ? '/instagram' : '/perfis') },
+          !app.perfis ? app.acao_rotulo : ehInstagram ? 'Abrir conversas' : 'Ver anúncios'),
       ]),
     ]));
   }
@@ -598,7 +601,10 @@ function tratarRetornoDaMeta() {
   const parametros = new URLSearchParams(location.search);
   const conexao = parametros.get('conexao');
   if (!conexao) return;
-  irPara('/perfis', { substituir: true });
+  const daTelaDeAnuncios = location.pathname === '/anuncios';
+  irPara(daTelaDeAnuncios ? '/anuncios' : '/perfis', { substituir: true });
+  if (daTelaDeAnuncios && conexao === 'selecionar') { avisar('Autorização recebida. Se houver conta nova, ela aparece abaixo para você marcar.', 'ok'); return; }
+  if (conexao === 'sem_contas') { avisar('O login funcionou, mas nenhuma conta de anúncios foi liberada. Refaça e marque a conta na tela da Meta.', 'aviso'); return; }
 
   if (conexao === 'ok') avisar('Perfil conectado. Agora toque em Ligar recebimento para as mensagens começarem a chegar.', 'ok');
   // Quais perfis faltam confirmar só se sabe depois de carregar a lista: carregarPerfis avisa.
@@ -841,7 +847,7 @@ function desenharConversas() {
           el('span', { class: 'previa', texto: conversa.previa || 'Sem texto' }),
           conversa.nao_lidas ? el('span', { class: 'conta-nao-lidas', texto: conversa.nao_lidas > 99 ? '99+' : String(conversa.nao_lidas) }) : null,
         ]),
-        el('span', { class: 'perfil-dela', texto: `Em @${conversa.conta.username || conversa.conta.ig_user_id}` }),
+        el('span', { class: 'perfil-dela', texto: `Em @${conversa.conta.username || conversa.conta.ig_user_id}${conversa.anuncio ? `, veio do anúncio ${conversa.anuncio}` : ''}` }),
       ]),
     ]);
   }));
@@ -1319,6 +1325,7 @@ function cardAplicativo(dados) {
   const nome = el('input', { type: 'text', id: 'cfg-nome', value: dados.app_meta.nome, maxlength: '80', disabled: !pode });
   const appId = el('input', { type: 'text', id: 'cfg-app-id', value: dados.app_meta.app_id, inputmode: 'numeric', maxlength: '64', disabled: !pode, placeholder: 'Ex.: 1234567890123456' });
   const configId = el('input', { type: 'text', id: 'cfg-config-id', value: dados.app_meta.config_id, inputmode: 'numeric', maxlength: '64', disabled: !pode, placeholder: 'Ex.: 9876543210987654' });
+  const configAnuncios = el('input', { type: 'text', id: 'cfg-config-anuncios', value: dados.app_meta.config_id_anuncios, inputmode: 'numeric', maxlength: '64', disabled: !pode });
   const versao = el('input', { type: 'text', id: 'cfg-versao', value: dados.app_meta.graph_version, maxlength: '8', disabled: !pode });
   const dialogo = el('input', { type: 'text', id: 'cfg-dialogo', value: dados.app_meta.dialogo_url, maxlength: '1024', disabled: !pode, placeholder: 'https://… (opcional)' });
   const salvar = el('button', { class: 'botao primario', type: 'button', disabled: !pode }, 'Salvar');
@@ -1328,7 +1335,7 @@ function cardAplicativo(dados) {
     try {
       await api('/api/configuracoes', {
         metodo: 'PUT',
-        corpo: { nome: nome.value, app_id: appId.value, config_id: configId.value, graph_version: versao.value, dialogo_url: dialogo.value },
+        corpo: { nome: nome.value, app_id: appId.value, config_id: configId.value, config_id_anuncios: configAnuncios.value, graph_version: versao.value, dialogo_url: dialogo.value },
       });
       mostrarErro('');
       const sessao = await api('/api/sessao');
@@ -1350,6 +1357,7 @@ function cardAplicativo(dados) {
       campoForm('cfg-versao', 'Versão da Graph API', versao),
       campoForm('cfg-app-id', 'ID do app da Meta', appId, 'Só números. É diferente do ID da configuração.'),
       campoForm('cfg-config-id', 'ID da configuração do Login Unificado', configId, 'O “Configuration ID” da configuração de login.'),
+      campoForm('cfg-config-anuncios', 'ID da configuração de login dos anúncios', configAnuncios, 'Uma configuração só para anúncios, com permissão de leitura (ads_read). Não mexe na do Instagram.', true),
       campoForm('cfg-dialogo', 'URL do diálogo gerada pelo painel (opcional)', dialogo,
         'Se o painel da Meta gerar a URL de login, cole aqui. Sem ela o Hub monta o diálogo com client_id e config_id.', true),
     ]),
@@ -1518,6 +1526,269 @@ function cardConexoes(dados) {
     el('p', { class: 'ajuda', texto: 'Uma autorização por portfólio da Meta, por empresa. O token é decifrado só na hora de usar e nunca sai do servidor.' }),
     ...corpo,
   ]);
+}
+
+// ──────────────────────────────────────────────
+// Anúncios
+// ──────────────────────────────────────────────
+const anuncios = { dias: 30, conta: 0, agrupar: 'anuncio', dados: null, espera: null };
+const inteiro = valor => Number(valor || 0).toLocaleString('pt-BR');
+const parte = (valor, de) => (de ? `${(valor / de * 100).toLocaleString('pt-BR', { maximumFractionDigits: valor / de < 0.1 ? 1 : 0 })}%` : '');
+const plural = (n, um, varios) => `${inteiro(n)} ${n === 1 ? um : varios}`;
+
+function dinheiroDe(moeda) {
+  const formato = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: moeda || 'BRL' });
+  return centavos => (centavos === null || centavos === undefined ? '—' : formato.format(centavos / 100));
+}
+
+const SITUACAO_ANUNCIO = {
+  ACTIVE: ['ok', 'No ar'], PAUSED: ['neutro', 'Pausado'], ADSET_PAUSED: ['neutro', 'Pausado'], CAMPAIGN_PAUSED: ['neutro', 'Pausado'], ARCHIVED: ['neutro', 'Encerrado'], DELETED: ['neutro', 'Encerrado'],
+  PENDING_REVIEW: ['atencao', 'Em análise'], IN_PROCESS: ['atencao', 'Em análise'], PREAPPROVED: ['atencao', 'Em análise'], DISAPPROVED: ['ruim', 'Reprovado'], WITH_ISSUES: ['ruim', 'Com problema'], PENDING_BILLING_INFO: ['ruim', 'Falta pagamento'],
+};
+
+async function carregarAnuncios({ silencioso = false } = {}) {
+  clearTimeout(anuncios.espera);
+  const area = $('#ad-conteudo');
+  if (!silencioso) area.replaceChildren(el('p', { class: 'carregando-linha', texto: 'Carregando anúncios…' }));
+  try {
+    const dados = await api(`/api/anuncios?dias=${anuncios.dias}${anuncios.conta ? `&conta=${anuncios.conta}` : ''}`);
+    if (estado.aba !== '/anuncios') return;
+    // Nada mudou: não redesenha, para a página não pular.
+    if (!silencioso || JSON.stringify(dados) !== JSON.stringify(anuncios.dados)) { anuncios.dados = dados; desenharAnuncios(); }
+    // A Meta está sendo lida por fora: a tela confere de novo sozinha.
+    if (dados.lendo) anuncios.espera = setTimeout(() => carregarAnuncios({ silencioso: true }), 6_000);
+  } catch (falha) {
+    if (!silencioso) { area.replaceChildren(); mostrarErro(falha.message); }
+  }
+}
+
+function desenharAnuncios() {
+  const d = anuncios.dados;
+  const conta = d.contas.find(c => c.id === d.conta_id);
+  const veioAlguem = d.direct.chegaram + d.whatsapp.chegaram > 0;
+  $('#ad-apoio').textContent = !conta ? 'Gasto, cliques e as conversas que vieram de cada anúncio.'
+    : d.lendo ? 'Buscando os números na Meta. A tela se atualiza sozinha.'
+      : conta.atualizado_em ? `Números da Meta lidos em ${quando(conta.atualizado_em)}` : 'Ainda sem números desta conta.';
+  trocarFilhos($('#ad-acoes'), [
+    conta && !conta.reconectar ? el('button', { type: 'button', class: 'botao', disabled: d.lendo, onclick: lerAnunciosAgora }, d.lendo ? 'Lendo…' : 'Atualizar números') : null,
+    el('button', { type: 'button', class: `botao${conta && !conta.reconectar ? '' : ' primario'}`, disabled: !d.pronto, onclick: conectarAnuncios }, conta ? 'Reconectar' : 'Conectar anúncios'),
+  ]);
+  trocarFilhos($('#ad-conteudo'), [
+    !d.pronto ? el('div', { class: 'banner aviso', style: 'margin:0', texto: 'Falta cadastrar em Configurações o ID da configuração de login dos anúncios.' }) : null,
+    conta?.reconectar ? el('div', { class: 'banner aviso', style: 'margin:0', texto: 'A Meta deixou de aceitar esta autorização. Toque em Reconectar para voltar a atualizar.' }) : null,
+    conta?.erro && !conta.reconectar ? el('div', { class: 'banner erro', style: 'margin:0', texto: `A última leitura falhou: ${conta.erro}` }) : null,
+    d.escolher.length ? escolherContas(d.escolher) : null,
+    conta || veioAlguem ? filtrosDeAnuncio(d) : null,
+    conta ? numerosDeAnuncio(d, conta) : null,
+    conta || veioAlguem ? caminhoDaPessoa(d, Boolean(conta)) : null,
+    conta ? el('div', { class: 'ad-duas' }, [
+      cartaoDeBarras('Onde tocaram no link', 'Toques por lugar em que o anúncio apareceu.', d.locais.filter(l => l.cliques_link).slice(0, 8).map(l => ({ nome: l.nome, valor: l.cliques_link, nota: parte(l.cliques_link, d.total.cliques_link) }))),
+      cartaoDeBarras('O que fizeram no anúncio', 'A mesma pessoa pode ter feito mais de uma coisa.', d.acoes.slice().sort((x, y) => y.total - x.total).map(a => ({ nome: a.nome, valor: a.total }))),
+    ]) : null,
+    conta ? gastoPorDia(d, conta) : null,
+    conta ? tabelaDeAnuncios(d, conta) : null,
+    veioAlguem ? conversasDeAnuncio(d) : null,
+    conta ? el('p', { class: 'dica' }, [`${conta.nome}, conta ${conta.conta_id}. `, el('button', { type: 'button', class: 'link-perigo', onclick: () => desligarAnuncios(conta) }, 'Desligar esta conta')])
+      : d.escolher.length || veioAlguem ? null
+        : el('div', { class: 'cartao' }, vazio('Nenhuma conta de anúncios ligada', 'Toque em Conectar anúncios. O Hub só lê os números: não cria, não pausa e não muda campanha.', GLIFOS.anuncios)),
+  ]);
+}
+
+function filtrosDeAnuncio(d) {
+  const contas = el('select', { 'aria-label': 'Conta de anúncios', onchange: evento => { anuncios.conta = Number(evento.target.value); carregarAnuncios(); } },
+    d.contas.map(c => el('option', { value: String(c.id), selected: c.id === d.conta_id, texto: c.nome })));
+  return el('div', { class: 'ad-filtros' }, [
+    alternar('Período', [[7, '7 dias'], [30, '30 dias'], [90, '90 dias']], anuncios.dias, dias => { anuncios.dias = dias; carregarAnuncios(); }),
+    d.contas.length > 1 ? contas : null,
+  ]);
+}
+
+function alternar(rotulo, opcoes, atual, aoTrocar) {
+  return el('div', { class: 'filtro-perfis', role: 'group', 'aria-label': rotulo }, opcoes.map(([valor, nome]) =>
+    el('button', { type: 'button', 'aria-pressed': String(valor === atual), onclick: () => aoTrocar(valor) }, nome)));
+}
+
+function numerosDeAnuncio(d, conta) {
+  const dinheiro = dinheiroDe(conta.moeda), t = d.total, m = d.melhor;
+  const cartoes = [
+    ['Gasto', dinheiro(t.gasto), plural(d.anuncios.length, 'anúncio no período', 'anúncios no período')],
+    ['Toques no link', inteiro(t.cliques_link), t.cliques_link ? `${dinheiro(Math.round(t.gasto / t.cliques_link))} por toque` : 'Nenhum no período'],
+    ['Conversas iniciadas', inteiro(t.conversas), t.conversas ? `${dinheiro(Math.round(t.gasto / t.conversas))} por conversa` : 'Nenhuma no período'],
+  ];
+  return el('div', { class: 'estatisticas' }, [
+    ...cartoes.map(([rotulo, valor, nota]) => el('article', { class: 'cartao estatistica' }, [el('span', { class: 'rotulo', texto: rotulo }), el('span', { class: 'numero', texto: valor }), el('span', { class: 'nota', texto: nota })])),
+    el('article', { class: 'cartao estatistica ok' }, [
+      el('span', { class: 'rotulo', texto: 'Melhor anúncio' }),
+      el('span', { class: 'numero nome-melhor', texto: m ? m.nome : 'Ainda não dá para dizer', title: m?.nome }),
+      el('span', { class: m ? 'nota' : 'dica', texto: m ? `${dinheiro(m.valor)} por ${m.por === 'conversas' ? 'conversa' : 'toque'}, o menor custo` : 'Precisa de 3 conversas ou 20 toques' }),
+    ]),
+  ]);
+}
+
+function caminhoDaPessoa(d, temConta) {
+  const passo = (nome, valor, de) => el('li', {}, [el('span', { class: 'nome', texto: nome }), el('strong', { texto: inteiro(valor) }), el('span', { class: 'parte', texto: de === undefined ? '' : parte(valor, de) })]);
+  const coluna = (titulo, nota, passos) => el('section', { class: 'caminho' }, [el('h3', { texto: titulo }), el('ol', {}, passos), el('p', { class: 'dica', texto: nota })]);
+  const t = d.total, i = d.direct, w = d.whatsapp;
+  return el('article', { class: 'cartao' }, [
+    el('h2', { texto: 'Até onde a pessoa chegou' }),
+    el('div', { class: 'caminhos' }, [
+      temConta ? coluna('No anúncio', 'Contado pela Meta. A porcentagem é sobre a etapa de cima.', [
+        passo('Vezes que apareceu', t.impressoes), passo('Tocaram no link', t.cliques_link, t.impressoes), passo('Começaram conversa', t.conversas, t.cliques_link),
+      ]) : null,
+      coluna('No Direct do Instagram', 'Contado pelo Hub, sobre quem chegou.', [
+        passo('Chegaram', i.chegaram), passo('Receberam resposta', i.respondidas, i.chegaram), passo('Continuaram a conversa', i.continuaram, i.chegaram),
+      ]),
+      coluna('No WhatsApp', 'Contado pelo CRM, sobre quem chegou.', [
+        passo('Chegaram', w.chegaram), passo('Receberam resposta', w.respondidas, w.chegaram), passo('Continuaram a conversa', w.continuaram, w.chegaram),
+        passo('Estão nos clientes', w.clientes, w.chegaram), passo('Pagaram', w.fecharam, w.chegaram),
+      ]),
+    ]),
+  ]);
+}
+
+function cartaoDeBarras(titulo, nota, itens) {
+  const maior = Math.max(1, ...itens.map(i => i.valor));
+  return el('article', { class: 'cartao' }, [
+    el('h2', { texto: titulo }), el('p', { class: 'dica', texto: nota }),
+    itens.length ? el('ul', { class: 'barras' }, itens.map(i => el('li', {}, [
+      el('span', { class: 'nome', texto: i.nome }), el('strong', { texto: inteiro(i.valor) }), el('span', { class: 'parte', texto: i.nota || '' }),
+      el('span', { class: 'trilho', 'aria-hidden': 'true' }, el('span', { style: `width:${Math.max(1, i.valor / maior * 100)}%` })),
+    ]))) : el('p', { class: 'carregando-linha', texto: 'Nada no período.' }),
+  ]);
+}
+
+function gastoPorDia(d, conta) {
+  const dinheiro = dinheiroDe(conta.moeda), maior = Math.max(1, ...d.dias.map(x => x.gasto));
+  const data = dia => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
+  const leitura = el('p', { class: 'dica', 'aria-live': 'off', texto: 'Passe o mouse ou toque numa barra para ver o dia.' });
+  const mostrar = x => () => { leitura.textContent = `${data(x.dia)}: ${dinheiro(x.gasto)}`; };
+  return el('article', { class: 'cartao' }, [
+    el('div', { class: 'cabecalho-cartao' }, [el('h2', { texto: 'Gasto por dia' }), leitura]),
+    el('div', { class: 'colunas', role: 'img', 'aria-label': `Gasto por dia, de ${data(d.periodo.desde)} a ${data(d.periodo.ate)}. Maior dia: ${dinheiro(maior === 1 ? 0 : maior)}.` },
+      d.dias.map(x => el('span', { onpointerenter: mostrar(x), onclick: mostrar(x) }, el('i', { style: `height:${x.gasto ? Math.max(2, x.gasto / maior * 100) : 0}%` })))),
+    el('div', { class: 'colunas-datas dica' }, [el('span', { texto: data(d.periodo.desde) }), el('span', { texto: `Maior dia: ${dinheiro(maior === 1 ? 0 : maior)}` }), el('span', { texto: data(d.periodo.ate) })]),
+  ]);
+}
+
+function porCampanha(lista) {
+  const grupos = new Map();
+  for (const a of lista) {
+    const g = grupos.get(a.campanha_id || a.campanha) || { nome: a.campanha, quantos: 0, situacao: '', gasto: 0, impressoes: 0, cliques_link: 0, conversas: 0 };
+    for (const campo of ['gasto', 'impressoes', 'cliques_link', 'conversas']) g[campo] += a[campo];
+    g.quantos += 1;
+    if (!g.situacao || a.situacao === 'ACTIVE') g.situacao = a.situacao;
+    grupos.set(a.campanha_id || a.campanha, g);
+  }
+  return [...grupos.values()].map(g => ({ ...g, custo_conversa: g.conversas ? Math.round(g.gasto / g.conversas) : null, custo_clique: g.cliques_link ? Math.round(g.gasto / g.cliques_link) : null }))
+    .sort((a, b) => b.gasto - a.gasto);
+}
+
+function tabelaDeAnuncios(d, conta) {
+  const dinheiro = dinheiroDe(conta.moeda), porAnuncio = anuncios.agrupar === 'anuncio';
+  const linhas = porAnuncio ? d.anuncios : porCampanha(d.anuncios);
+  const miniatura = a => {
+    const no = el('span', { class: 'ad-foto', 'aria-hidden': 'true', html: GLIFOS.anuncios });
+    if (a.miniatura) { const foto = el('img', { src: a.miniatura, alt: '', loading: 'lazy' }); foto.addEventListener('error', () => foto.remove()); no.appendChild(foto); }
+    return no;
+  };
+  return el('article', { class: 'cartao' }, [
+    el('div', { class: 'cabecalho-cartao' }, [
+      el('h2', { texto: porAnuncio ? 'Anúncios' : 'Campanhas' }),
+      alternar('Ver por', [['anuncio', 'Anúncios'], ['campanha', 'Campanhas']], anuncios.agrupar, valor => { anuncios.agrupar = valor; desenharAnuncios(); }),
+    ]),
+    el('p', { class: 'dica', texto: porAnuncio ? (d.total.conversas ? 'Do menor custo por conversa para o maior.' : 'Do menor custo por toque para o maior.') : 'Da que mais gastou para a que menos gastou.' }),
+    !linhas.length ? el('p', { class: 'carregando-linha', texto: 'Nenhum anúncio rodou no período.' })
+      : el('div', { class: 'rola', tabindex: '0', role: 'region', 'aria-label': 'Tabela de anúncios' }, el('table', { class: 'tabela-anuncios' }, [
+        el('thead', {}, el('tr', {}, [porAnuncio ? 'Anúncio' : 'Campanha', 'Situação', 'Gasto', 'Apareceu', 'Toques', 'Por toque', 'Conversas', 'Por conversa'].map(t => el('th', { scope: 'col', texto: t })))),
+        el('tbody', {}, linhas.map(a => {
+          const [tom, nome] = SITUACAO_ANUNCIO[a.situacao] || ['neutro', 'Sem informação'];
+          return el('tr', {}, [
+            el('th', { scope: 'row' }, el('div', { class: 'ad-nome' }, [
+              porAnuncio ? miniatura(a) : null,
+              el('div', {}, [
+                a.link ? el('a', { href: a.link, target: '_blank', rel: 'noopener noreferrer', texto: a.nome, title: 'Ver o anúncio' }) : el('span', { texto: a.nome }),
+                el('small', { texto: porAnuncio ? a.campanha : plural(a.quantos, 'anúncio', 'anúncios') }),
+              ]),
+              porAnuncio && d.melhor?.ad_id === a.ad_id ? el('span', { class: 'selo ok', texto: 'Melhor' }) : null,
+            ])),
+            el('td', {}, el('span', { class: `selo ${tom}`, texto: nome })),
+            ...[dinheiro(a.gasto), inteiro(a.impressoes), inteiro(a.cliques_link), dinheiro(a.custo_clique), inteiro(a.conversas), dinheiro(a.custo_conversa)].map(t => el('td', { texto: t })),
+          ]);
+        })),
+      ])),
+  ]);
+}
+
+/** Direct abre aqui; WhatsApp fica no CRM, e para cá vem só a contagem. */
+function conversasDeAnuncio(d) {
+  const ETAPA = { chegou: ['atencao', 'Sem resposta'], respondida: ['info', 'Respondida'], continuou: ['ok', 'Continuou'] };
+  return el('div', { class: 'ad-duas' }, [
+    el('article', { class: 'cartao' }, [
+      el('h2', { texto: 'Direct: quem veio de anúncio' }),
+      el('p', { class: 'dica', texto: d.direct.chegaram > d.direct.conversas.length ? `As ${d.direct.conversas.length} mais recentes de ${inteiro(d.direct.chegaram)}. Toque para abrir a conversa.` : 'Toque para abrir a conversa.' }),
+      d.direct.conversas.length ? el('div', { class: 'ad-conversas' }, d.direct.conversas.map(c => el('button', { type: 'button', class: 'item-conversa', onclick: () => { irPara('/instagram'); abrirConversa(c.id); } }, [
+        avatarDe(c),
+        el('span', { class: 'corpo' }, [el('span', { class: 'quem', texto: c.nome }), el('span', { class: 'previa', texto: c.anuncio }), el('span', { class: 'perfil-dela', texto: `${quando(c.chegou_em)}, em @${c.perfil}` })]),
+        el('span', { class: `selo ${ETAPA[c.etapa][0]}`, texto: ETAPA[c.etapa][1] }),
+      ]))) : el('p', { class: 'carregando-linha', texto: 'Ninguém no período.' }),
+    ]),
+    el('article', { class: 'cartao' }, [
+      el('h2', { texto: 'WhatsApp: quem veio de anúncio' }),
+      el('p', { class: 'dica', texto: 'As conversas ficam no CRM, com o anúncio de origem no alto da conversa.' }),
+      d.whatsapp.por_anuncio.length ? el('ul', { class: 'ad-whats' }, d.whatsapp.por_anuncio.map(x => el('li', {}, [
+        el('span', { class: 'nome', texto: x.nome }), el('strong', { texto: plural(x.chegaram, 'pessoa', 'pessoas') }),
+        el('span', { class: 'dica', texto: `${plural(x.respondidas, 'respondida', 'respondidas')}, ${plural(x.clientes, 'já é cliente', 'já são clientes')}, ${plural(x.fecharam, 'pagou', 'pagaram')}` }),
+      ]))) : el('p', { class: 'carregando-linha', texto: 'Ninguém no período.' }),
+    ]),
+  ]);
+}
+
+function escolherContas(contas) {
+  const lista = el('div', { class: 'escolhas' }, contas.map(c => el('div', { class: 'escolha' }, [
+    el('input', { type: 'checkbox', id: `conta-ad-${c.id}`, value: c.id }),
+    el('label', { for: `conta-ad-${c.id}`, texto: `${c.nome || 'Conta sem nome'} (${c.id})` }),
+  ])));
+  const ligar = el('button', { type: 'button', class: 'botao primario' }, 'Ligar contas marcadas');
+  ligar.addEventListener('click', async () => {
+    const marcadas = [...lista.querySelectorAll('input:checked')].map(i => i.value);
+    if (!marcadas.length) { avisar('Marque pelo menos uma conta.', 'aviso'); return; }
+    ligar.disabled = true;
+    try {
+      await api('/api/anuncios', { metodo: 'POST', corpo: { contas: marcadas } });
+      avisar('Conta ligada. Os números dos últimos 90 dias estão sendo lidos.', 'ok');
+      carregarAnuncios();
+    } catch (falha) { mostrarErro(falha.message); ligar.disabled = false; }
+  });
+  return el('article', { class: 'cartao destaque-cartao', style: 'margin:0' }, [
+    el('h2', { texto: 'Quais contas de anúncios são desta empresa?' }),
+    el('p', { class: 'apoio', texto: 'Marque só as que pertencem a ela. Nada é ligado sozinho.' }), lista, ligar,
+  ]);
+}
+
+async function conectarAnuncios() {
+  try {
+    const dados = await api('/api/integracoes/instagram/iniciar', { metodo: 'POST', corpo: { aplicativo: 'anuncios', retorno: '/anuncios' } });
+    window.location.assign(dados.url);
+  } catch (falha) { mostrarErro(falha.message); }
+}
+
+async function lerAnunciosAgora() {
+  avisar('');
+  mostrarErro('');
+  try {
+    await comEspera($('#ad-acoes'), () => api('/api/anuncios', { metodo: 'PUT', corpo: { conta_id: anuncios.dados.conta_id } }));
+  } catch (falha) { mostrarErro(falha.message); }
+  carregarAnuncios({ silencioso: true });
+}
+
+async function desligarAnuncios(conta) {
+  if (!confirm(`Desligar ${conta.nome}? Os números dela somem do Hub. Na Meta nada muda.`)) return;
+  try {
+    await api('/api/anuncios', { metodo: 'DELETE', corpo: { conta_id: conta.id } });
+    anuncios.conta = 0;
+    avisar('Conta desligada.', 'ok');
+    carregarAnuncios();
+  } catch (falha) { mostrarErro(falha.message); }
 }
 
 // ──────────────────────────────────────────────

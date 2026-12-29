@@ -152,6 +152,13 @@ export async function onRequestPost(contexto) {
       ).bind(conta.id, evento.participanteId).first();
       if (!conversa) continue;
 
+      // De qual anúncio a pessoa veio. Perdeu agora, a Meta não conta de novo.
+      if (evento.anuncio) {
+        await env.DB.prepare(
+          'INSERT OR IGNORE INTO hub_ad_entradas (conversation_id, company_id, mid, ad_id, titulo, ocorrido_em) VALUES (?, ?, ?, ?, ?, ?)'
+        ).bind(conversa.id, conta.company_id, evento.mid, evento.anuncio.ad_id, evento.anuncio.titulo, evento.ocorridoEm).run();
+      }
+
       // Quem tem CRM próprio não guarda histórico aqui: o texto vai no evento
       // e no banco do Hub fica só a impressão dele, que basta para barrar
       // duplicata e reconciliar o eco.

@@ -164,8 +164,8 @@ são simuladas; nenhum teste toca a rede.
    exibe mídia. Responder mídia também não está no primeiro ciclo.
 2. **Alerta em tempo real**: a caixa de entrada atualiza por consulta periódica
    (20 s) enquanto a aba está visível, não por push.
-3. **Anúncios**: só o card "Em breve". Nenhuma permissão de anúncios é pedida e a
-   API de Marketing não é acionada.
+3. **Anúncios**: tela pronta (`_anuncios.js`, `anuncios.js`), só leitura (`ads_read`), com
+   configuração de login própria (`config_id_anuncios`). Falta conectar uma conta real.
 4. **Clientes externos**: a conexão só vale depois de o app estar *Live* na Meta,
    com acesso avançado e as aprovações que ela exigir. Em desenvolvimento, os
    testes ficam restritos às funções autorizadas no app.

@@ -18,6 +18,7 @@ import {
 import { contextoDaTransacao, registrarAuditoria } from '../../_instalacoes.js';
 import { contextoDoToken } from '../../_instagram.js';
 import { consultarMe, limparParaLog, listarContasAtribuidas, trocarCodePorToken } from '../../_meta.js';
+import { listarContasDeAnuncio } from '../../_anuncios.js';
 import { externoLiberado, registrarBloqueio } from '../../_seguranca.js';
 
 /** Volta para uma página interna limpa. Só sinalizadores, nunca segredo. */
@@ -106,7 +107,7 @@ async function callbackDoPainel({ request, env, stateHash, code, erroMeta }) {
       return voltar(env, '/instagram', { conexao: 'erro', motivo });
     }
     registro = await env.DB.prepare(
-      `SELECT state_hash, session_id, operador, company_id, ambiente, meta_app_id, config_id, retorno
+      `SELECT state_hash, session_id, operador, company_id, app_slug, ambiente, meta_app_id, config_id, retorno
          FROM hub_oauth_states WHERE state_hash = ?`
     ).bind(stateHash).first();
   } catch (erro) {
@@ -123,9 +124,11 @@ async function callbackDoPainel({ request, env, stateHash, code, erroMeta }) {
   }
 
   const retorno = registro.retorno || '/instagram';
+  const anuncios = registro.app_slug === 'anuncios';
+  const acao = anuncios ? 'conectar_anuncios' : 'conectar_instagram';
 
   if (erroMeta) {
-    await registrar(env, { ator: sessao.email, acao: 'conectar_instagram', companyId: registro.company_id, resultado: 'cancelado' });
+    await registrar(env, { ator: sessao.email, acao, companyId: registro.company_id, resultado: 'cancelado' });
     return voltar(env, retorno, { conexao: 'cancelado' });
   }
   if (!code) {
@@ -157,28 +160,29 @@ async function callbackDoPainel({ request, env, stateHash, code, erroMeta }) {
 
     const me = await consultarMe(env, { token, graphVersion: config.graph_version });
     const portfolio = String(me?.client_business_id || '');
-    const contas = await listarContasAtribuidas(env, { token, graphVersion: config.graph_version });
+    const contas = await (anuncios ? listarContasDeAnuncio : listarContasAtribuidas)(env, { token, graphVersion: config.graph_version });
+    const configId = registro.config_id;
 
     const existente = await env.DB.prepare(
       `SELECT id FROM hub_authorizations
-        WHERE company_id = ? AND app_slug = 'instagram-direct' AND ambiente = ? AND client_business_id = ?`
-    ).bind(empresa.id, ambiente, portfolio).first();
+        WHERE company_id = ? AND app_slug = ? AND ambiente = ? AND client_business_id = ?`
+    ).bind(empresa.id, registro.app_slug, ambiente, portfolio).first();
 
     const autorizacaoId = existente?.id ?? (await env.DB.prepare(
       `INSERT INTO hub_authorizations
          (company_id, app_slug, ambiente, meta_app_id, config_id, client_business_id,
           token_cifra, token_iv, token_versao_chave, token_aad, token_origem, token_expira_em,
           status, validado_em, criado_por, origem_fluxo)
-       VALUES (?, 'instagram-direct', ?, ?, ?, ?, '', '', 1, '', 'login', ?, 'autorizado', datetime('now'), ?, 'painel')
+       VALUES (?, ?, ?, ?, ?, ?, '', '', 1, '', 'login', ?, 'autorizado', datetime('now'), ?, 'painel')
        RETURNING id`
-    ).bind(empresa.id, ambiente, config.app_id, config.config_id, portfolio, expiraEm, sessao.email).first())?.id;
+    ).bind(empresa.id, registro.app_slug, ambiente, config.app_id, configId, portfolio, expiraEm, sessao.email).first())?.id;
 
     if (!autorizacaoId) throw new HttpError(500, 'Não foi possível registrar a conexão.');
 
     const cifrado = await cifrar(env, token, contextoDoToken({
       id: autorizacaoId, ambiente, meta_app_id: config.app_id, company_id: empresa.id,
     }));
-    const oferecidos = contas.map(conta => ({ id: conta.id, username: conta.username }));
+    const oferecidos = anuncios ? contas : contas.map(conta => ({ id: conta.id, username: conta.username }));
 
     await env.DB.prepare(
       `UPDATE hub_authorizations
@@ -189,8 +193,14 @@ async function callbackDoPainel({ request, env, stateHash, code, erroMeta }) {
         WHERE id = ?`
     ).bind(
       cifrado.cifra, cifrado.iv, cifrado.versao_chave, cifrado.aad, expiraEm,
-      config.app_id, config.config_id, JSON.stringify(oferecidos), autorizacaoId,
+      config.app_id, configId, JSON.stringify(oferecidos), autorizacaoId,
     ).run();
+
+    // Nenhuma conta de anúncio entra sozinha, nem sendo a única: a tela da Meta pode abrir no portfólio de um cliente.
+    if (anuncios) {
+      await registrar(env, { ator: sessao.email, acao, companyId: empresa.id, resultado: contas.length ? 'ok' : 'sem_contas', detalhe: `${contas.length} contas oferecidas` });
+      return voltar(env, retorno, { conexao: contas.length ? 'selecionar' : 'sem_contas' });
+    }
 
     if (!contas.length) {
       await registrar(env, { ator: sessao.email, acao: 'conectar_instagram', companyId: empresa.id, resultado: 'sem_perfis' });
@@ -221,7 +231,7 @@ async function callbackDoPainel({ request, env, stateHash, code, erroMeta }) {
     return voltar(env, retorno, { conexao: 'ok', autorizacao: autorizacaoId });
   } catch (erro) {
     diagnostico(erro?.message, { status: erro?.status ?? 500 });
-    await registrar(env, { ator: sessao.email, acao: 'conectar_instagram', companyId: registro.company_id, resultado: 'erro' });
+    await registrar(env, { ator: sessao.email, acao, companyId: registro.company_id, resultado: 'erro' });
     return voltar(env, retorno, { conexao: 'erro', motivo: 'falha_na_troca' });
   }
 }

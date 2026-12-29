@@ -57,6 +57,7 @@ export async function onRequestGet({ request, env }) {
         nome: config.nome,
         app_id: config.app_id,
         config_id: config.config_id,
+        config_id_anuncios: config.config_id_anuncios,
         graph_version: config.graph_version,
         dialogo_url: config.dialogo_url || '',
         atualizado_em: config.atualizado_em || null,
@@ -94,6 +95,9 @@ export async function onRequestPut({ request, env }) {
     const configId = text(corpo.config_id, { max: 64 });
     if (appId && !/^\d{5,}$/.test(appId)) throw new HttpError(400, 'O ID do app da Meta é só números.');
     if (configId && !/^\d{5,}$/.test(configId)) throw new HttpError(400, 'O ID da configuração do Login Unificado é só números.');
+    const configAnuncios = text(corpo.config_id_anuncios, { max: 64 });
+    if (configAnuncios && !/^\d{5,}$/.test(configAnuncios)) throw new HttpError(400, 'O ID da configuração de anúncios é só números.');
+    if (configAnuncios && [appId, configId].includes(configAnuncios)) throw new HttpError(400, 'A configuração de anúncios é outra, separada da do Instagram. Confira no painel da Meta.');
     if (appId && configId && appId === configId) {
       throw new HttpError(400, 'O ID do app e o ID da configuração do Login Unificado são diferentes. Confira no painel da Meta.');
     }
@@ -103,10 +107,10 @@ export async function onRequestPut({ request, env }) {
 
     await env.DB.prepare(
       `UPDATE hub_meta_app
-          SET nome = ?, app_id = ?, config_id = ?, graph_version = ?, dialogo_url = ?,
+          SET nome = ?, app_id = ?, config_id = ?, config_id_anuncios = ?, graph_version = ?, dialogo_url = ?,
               atualizado_em = datetime('now'), atualizado_por = ?
         WHERE ambiente = ?`
-    ).bind(nome, appId, configId, graphVersion, dialogoUrl, sessao.email, ambienteAtual(env)).run();
+    ).bind(nome, appId, configId, configAnuncios, graphVersion, dialogoUrl, sessao.email, ambienteAtual(env)).run();
 
     await registrar(env, { ator: sessao.email, acao: 'configurar_app_meta', alvo: ambienteAtual(env) });
     return json({ ok: true, app_meta: await configMeta(env) });

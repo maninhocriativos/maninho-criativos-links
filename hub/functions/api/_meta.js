@@ -29,6 +29,7 @@ export const USOS = [
   { permissao: 'instagram_manage_messages', titulo: 'Conversar no Direct', para: 'Receber as mensagens e responder dentro de 24 horas.' },
   { permissao: 'instagram_content_publish', titulo: 'Publicar', para: 'Pôr no ar foto, story e reel que o dono aprovou.' },
   { permissao: 'instagram_manage_comments', titulo: 'Comentários', para: 'Ler e responder comentários nas publicações do próprio perfil.' },
+  { permissao: 'ads_read', titulo: 'Anúncios, só leitura', para: 'Mostrar gasto, cliques e resultado das campanhas da própria empresa. Autorizado à parte.' },
 ];
 
 /** Normaliza a versão da Graph API. Aceita "27.0", "v27.0" e devolve "v27.0". */
@@ -85,7 +86,7 @@ export function limparParaLog(texto) {
     .slice(0, 400);
 }
 
-async function chamarGraph(env, { metodo = 'GET', caminho, graphVersion, token, params = {}, corpo = null, host = HOST_GRAPH }) {
+export async function chamarGraph(env, { metodo = 'GET', caminho, graphVersion, token, params = {}, corpo = null, host = HOST_GRAPH }) {
   const url = new URL(`${host}/${versaoGraph(graphVersion)}${caminho}`);
   for (const [chave, valor] of Object.entries(params)) {
     if (valor !== undefined && valor !== null && valor !== '') url.searchParams.set(chave, String(valor));
@@ -412,14 +413,20 @@ export function normalizarEventos(payload) {
       const participanteId = echo ? destinatario : remetente;
       if (!igUserId || !participanteId) continue;
 
+      // Veio de um anúncio: só esta mensagem conta isso. A documentação mostra o dado nos dois lugares.
+      const veio = mensagem?.referral || item?.referral;
+      const anuncio = !echo && veio && (veio.source === 'ADS' || veio.ad_id)
+        ? { ad_id: curto(veio.ad_id, 40), titulo: curto(veio.ads_context_data?.ad_title, 200) } : null;
+
       if (!mensagem) {
         eventos.push({
+          anuncio,
           igUserId, participanteId, direcao: 'entrada', echo,
           tipo: 'evento_nao_suportado',
           eventoId: String(item?.timestamp || '') + ':' + participanteId,
           mid: `evento:${item?.timestamp || Date.now()}:${participanteId}`,
           texto: '',
-          aviso: 'Evento do Direct ainda sem suporte nesta versão. Veja no aplicativo do Instagram.',
+          aviso: anuncio ? 'Abriu a conversa por um anúncio.' : 'Evento do Direct ainda sem suporte nesta versão. Veja no aplicativo do Instagram.',
           ocorridoEm: instante(item?.timestamp),
         });
         continue;
@@ -454,6 +461,7 @@ export function normalizarEventos(payload) {
         const meuTexto = indice ? '' : texto;
         eventos.push({
           ...comum,
+          anuncio: indice ? null : anuncio,
           tipo: parte.aviso && !meuTexto ? 'anexo_nao_suportado' : 'texto',
           eventoId: indice ? `${mid}#${indice}` : mid,
           mid: indice ? `${mid}#${indice}` : mid,

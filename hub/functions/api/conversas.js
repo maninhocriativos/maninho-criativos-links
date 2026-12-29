@@ -34,7 +34,7 @@ export async function onRequestGet(contexto) {
     const linhas = await env.DB.prepare(
       `SELECT c.id, c.participante_id, c.participante_nome, c.participante_username,
               c.participante_foto, c.foto_chave, c.perfil_atualizado_em, c.ultima_mensagem_em, c.ultima_entrada_em,
-              c.nao_lidas, ig.id AS conta_id, ig.username, ig.ig_user_id, ig.status AS conta_status,
+              c.nao_lidas, (SELECT COALESCE(NULLIF(e.titulo, ''), 'sem título') FROM hub_ad_entradas e WHERE e.conversation_id = c.id ORDER BY e.id DESC LIMIT 1) AS anuncio, ig.id AS conta_id, ig.username, ig.ig_user_id, ig.status AS conta_status,
               (SELECT texto FROM hub_messages m WHERE m.conversation_id = c.id ORDER BY m.ocorrido_em DESC, m.id DESC LIMIT 1) AS previa,
               (SELECT tipo FROM hub_messages m WHERE m.conversation_id = c.id ORDER BY m.ocorrido_em DESC, m.id DESC LIMIT 1) AS previa_tipo,
               (SELECT aviso FROM hub_messages m WHERE m.conversation_id = c.id ORDER BY m.ocorrido_em DESC, m.id DESC LIMIT 1) AS previa_aviso,
@@ -70,6 +70,7 @@ export async function onRequestGet(contexto) {
         },
         ultima_mensagem_em: linha.ultima_mensagem_em,
         nao_lidas: linha.nao_lidas,
+        anuncio: linha.anuncio || '',
         previa: previaDe(linha),
         previa_midia: linha.previa_midia || '',
         previa_sua: linha.previa_direcao === 'saida',

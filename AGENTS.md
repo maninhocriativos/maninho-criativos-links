@@ -294,6 +294,13 @@ Testes: `test/hub-cripto`, `hub-oauth`, `hub-webhook`, `hub-mensagens` (80 teste
 - Nome e foto de quem escreve são copiados (`_perfis.js`, `foto/[id].js`); o CRM avisa o que falta por `POST /api/interno/perfis`, que não recebe nem devolve dado.
 - **O que não pode mudar, por ser regra da Meta:** story em que marcam a conta nunca é copiado, só o link; mensagem apagada perde o conteúdo aqui; no Instagram ela se apresenta só como "Manitinha, da Maninho Criativos" (decisão do dono, 2026-12-29), mas **nunca diz que é gente e confirma que é virtual a quem perguntar**: a Meta proíbe enganar e só obriga o aviso inicial quando a lei exige; nada fora das 24 h; comentário some em 60 dias.
 - As páginas de privacidade, termos e exclusão descrevem isso. Mudou o tratamento de dados? Mude as páginas junto.
+- **Anúncios (2026-12-29, código pronto; falta publicar e conectar a conta real).** Tela `/anuncios`: gasto, toques, conversas, melhor anúncio (menor custo por conversa, com mínimo de 3; senão por toque, mínimo de 20), etapas, lugares, ações, gasto por dia, por anúncio e por campanha. Migração `0034`.
+  - **Mesmo aplicativo, autorização à parte:** `app_slug = 'anuncios'`, `config_id_anuncios` e `ads_read`, só leitura. Não mexe na autorização do Direct. Nenhuma conta de anúncios é ligada sozinha.
+  - Caso de uso na Meta: "Mensurar dados de desempenho do anúncio com a API de Marketing". **Depois de adicionado não sai do aplicativo**; peça o ok do dono antes.
+  - A leitura refaz os últimos 28 dias, porque a Meta corrige os números; dinheiro em centavos. "Onde tocaram" só existe somado, nunca por pessoa.
+  - **De qual anúncio a pessoa veio** só chega na primeira mensagem (`referral`) e não dá para recuperar depois. No WhatsApp quem guarda é o CRM (`whatsapp_anuncios`), e para cá vem só a contagem (`hub_ad_whatsapp`), sem telefone. Instagram e WhatsApp aparecem separados.
+  - No celular (até 640px), Gasto e Melhor anúncio ocupam a linha inteira e a tabela rola para o lado, sem miniatura. Barras de uma cor só, com o valor escrito ao lado.
+  - Não confirmado com conta real: miniatura e link do anúncio só com `ads_read`, e o formato do `referral`. Testes: `test/hub-anuncios.test.js`.
 - Material do App Review: [hub/REVISAO-META.md](hub/REVISAO-META.md). O dono é quem envia. Decisão dele (2026-12-29): verificação e envio só quando o aplicativo estiver 100%; não cobrar antes. Direct de um perfil de fora já chega e a resposta sai (visto no banco em 2026-12-29, no @maninhocriativos): não afirme que só chega depois da aprovação. O envio à Meta é para poder comercializar.
 
 ## 7.4 Maninho Hub multiempresa: cada CRM conecta o próprio Instagram

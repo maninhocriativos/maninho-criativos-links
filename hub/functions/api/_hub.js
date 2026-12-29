@@ -235,10 +235,10 @@ export async function trocarEmpresa(env, sessao, companyId) {
 export async function configMeta(env) {
   const ambiente = ambienteAtual(env);
   const linha = await env.DB.prepare(
-    `SELECT ambiente, nome, app_id, config_id, graph_version, dialogo_url, atualizado_em, atualizado_por
+    `SELECT ambiente, nome, app_id, config_id, config_id_anuncios, graph_version, dialogo_url, atualizado_em, atualizado_por
        FROM hub_meta_app WHERE ambiente = ?`
   ).bind(ambiente).first();
-  return linha || { ambiente, nome: 'Maninho Hub', app_id: '', config_id: '', graph_version: 'v27.0', dialogo_url: '' };
+  return linha || { ambiente, nome: 'Maninho Hub', app_id: '', config_id: '', config_id_anuncios: '', graph_version: 'v27.0', dialogo_url: '' };
 }
 
 /**
