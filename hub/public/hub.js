@@ -659,7 +659,10 @@ async function carregarInstagram() {
 
     montarConfirmacao(dados.aguardando_confirmacao, ehGestor);
     montarPerfis(dados.perfis, ehGestor);
-    $('#direct-conta').textContent = dados.perfis.length
+    // Com mais de um perfil a lista mistura as conversas de todos: o nome de um
+    // só no título faria parecer que tudo chegou nele.
+    estado.variosPerfis = dados.perfis.length > 1;
+    $('#direct-conta').textContent = dados.perfis.length === 1
       ? `@${dados.perfis[0].username || dados.perfis[0].ig_user_id}`
       : 'Conversas';
     await carregarConversas();
@@ -857,6 +860,9 @@ function desenharConversas() {
           conversa.previa_sua ? el('span', { class: 'previa-sua', texto: 'Você: ' }) : null,
           document.createTextNode(previa),
         ]),
+        estado.variosPerfis
+          ? el('span', { class: 'previa', texto: `em @${conversa.conta.username || conversa.conta.ig_user_id}` })
+          : null,
       ]),
       el('span', { class: 'lado' }, [
         el('span', { class: 'hora', texto: horaCurta(conversa.ultima_mensagem_em) }),
