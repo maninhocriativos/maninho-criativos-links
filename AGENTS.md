@@ -288,7 +288,7 @@ Testes: `test/hub-cripto`, `hub-oauth`, `hub-webhook`, `hub-mensagens` (80 teste
 
 **Redesenho e regras da Meta (2026-12-29, publicado).**
 - O painel tem a cara do CRM: cores claro/escuro em variáveis, Montserrat local, menu em grupos, chave `tema` em `tema.js`. Trocou `hub.css` ou `hub.js`? Aumente o `?v=`.
-- **Sessão de 30 dias, renovada a cada visita** (`renovarSessao`; pronto em 2026-12-29, falta publicar); trocar a senha ou desligar a conta derruba (`sessaoAtual`). Senha recusada mostra o motivo do servidor: antes a tela trocava por "sessão expirou".
+- **Sessão de 30 dias, renovada a cada visita** (`renovarSessao`; publicado em 2026-12-29); trocar a senha ou desligar a conta derruba (`sessaoAtual`). Senha recusada mostra o motivo do servidor: antes a tela trocava por "sessão expirou".
 - Nome e foto de quem escreve são copiados (`_perfis.js`, `foto/[id].js`); o CRM avisa o que falta por `POST /api/interno/perfis`, que não recebe nem devolve dado.
 - **O que não pode mudar, por ser regra da Meta:** story em que marcam a conta nunca é copiado, só o link; mensagem apagada perde o conteúdo aqui; no Instagram ela se apresenta só como "Manitinha, da Maninho Criativos" (decisão do dono, 2026-12-29), mas **nunca diz que é gente e confirma que é virtual a quem perguntar**: a Meta proíbe enganar e só obriga o aviso inicial quando a lei exige; nada fora das 24 h; comentário some em 60 dias.
 - As páginas de privacidade, termos e exclusão descrevem isso. Mudou o tratamento de dados? Mude as páginas junto.
