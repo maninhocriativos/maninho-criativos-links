@@ -178,6 +178,18 @@ test('a caixa do dono nao mostra nem alcanca conversa de cliente', async () => {
   assert.equal(lista.conversas.length, 2, 'só as duas da Maninho');
   assert.ok(!lista.conversas.some(c => c.id === conversas.b));
 
+  // Perfil ligado que ainda não recebeu nada também vira aba; o desligado e o de outra empresa, não.
+  const { username, ...base } = await env.DB.prepare('SELECT * FROM hub_ig_accounts WHERE company_id = ? LIMIT 1').bind(interna).first();
+  const novo = { ...base, id: 990, ig_user_id: '990', username: 'perfil.sem.conversa' };
+  for (const conta of [novo, { ...novo, id: 991, ig_user_id: '991', username: 'desligado', status: 'desconectado' }]) {
+    await env.DB.prepare(`INSERT INTO hub_ig_accounts (${Object.keys(conta).join(', ')}) VALUES (${Object.keys(conta).map(() => '?').join(', ')})`).bind(...Object.values(conta)).run();
+  }
+  const { perfis } = await (await lerConversas({ request: pedido('/api/conversas', { sessao }), env })).json();
+  assert.ok(perfis.some(p => p.username === 'perfil.sem.conversa'));
+  assert.ok(!perfis.some(p => p.username === 'desligado'));
+  const daEmpresa = await env.DB.prepare("SELECT COUNT(*) AS n FROM hub_ig_accounts WHERE company_id = ? AND status <> 'desconectado'").bind(interna).first();
+  assert.equal(perfis.length, daEmpresa.n);
+
   const leitura = await lerMensagens({
     request: pedido(`/api/conversas/${conversas.b}/mensagens`, { sessao }),
     env, params: { id: String(conversas.b) },

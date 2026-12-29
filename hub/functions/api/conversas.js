@@ -48,6 +48,12 @@ export async function onRequestGet(contexto) {
         LIMIT 100`
     ).bind(empresa.id, ambiente, perfilFiltro, perfilFiltro).all();
 
+    // Todos os perfis ligados, mesmo os que ainda não receberam nada: são as abas da tela.
+    const { results: perfis } = await env.DB.prepare(
+      `SELECT ig.id, ig.username, ig.ig_user_id FROM hub_ig_accounts ig
+        WHERE ig.company_id = ? AND ig.ambiente = ? AND ig.status <> 'desconectado' ORDER BY ig.id`
+    ).bind(empresa.id, ambiente).all();
+
     const conversas = (linhas.results || []).map(linha => {
       const janela = dentroDaJanela(linha.ultima_entrada_em);
       return {
@@ -76,6 +82,7 @@ export async function onRequestGet(contexto) {
       empresa: { id: empresa.id, nome: empresa.nome, papel: empresa.papel },
       ambiente,
       janela_horas: JANELA_PADRAO_HORAS,
+      perfis: perfis || [],
       conversas,
     });
 

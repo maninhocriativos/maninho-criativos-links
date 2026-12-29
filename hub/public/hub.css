@@ -200,16 +200,22 @@ input:disabled, select:disabled { opacity: .6; cursor: not-allowed; }
 .app.tela-cheia .conteudo { position: relative; max-width: none; padding: 0; min-height: 0; display: flex; flex-direction: column; }
 .app.tela-cheia .banner { margin: 12px 16px; }
 .visao-chat { flex: 1; min-height: 0; }
-.direct { height: 100%; display: grid; grid-template-columns: 360px minmax(0, 1fr); }
+.direct { height: 100%; display: grid; grid-template-columns: 384px minmax(0, 1fr); }
 .direct-lista { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--linha); background: var(--lista); }
 .direct-lista-topo { padding: 18px 16px 8px; display: grid; gap: 12px; }
 .direct-lista-topo h1 { font-size: 1.25rem; }
 .campo-busca { position: relative; }
 .campo-busca svg { position: absolute; left: 14px; top: 12px; color: rgb(var(--graphite)); }
 .campo-busca input { padding-left: 40px !important; border-radius: 99px !important; background: rgb(var(--cloud)) !important; }
-.filtro-perfis { display: flex; flex-wrap: wrap; gap: 6px; }
-.filtro-perfis button { height: 32px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--linha); background: none; font-size: .75rem; font-weight: 600; color: rgb(var(--graphite)); cursor: pointer; }
-.filtro-perfis button[aria-pressed="true"] { color: rgb(var(--moss)); border-color: rgb(var(--moss) / .4); background: rgb(var(--moss) / .1); }
+/* As mesmas abas de Conversas, Grupos e Instagram do CRM: uma linha só; se um dia não couber, desliza. */
+.filtro-perfis { display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: rgb(var(--ink) / .05); overflow-x: auto; scrollbar-width: none; }
+.filtro-perfis::-webkit-scrollbar { display: none; }
+.filtro-perfis button { flex: 1 0 auto; max-width: 160px; height: 36px; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; border: 0; border-radius: 12px; background: none; font-size: .8125rem; font-weight: 600; white-space: nowrap; color: rgb(var(--graphite)); cursor: pointer; transition: color .15s, background .15s; }
+.filtro-perfis button:hover { color: rgb(var(--ink)); }
+.filtro-perfis button[aria-pressed="true"] { color: rgb(var(--ink)); background: rgb(var(--surface)); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.dark .filtro-perfis button[aria-pressed="true"] { background: rgb(var(--moss) / .18); }
+.nome-aba { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.item-conversa .enviada { flex: 0 0 auto; display: grid; color: rgb(var(--graphite)); }
 .direct-rolagem { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px 12px; }
 .item-conversa { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin-bottom: 4px; border: 0; border-radius: 16px; background: none; text-align: left; cursor: pointer; }
 .item-conversa:hover { background: rgb(var(--ink) / .05); }
@@ -308,7 +314,12 @@ input:disabled, select:disabled { opacity: .6; cursor: not-allowed; }
 @media (max-width: 1180px) {
   .estatisticas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .col-7, .col-5 { grid-column: 1 / -1; }
-  .direct { grid-template-columns: 310px minmax(0, 1fr); }
+  .direct { grid-template-columns: 336px minmax(0, 1fr); }
+}
+@media (max-width: 420px), (min-width: 901px) and (max-width: 1180px) {
+  .filtro-perfis { gap: 2px; }
+  .filtro-perfis button { padding: 0 3px; font-size: .75rem; }
+  .filtro-perfis .conta-nao-lidas { min-width: 18px; height: 18px; padding: 0 5px; font-size: .625rem; }
 }
 @media (max-width: 900px) {
   :root { --topo-h: 56px; }

@@ -15,6 +15,7 @@ const estado = {
   conversas: [],
   conversaAberta: null,
   filtro: '',
+  perfis: [],
   perfilFiltro: 0,
   // Mensagens da conversa aberta, por id: a atualização acrescenta sem apagar o histórico já carregado.
   mensagens: new Map(),
@@ -44,6 +45,7 @@ function el(tag, propriedades = {}, filhos = []) {
 }
 
 const GLIFOS = {
+  enviada: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Enviada"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg>',
   enviar: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>',
   fechar: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
   documento: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg>',
@@ -599,7 +601,8 @@ function tratarRetornoDaMeta() {
   irPara('/perfis', { substituir: true });
 
   if (conexao === 'ok') avisar('Perfil conectado. Agora toque em Ligar recebimento para as mensagens começarem a chegar.', 'ok');
-  else if (conexao === 'selecionar') avisar('A Meta devolveu mais de um perfil. Confirme abaixo quais pertencem a esta empresa.', 'aviso');
+  // Quais perfis faltam confirmar só se sabe depois de carregar a lista: carregarPerfis avisa.
+  else if (conexao === 'selecionar') estado.voltouDaMeta = true;
   else if (conexao === 'sem_perfis') avisar('O login funcionou, mas nenhuma conta do Instagram está atribuída a este portfólio. Atribua a conta no portfólio da Meta e reconecte.', 'aviso');
   else if (conexao === 'cancelado') avisar('Você cancelou o login na Meta. Nada foi alterado.', 'aviso');
   else avisar(MOTIVOS[parametros.get('motivo')] || 'Não foi possível concluir a conexão.', 'erro');
@@ -619,6 +622,11 @@ async function carregarPerfis() {
         : 'Antes de ligar um perfil, gere o token de verificação em Configurações.';
     montarConfirmacao(dados.aguardando_confirmacao, ehGestor);
     montarPerfis(dados.perfis, ehGestor);
+    if (estado.voltouDaMeta) {
+      estado.voltouDaMeta = false;
+      if (dados.aguardando_confirmacao.length) avisar('Confirme abaixo quais perfis pertencem a esta empresa.', 'aviso');
+      else avisar('Autorização renovada. Todos os perfis já estão ligados.', 'ok');
+    }
   } catch (falha) {
     area.replaceChildren();
     mostrarErro(falha.message);
@@ -758,10 +766,11 @@ async function carregarConversas({ silencioso = false } = {}) {
   const lista = $('#lista-conversas');
   if (!silencioso) lista.replaceChildren(el('p', { class: 'carregando-linha', texto: 'Buscando as conversas…' }));
   try {
-    const conversas = (await api('/api/conversas')).conversas || [];
+    const { conversas = [], perfis = [] } = await api('/api/conversas');
     // Nada mudou: não redesenha, para a lista não piscar nem perder o foco.
-    if (!silencioso || JSON.stringify(conversas) !== JSON.stringify(estado.conversas)) {
+    if (!silencioso || JSON.stringify([conversas, perfis]) !== JSON.stringify([estado.conversas, estado.perfis])) {
       estado.conversas = conversas;
+      estado.perfis = perfis;
       desenharFiltro();
       desenharConversas();
     }
@@ -775,16 +784,25 @@ function mostrarThreadVazia() {
   $('#conversa').replaceChildren(vazio('Escolha uma conversa', 'As mensagens do Direct aparecem aqui, com foto, áudio, vídeo e documento.'));
 }
 
+/** Nome curto nas abas, para caberem numa linha só, como no CRM. Perfil fora da lista aparece pelo @. */
+const NOME_CURTO = { maninhocriativos: 'Maninho', manitinhaa: 'Manitinha', thiagosilvaaut: 'Thiago' };
+
 /** Com mais de um perfil, dá para ver só o que chegou em um deles. Quem envia continua sendo o servidor que decide. */
 function desenharFiltro() {
-  const perfis = new Map(estado.conversas.map(conversa => [conversa.conta.id, conversa.conta.username || conversa.conta.ig_user_id]));
+  const perfis = new Map(estado.perfis.map(perfil => [perfil.id, perfil.username || perfil.ig_user_id]));
   if (!perfis.has(estado.perfilFiltro)) estado.perfilFiltro = 0;
   const caixa = $('#filtro-perfis');
   caixa.hidden = perfis.size < 2;
-  caixa.replaceChildren(...[[0, 'Todos'], ...[...perfis].map(([id, nome]) => [id, `@${nome}`])].map(([id, nome]) => el('button', {
-    type: 'button', 'aria-pressed': String(id === estado.perfilFiltro), texto: nome,
-    onclick: () => { estado.perfilFiltro = id; desenharFiltro(); desenharConversas(); },
-  })));
+  caixa.replaceChildren(...[[0, ''], ...perfis].map(([id, arroba]) => {
+    const novas = estado.conversas.filter(conversa => conversa.nao_lidas && (!id || conversa.conta.id === id)).length;
+    return el('button', {
+      type: 'button', 'aria-pressed': String(id === estado.perfilFiltro), title: id ? `@${arroba}` : 'Todos os perfis',
+      onclick: () => { estado.perfilFiltro = id; desenharFiltro(); desenharConversas(); },
+    }, [
+      el('span', { class: 'nome-aba', texto: id ? NOME_CURTO[arroba.toLowerCase()] || `@${arroba}` : 'Todos' }),
+      novas ? el('span', { class: 'conta-nao-lidas', texto: novas > 99 ? '99+' : String(novas) }) : null,
+    ]);
+  }));
 }
 
 const semAcento = texto => String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -796,9 +814,10 @@ function desenharConversas() {
     && semAcento(`${conversa.participante} ${conversa.contato?.username} ${conversa.previa}`).includes(termo));
 
   if (!visiveis.length) {
+    const perfil = estado.perfis.find(item => item.id === estado.perfilFiltro);
     lista.replaceChildren(vazio(
       termo ? 'Nada encontrado' : 'Nenhuma mensagem ainda',
-      termo ? 'Nenhuma conversa bate com essa busca.' : 'O que chegar no Direct dos perfis ligados aparece aqui.',
+      termo ? 'Nenhuma conversa bate com essa busca.' : `O que chegar no Direct ${perfil ? `de @${perfil.username || perfil.ig_user_id}` : 'dos perfis ligados'} aparece aqui.`,
       GLIFOS.instagram,
     ));
     return;
@@ -818,7 +837,8 @@ function desenharConversas() {
           el('span', { class: 'hora', texto: horaCurta(conversa.ultima_mensagem_em) }),
         ]),
         el('span', { class: 'linha' }, [
-          el('span', { class: 'previa', texto: `${conversa.previa_sua ? 'Você: ' : ''}${conversa.previa || 'Sem texto'}` }),
+          conversa.previa_sua ? el('span', { class: 'enviada', title: 'Enviada', html: GLIFOS.enviada }) : null,
+          el('span', { class: 'previa', texto: conversa.previa || 'Sem texto' }),
           conversa.nao_lidas ? el('span', { class: 'conta-nao-lidas', texto: conversa.nao_lidas > 99 ? '99+' : String(conversa.nao_lidas) }) : null,
         ]),
         el('span', { class: 'perfil-dela', texto: `Em @${conversa.conta.username || conversa.conta.ig_user_id}` }),
