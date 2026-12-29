@@ -8,6 +8,7 @@
 // empresa vindo do cliente como autorização.
 
 import { contextoDaInstalacao, respostaDeErro } from '../_instalacoes.js';
+import { exigirRecurso } from '../_recursos.js';
 import { exigirExternoLiberado, registrarBloqueio } from '../_seguranca.js';
 
 export function rotaDaInstalacao(manipulador, opcoes = {}) {
@@ -34,6 +35,9 @@ export function rotaDaInstalacao(manipulador, opcoes = {}) {
           throw erro;
         }
       }
+
+      // Interruptor desta empresa, também conferido a cada chamada.
+      if (opcoes.recurso) await exigirRecurso(contexto.env, instalacao.company_id, opcoes.recurso);
 
       return await manipulador({ ...contexto, instalacao });
     } catch (erro) {

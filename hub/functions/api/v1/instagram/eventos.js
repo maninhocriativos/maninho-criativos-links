@@ -26,4 +26,4 @@ export const onRequestGet = rotaDaInstalacao(async (contexto) => {
     retencao_dias: instalacao.retencao_eventos_dias,
     ...resultado,
   });
-}, { escopo: 'eventos', limite: 600, janela: 60 });
+}, { recurso: 'direct.ler', escopo: 'eventos', limite: 600, janela: 60 });

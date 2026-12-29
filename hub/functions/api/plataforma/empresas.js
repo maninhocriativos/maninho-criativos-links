@@ -5,9 +5,10 @@
 // administra os perfis dela, nunca as credenciais.
 
 import { HttpError, errorResponse, integer, json, readJson, text } from '../../../../functions/api/_utils.js';
-import { ambienteAtual, exigirCsrf, exigirPlataforma } from '../_hub.js';
+import { ambienteAtual, empresaInterna, exigirCsrf, exigirPlataforma } from '../_hub.js';
 import { ROTULOS } from '../_instagram.js';
 import { registrarAuditoria } from '../_instalacoes.js';
+import { RECURSOS, mudarRecurso, recursosDaEmpresa } from '../_recursos.js';
 import { exigirExternoLiberado } from '../_seguranca.js';
 
 function slugDe(nome) {
@@ -51,6 +52,8 @@ export async function onRequestGet({ request, env }) {
 
       saida.push({
         ...empresa,
+        interna: String(empresa.slug).toLowerCase() === empresaInterna(env),
+        recursos: await recursosDaEmpresa(env, empresa.id),
         instalacoes: (instalacoes.results || []).map(linha => ({
           ...linha,
           credencial_emitida: Boolean(linha.credencial_emitida_em),
@@ -65,7 +68,7 @@ export async function onRequestGet({ request, env }) {
       });
     }
 
-    return json({ ambiente, empresas: saida });
+    return json({ ambiente, empresas: saida, recursos: Object.entries(RECURSOS).map(([chave, r]) => ({ chave, nome: r.nome, grupo: r.grupo, precisa: r.precisa || '' })) });
   } catch (erro) { return errorResponse(erro); }
 }
 
@@ -95,6 +98,25 @@ export async function onRequestPost({ request, env }) {
 
     await registrarAuditoria(env, { ator: sessao.email, acao: 'criar_empresa', companyId: criada.id, detalhe: slug });
     return json({ ok: true, empresa: { id: criada.id, nome, slug, retencao_mensagens: retencao } });
+  } catch (erro) { return errorResponse(erro); }
+}
+
+/** Um interruptor de uma empresa cliente. Vale na próxima chamada dela. */
+export async function onRequestPatch({ request, env }) {
+  try {
+    const { sessao, negado } = await exigirPlataforma(request, env);
+    if (negado) return negado;
+    await exigirCsrf(request, sessao);
+    const corpo = await readJson(request, 1_024);
+    const id = integer(corpo.id, { min: 1, max: 1_000_000 });
+    if (typeof corpo.ligado !== 'boolean') throw new HttpError(400, 'Diga se é para ligar ou desligar.');
+    const empresa = await env.DB.prepare('SELECT slug FROM hub_companies WHERE id = ?').bind(id).first();
+    if (!empresa) throw new HttpError(404, 'Empresa não encontrada.');
+    if (String(empresa.slug).toLowerCase() === empresaInterna(env)) throw new HttpError(400, 'A empresa interna tem tudo liberado.');
+    const recurso = String(corpo.recurso || '');
+    const recursos = await mudarRecurso(env, { companyId: id, recurso, ligado: corpo.ligado, por: sessao.email });
+    await registrarAuditoria(env, { ator: sessao.email, acao: 'mudar_recurso', companyId: id, detalhe: `${recurso}: ${corpo.ligado ? 'ligado' : 'desligado'}` });
+    return json({ ok: true, recursos });
   } catch (erro) { return errorResponse(erro); }
 }
 

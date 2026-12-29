@@ -207,4 +207,4 @@ export const onRequestPost = rotaDaInstalacao(async ({ request, env, instalacao 
       ? 'Perfis vinculados e inscritos. As mensagens do Direct já chegam ao seu CRM.'
       : 'Perfis vinculados. A inscrição no webhook de algum perfil ficou pendente — use "inscrever" para tentar de novo.',
   });
-}, { escopo: 'conexoes', limite: 30, janela: 60 });
+}, { recurso: 'perfis.conectar', escopo: 'conexoes', limite: 30, janela: 60 });

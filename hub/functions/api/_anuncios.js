@@ -1,6 +1,6 @@
 // Anúncios: ler da Meta, guardar por dia e montar os números da tela.
 //
-// Só leitura (ads_read): nada aqui cria, pausa ou muda campanha. A tela nunca espera pela Meta: lê o que está
+// Aqui só se lê; quem pausa e muda orçamento é _campanhas.js. A tela nunca espera pela Meta: lê o que está
 // guardado, e a leitura nova corre por fora. Os números da Meta mudam por até 28 dias, então esse trecho é refeito.
 
 import { HttpError } from '../../../functions/api/_utils.js';
@@ -17,7 +17,7 @@ const VALE_MINUTOS = 30;
 
 const numero = valor => Math.round(Number(valor) || 0);
 const centavos = valor => Math.round((Number(valor) || 0) * 100);
-const texto = (valor, max = 300) => String(valor ?? '').slice(0, max);
+export const texto = (valor, max = 300) => String(valor ?? '').slice(0, max);
 const https = valor => (/^https:\/\//i.test(String(valor || '')) ? String(valor).slice(0, 2_000) : '');
 
 /** Hoje no fuso da conta de anúncio, que é o dia que a Meta usa. */
@@ -26,7 +26,7 @@ export function hojeEm(fuso, agora = Date.now()) {
 }
 export const somarDias = (dia, dias) => new Date(Date.parse(`${dia}T00:00:00Z`) + dias * 86_400_000).toISOString().slice(0, 10);
 
-async function paginas(env, { caminho, params, token, graphVersion, limite = 20 }) {
+export async function paginas(env, { caminho, params, token, graphVersion, limite = 20 }) {
   const itens = [];
   let depois = '';
   for (let i = 0; i < limite; i += 1) {
@@ -104,7 +104,7 @@ export async function contaPeloNumero(env, { id, companyId, ambiente, graphVersi
   throw falha;
 }
 
-async function tokenDe(env, contaId, companyId) {
+export async function acessoDaConta(env, contaId, companyId) {
   const a = await env.DB.prepare(
     `SELECT a.id, a.ambiente, a.meta_app_id, a.company_id, a.token_cifra, a.token_iv, a.token_versao_chave, a.token_aad, a.status
        FROM hub_ad_accounts c JOIN hub_authorizations a ON a.id = c.authorization_id
@@ -128,7 +128,7 @@ export async function sincronizar(env, { conta, companyId, graphVersion }) {
   if (!vez?.meta?.changes) return false;
   let autorizacaoId = null;
   try {
-    const acesso = await tokenDe(env, conta.id, companyId);
+    const acesso = await acessoDaConta(env, conta.id, companyId);
     autorizacaoId = acesso.autorizacaoId;
     const comum = { token: acesso.token, graphVersion };
     const raiz = `/act_${conta.conta_id}`;

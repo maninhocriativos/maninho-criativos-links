@@ -1531,7 +1531,7 @@ function cardConexoes(dados) {
 // ──────────────────────────────────────────────
 // Anúncios
 // ──────────────────────────────────────────────
-const anuncios = { dias: 30, conta: 0, agrupar: 'anuncio', dados: null, espera: null };
+const anuncios = { dias: 30, conta: 0, agrupar: 'anuncio', dados: null, espera: null, campanhas: null, abertas: new Set() };
 const inteiro = valor => Number(valor || 0).toLocaleString('pt-BR');
 const parte = (valor, de) => (de ? `${(valor / de * 100).toLocaleString('pt-BR', { maximumFractionDigits: valor / de < 0.1 ? 1 : 0 })}%` : '');
 const plural = (n, um, varios) => `${inteiro(n)} ${n === 1 ? um : varios}`;
@@ -1555,6 +1555,7 @@ async function carregarAnuncios({ silencioso = false } = {}) {
     if (estado.aba !== '/anuncios') return;
     // Nada mudou: não redesenha, para a página não pular.
     if (!silencioso || JSON.stringify(dados) !== JSON.stringify(anuncios.dados)) { anuncios.dados = dados; desenharAnuncios(); }
+    if (!silencioso && dados.conta_id) carregarCampanhas(dados.conta_id);
     // A Meta está sendo lida por fora: a tela confere de novo sozinha.
     if (dados.lendo) anuncios.espera = setTimeout(() => carregarAnuncios({ silencioso: true }), 6_000);
   } catch (falha) {
@@ -1571,13 +1572,14 @@ function desenharAnuncios() {
       : conta.atualizado_em ? `Números da Meta lidos em ${quando(conta.atualizado_em)}` : 'Ainda sem números desta conta.';
   trocarFilhos($('#ad-acoes'), [
     conta && !conta.reconectar ? el('button', { type: 'button', class: 'botao', disabled: d.lendo, onclick: lerAnunciosAgora }, d.lendo ? 'Lendo…' : 'Atualizar números') : null,
-    el('button', { type: 'button', class: `botao${conta && !conta.reconectar ? '' : ' primario'}`, disabled: !d.pronto, onclick: conectarAnuncios }, conta ? 'Reconectar' : 'Conectar anúncios'),
+    d.pode.conectar && (!conta || conta.reconectar) ? el('button', { type: 'button', class: 'botao primario', disabled: !d.pronto, onclick: conectarAnuncios }, conta ? 'Reconectar' : 'Conectar anúncios') : null,
   ]);
   trocarFilhos($('#ad-conteudo'), [
     !d.pronto ? el('div', { class: 'banner aviso', style: 'margin:0', texto: 'Falta cadastrar em Configurações o ID da configuração de login dos anúncios.' }) : null,
     conta?.reconectar ? el('div', { class: 'banner aviso', style: 'margin:0', texto: 'A Meta deixou de aceitar esta autorização. Toque em Reconectar para voltar a atualizar.' }) : null,
     conta?.erro && !conta.reconectar ? el('div', { class: 'banner erro', style: 'margin:0', texto: `A última leitura falhou: ${conta.erro}` }) : null,
-    d.escolher.length ? escolherContas(d.escolher) : d.autorizado && !conta ? informarConta() : null,
+    d.escolher.length ? escolherContas(d.escolher) : d.pode.conectar && (conta?.reconectar || (d.autorizado && !conta)) ? informarConta() : null,
+    conta ? cartaoDeCampanhas(conta) : null,
     conta || veioAlguem ? filtrosDeAnuncio(d) : null,
     conta ? numerosDeAnuncio(d, conta) : null,
     conta || veioAlguem ? caminhoDaPessoa(d, Boolean(conta)) : null,
@@ -1588,9 +1590,9 @@ function desenharAnuncios() {
     conta ? gastoPorDia(d, conta) : null,
     conta ? tabelaDeAnuncios(d, conta) : null,
     veioAlguem ? conversasDeAnuncio(d) : null,
-    conta ? el('p', { class: 'dica' }, [`${conta.nome}, conta ${conta.conta_id}. `, el('button', { type: 'button', class: 'link-perigo', onclick: () => desligarAnuncios(conta) }, 'Desligar esta conta')])
+    conta ? el('p', { class: 'dica' }, [`${conta.nome}, conta ${conta.conta_id}. `, d.pode.conectar && el('button', { type: 'button', class: 'link-perigo', onclick: () => desligarAnuncios(conta) }, 'Desligar esta conta')])
       : d.escolher.length || d.autorizado || veioAlguem ? null
-        : el('div', { class: 'cartao' }, vazio('Nenhuma conta de anúncios ligada', 'Toque em Conectar anúncios. O Hub só lê os números: não cria, não pausa e não muda campanha.', GLIFOS.anuncios)),
+        : el('div', { class: 'cartao' }, vazio('Nenhuma conta de anúncios ligada', 'Toque em Conectar anúncios. Nada muda na Meta sem você confirmar aqui.', GLIFOS.anuncios)),
   ]);
 }
 
@@ -1743,6 +1745,127 @@ function conversasDeAnuncio(d) {
   ]);
 }
 
+// ── Campanhas: o que está na Meta agora, e as mudanças ──
+/** "1.234,56", "1234.56" ou "50" em centavos; null se não for dinheiro. */
+function centavosDe(texto) {
+  let t = String(texto).replace(/[R$\s]/g, '');
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  return /^\d+(\.\d{1,2})?$/.test(t) ? Math.round(Number(t) * 100) : null;
+}
+
+async function carregarCampanhas(contaId) {
+  const vez = anuncios.vezCampanhas = (anuncios.vezCampanhas || 0) + 1;
+  try {
+    const dados = await api(`/api/anuncios/campanhas?conta=${contaId}`);
+    if (vez !== anuncios.vezCampanhas) return;
+    anuncios.campanhas = { conta: contaId, ...dados };
+  } catch (falha) {
+    if (vez !== anuncios.vezCampanhas) return;
+    anuncios.campanhas = { conta: contaId, erro: falha.message };
+  }
+  const area = $('#ad-campanhas');
+  if (area) area.replaceWith(cartaoDeCampanhas(anuncios.dados.contas.find(c => c.id === contaId)));
+}
+
+const NOME_DO_TIPO = { campanha: 'a campanha', conjunto: 'o conjunto', anuncio: 'o anúncio' };
+
+function cartaoDeCampanhas(conta) {
+  const c = anuncios.campanhas?.conta === conta.id ? anuncios.campanhas : null;
+  const dinheiro = dinheiroDe(conta.moeda);
+  const linha = (tipo, o) => {
+    const [tom, nome] = SITUACAO_ANUNCIO[o.situacao] || ['neutro', o.ligada ? 'Ativa' : 'Pausada'];
+    const orcamento = o.orcamento ? `${dinheiro(o.orcamento.centavos)} ${o.orcamento.tipo === 'diario' ? 'por dia' : 'no total'}` : '';
+    return el('div', { class: `camp-linha camp-${tipo}` }, [
+      el('div', { class: 'camp-nome' }, [el('strong', { texto: o.nome }), el('small', { texto: orcamento || { campanha: 'Orçamento nos conjuntos', conjunto: 'Orçamento na campanha', anuncio: 'Anúncio' }[tipo] })]),
+      el('span', { class: `selo ${tom}`, texto: nome }),
+      el('div', { class: 'camp-acoes' }, [
+        c.pode.orcamento && o.orcamento ? el('button', { type: 'button', class: 'botao pequeno', 'aria-label': `Mudar o orçamento de ${o.nome}`, onclick: () => pedirOrcamento(conta, tipo, o) }, 'Orçamento') : null,
+        c.pode.pausar ? el('button', { type: 'button', class: 'botao pequeno', 'aria-label': `${o.ligada ? 'Pausar' : 'Ativar'} ${o.nome}`, onclick: () => pedirLigar(conta, tipo, o) }, o.ligada ? 'Pausar' : 'Ativar') : null,
+      ]),
+    ]);
+  };
+  return el('article', { class: 'cartao', id: 'ad-campanhas' }, [
+    el('div', { class: 'cabecalho-cartao' }, [
+      el('h2', { texto: 'Suas campanhas agora' }),
+      el('a', { class: 'dica', target: '_blank', rel: 'noopener noreferrer', href: `https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${encodeURIComponent(conta.conta_id)}`, texto: 'Abrir o Gerenciador' }),
+    ]),
+    !c ? el('p', { class: 'carregando-linha', texto: 'Buscando na Meta…' })
+      : c.erro ? el('p', { class: 'erro', texto: c.erro })
+        : !c.campanhas.length ? el('p', { class: 'carregando-linha', texto: 'Nenhuma campanha ainda. Crie a primeira no Gerenciador de Anúncios e ela aparece aqui.' })
+          : el('div', { class: 'camp-lista' }, c.campanhas.map(k => el('details', { class: 'camp', open: anuncios.abertas.has(k.id), ontoggle: evento => anuncios.abertas[evento.target.open ? 'add' : 'delete'](k.id) }, [
+            el('summary', {}, [el('span', { class: 'camp-seta', 'aria-hidden': 'true' }), el('span', { texto: plural(k.conjuntos.length, 'conjunto', 'conjuntos') })]),
+            ...k.conjuntos.flatMap(j => [linha('conjunto', j), ...j.anuncios.map(a => linha('anuncio', a))]),
+          ])).flatMap((detalhe, i) => [linha('campanha', c.campanhas[i]), c.campanhas[i].conjuntos.length ? detalhe : null])),
+  ]);
+}
+
+/** Janela de confirmação. Só fecha sozinha quando a mudança foi confirmada na Meta. */
+function abrirConfirmacao({ titulo, corpo, rotulo, perigo, aoConfirmar }) {
+  const erro = el('p', { class: 'erro', role: 'alert' });
+  const sim = el('button', { type: 'submit', class: `botao ${perigo ? 'perigo' : 'primario'}` }, rotulo);
+  const nao = el('button', { type: 'button', class: 'botao' }, 'Cancelar');
+  const caixa = el('dialog', { class: 'janela', 'aria-labelledby': 'janela-titulo' }, el('form', {}, [
+    el('h2', { id: 'janela-titulo', texto: titulo }), ...corpo, erro, el('div', { class: 'janela-acoes' }, [nao, sim]),
+  ]));
+  let enviando = false;
+  nao.addEventListener('click', () => caixa.close());
+  caixa.addEventListener('cancel', evento => { if (enviando) evento.preventDefault(); });
+  caixa.addEventListener('close', () => caixa.remove());
+  caixa.querySelector('form').addEventListener('submit', async evento => {
+    evento.preventDefault();
+    if (enviando) return;
+    enviando = true; sim.disabled = nao.disabled = true; sim.textContent = 'Enviando à Meta…'; erro.textContent = '';
+    try { await aoConfirmar(); caixa.close(); } catch (falha) { erro.textContent = falha.message; } finally { enviando = false; sim.disabled = nao.disabled = false; sim.textContent = rotulo; }
+  });
+  document.body.appendChild(caixa);
+  caixa.showModal();
+}
+
+async function mandarMudanca(conta, tipo, o, corpo, aviso) {
+  try {
+    await api('/api/anuncios/campanhas', { metodo: 'PUT', corpo: { conta_id: conta.id, tipo, id: o.id, ...corpo } });
+    avisar(aviso, 'ok');
+  } finally { carregarCampanhas(conta.id); } // deu certo ou não, a tela volta a mostrar o que está na Meta
+}
+
+function pedirLigar(conta, tipo, o) {
+  const ligar = !o.ligada, dinheiro = dinheiroDe(conta.moeda);
+  const gasto = o.orcamento ? ` O orçamento é de ${dinheiro(o.orcamento.centavos)} ${o.orcamento.tipo === 'diario' ? 'por dia' : 'no total'}.` : '';
+  abrirConfirmacao({
+    titulo: `${ligar ? 'Ativar' : 'Pausar'} ${NOME_DO_TIPO[tipo]}?`, rotulo: ligar ? 'Ativar' : 'Pausar',
+    corpo: [el('p', { class: 'janela-alvo', texto: o.nome }), el('p', { class: 'apoio', texto: ligar
+      ? `A Meta pode começar a mostrar e a cobrar, se o resto também estiver ativo.${gasto}`
+      : 'Deixa de aparecer e de gastar. O que já foi gasto continua sendo cobrado.' })],
+    aoConfirmar: () => mandarMudanca(conta, tipo, o, { acao: ligar ? 'ativar' : 'pausar', antes: { ligada: o.ligada } }, ligar ? 'Ativado na Meta.' : 'Pausado na Meta.'),
+  });
+}
+
+function pedirOrcamento(conta, tipo, o) {
+  const dinheiro = dinheiroDe(conta.moeda), diario = o.orcamento.tipo === 'diario', atual = o.orcamento.centavos;
+  const campo = el('input', { type: 'text', id: 'novo-orcamento', inputmode: 'decimal', autocomplete: 'off', maxlength: '14', required: true, placeholder: (atual / 100).toFixed(2).replace('.', ',') });
+  const conta7 = el('p', { class: 'apoio', 'aria-live': 'polite' });
+  campo.addEventListener('input', () => {
+    const novo = centavosDe(campo.value);
+    conta7.textContent = novo === null ? '' : [`De ${dinheiro(atual)} para ${dinheiro(novo)}.`,
+      novo >= atual * 3 ? `Atenção: é ${(novo / atual).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} vezes o valor de agora.` : '',
+      diario ? `Num dia a Meta pode passar desse valor; na semana, o limite é ${dinheiro(novo * 7)}.` : ''].filter(Boolean).join(' ');
+  });
+  abrirConfirmacao({
+    titulo: `Mudar o orçamento d${NOME_DO_TIPO[tipo]}`, rotulo: 'Mudar orçamento',
+    corpo: [
+      el('p', { class: 'janela-alvo', texto: o.nome }), el('p', { class: 'apoio', texto: `Agora: ${dinheiro(atual)} ${diario ? 'por dia' : 'no total'}.` }),
+      el('label', { for: 'novo-orcamento', texto: diario ? 'Novo valor por dia' : 'Novo valor total' }), campo, conta7,
+    ],
+    aoConfirmar: async () => {
+      const centavos = centavosDe(campo.value);
+      if (centavos === null) throw new Error('Escreva o valor assim: 50 ou 50,00.');
+      if (centavos === atual) throw new Error('Esse já é o valor de agora.');
+      await mandarMudanca(conta, tipo, o, { acao: 'orcamento', centavos, antes: o.orcamento }, `Orçamento mudado na Meta para ${dinheiro(centavos)}.`);
+    },
+  });
+}
+
 function informarConta() {
   const campo = el('input', { type: 'text', id: 'ad-numero', inputmode: 'numeric', autocomplete: 'off', maxlength: '24', required: true });
   const ligar = el('button', { type: 'submit', class: 'botao primario' }, 'Ligar conta');
@@ -1856,19 +1979,43 @@ async function carregarEmpresas() {
       area.appendChild(vazio('Nenhuma empresa ainda', 'Cadastre a primeira empresa para registrar o CRM dela.', GLIFOS.predio));
       return;
     }
-    for (const empresa of dados.empresas) area.appendChild(cardEmpresa(empresa, dados.ambiente));
+    for (const empresa of dados.empresas) area.appendChild(cardEmpresa(empresa, dados.ambiente, dados.recursos));
   } catch (falha) {
     area.replaceChildren();
     mostrarErro(falha.message);
   }
 }
 
-function cardEmpresa(empresa, ambiente) {
+/** Interruptores do que a empresa cliente pode usar. O servidor confere de novo a cada chamada dela. */
+function interruptores(empresa, recursos) {
+  const caixa = el('div', { class: 'interruptores' });
+  const desenhar = () => caixa.replaceChildren(...recursos.map(r => {
+    const preso = Boolean(r.precisa) && !empresa.recursos[r.precisa];
+    const botao = el('button', { type: 'button', role: 'switch', class: 'interruptor', 'aria-checked': String(empresa.recursos[r.chave]), disabled: preso, 'aria-label': `${r.nome}, ${empresa.nome}` }, el('span', { 'aria-hidden': 'true' }));
+    botao.addEventListener('click', async () => {
+      botao.disabled = true;
+      try {
+        ({ recursos: empresa.recursos } = await api('/api/plataforma/empresas', { metodo: 'PATCH', corpo: { id: empresa.id, recurso: r.chave, ligado: !empresa.recursos[r.chave] } }));
+      } catch (falha) { mostrarErro(falha.message); }
+      desenhar();
+    });
+    return el('div', { class: 'interruptor-linha' }, [
+      el('div', {}, [el('strong', { texto: r.nome }), el('small', { texto: preso ? `Ligue antes: ${recursos.find(x => x.chave === r.precisa).nome}` : r.grupo })]), botao,
+    ]);
+  }));
+  desenhar();
+  return caixa;
+}
+
+function cardEmpresa(empresa, ambiente, recursos) {
   const encaminha = empresa.retencao_mensagens === 'encaminhar';
   const corpo = el('div', { class: 'empresa-corpo' });
 
+  corpo.appendChild(el('h3', { texto: 'O que esta empresa pode usar' }));
+  corpo.appendChild(empresa.interna ? el('p', { class: 'ajuda', texto: 'É a sua empresa: tudo liberado.' }) : interruptores(empresa, recursos));
+
   // Perfis conectados desta empresa.
-  corpo.appendChild(el('h3', { texto: 'Perfis do Instagram' }));
+  corpo.appendChild(el('h3', { style: 'margin-top:18px', texto: 'Perfis do Instagram' }));
   corpo.appendChild(empresa.perfis.length
     ? el('div', { class: 'chips-perfis' }, empresa.perfis.map(perfil => el('span', { class: 'chip' }, [
         el('strong', { texto: perfil.username ? `@${perfil.username}` : perfil.ig_user_id }),

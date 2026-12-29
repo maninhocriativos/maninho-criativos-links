@@ -78,4 +78,4 @@ export const onRequestPost = rotaDaInstalacao(async ({ request, env, instalacao 
     empresa: empresaDaInstalacao(instalacao),
     aviso: `A conexão será vinculada a ${instalacao.empresa_nome}. A senha do Instagram é digitada só na tela da Meta.`,
   });
-}, { escopo: 'conexoes', limite: 30, janela: 60 });
+}, { recurso: 'perfis.conectar', escopo: 'conexoes', limite: 30, janela: 60 });

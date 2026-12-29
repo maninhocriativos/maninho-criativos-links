@@ -65,4 +65,4 @@ export const onRequestGet = rotaDaInstalacao(async (contexto) => {
     cursor: conversas.length ? conversas[conversas.length - 1].id : depoisDe,
     tem_mais: conversas.length === limite,
   });
-});
+}, { recurso: 'direct.ler' });

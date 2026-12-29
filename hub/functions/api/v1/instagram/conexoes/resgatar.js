@@ -86,4 +86,4 @@ export const onRequestPost = rotaDaInstalacao(async ({ request, env, instalacao 
       ? 'Confirme quais perfis pertencem a esta empresa. Nada é vinculado automaticamente.'
       : 'A Meta não devolveu nenhuma conta do Instagram atribuída a este portfólio. Atribua a conta no portfólio da Meta e tente de novo.',
   });
-}, { escopo: 'conexoes', limite: 30, janela: 60 });
+}, { recurso: 'perfis.conectar', escopo: 'conexoes', limite: 30, janela: 60 });

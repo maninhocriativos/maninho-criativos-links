@@ -75,7 +75,7 @@ export const onRequestGet = rotaDaInstalacao(async ({ request, env, params, inst
     cursor: linhas.results?.length ? linhas.results[linhas.results.length - 1].id : depoisDe,
     tem_mais: (linhas.results || []).length === limite,
   });
-});
+}, { recurso: 'direct.ler' });
 
 export const onRequestPost = rotaDaInstalacao(async ({ request, env, params, instalacao }) => {
   const ambiente = ambienteAtual(env);
@@ -128,4 +128,4 @@ export const onRequestPost = rotaDaInstalacao(async ({ request, env, params, ins
   });
 
   return json({ ok: true, repetida: false, mensagem: enviada });
-}, { escopo: 'envio', limite: 120, janela: 60 });
+}, { recurso: 'direct.responder', escopo: 'envio', limite: 120, janela: 60 });

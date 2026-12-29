@@ -1,18 +1,19 @@
-// Tela de Anúncios da empresa interna: números (GET), escolher contas (POST), ler de novo (PUT), desligar (DELETE).
+// Tela de Anúncios: números (GET), escolher contas (POST), ler de novo (PUT), desligar (DELETE).
 
 import { HttpError, errorResponse, integer, json, readJson } from '../../../functions/api/_utils.js';
 import { contaPeloNumero, contasLigadas, listarContasDeAnuncio, painelDeAnuncios, precisaLer, sincronizar } from './_anuncios.js';
 import { chaveDisponivel, cifrar } from './_cripto.js';
-import { ambienteAtual, configMeta, exigirCaixaInterna, exigirCsrf, exigirSessao, registrar, segredoDoApp } from './_hub.js';
+import { ambienteAtual, configMeta, exigirCsrf, exigirSessao, registrar, segredoDoApp } from './_hub.js';
 import { contextoDoToken } from './_instagram.js';
+import { exigirAnuncios } from './_recursos.js';
 
 const PERIODOS = [7, 30, 90];
 
-async function entrar(contexto, escreve) {
+async function entrar(contexto, escreve, recurso = '') {
   const { sessao, negado } = await exigirSessao(contexto.request, contexto.env);
   if (negado) return { negado };
   if (escreve) await exigirCsrf(contexto.request, sessao);
-  return { sessao, empresa: await exigirCaixaInterna(contexto.env, sessao), ambiente: ambienteAtual(contexto.env) };
+  return { sessao, ...(await exigirAnuncios(contexto.env, sessao, recurso)), ambiente: ambienteAtual(contexto.env) };
 }
 
 const daTela = c => ({ id: c.id, nome: c.nome || `Conta ${c.conta_id}`, conta_id: c.conta_id, moeda: c.moeda, atualizado_em: c.sincronizado_em, lendo: Boolean(c.lendo), erro: c.ultimo_erro, reconectar: c.autorizacao !== 'autorizado' });
@@ -29,7 +30,7 @@ async function oferecidas(env, companyId, ambiente, ligadas) {
 export async function onRequestGet(contexto) {
   try {
     const { env } = contexto;
-    const { negado, empresa, ambiente } = await entrar(contexto);
+    const { negado, empresa, pode, ambiente } = await entrar(contexto, false, 'anuncios.ver');
     if (negado) return negado;
     const autorizado = await env.DB.prepare(`SELECT 1 FROM hub_authorizations WHERE company_id = ? AND app_slug = 'anuncios' AND ambiente = ? AND status = 'autorizado' AND token_cifra <> '' LIMIT 1`).bind(empresa.id, ambiente).first();
     const busca = new URL(contexto.request.url).searchParams;
@@ -44,7 +45,7 @@ export async function onRequestGet(contexto) {
     }
     return json({
       pronto: Boolean(config.config_id_anuncios), autorizado: Boolean(autorizado), contas: contas.map(daTela), conta_id: conta?.id ?? null, lendo: vaiLer || Boolean(conta?.lendo),
-      escolher: await oferecidas(env, empresa.id, ambiente, contas),
+      pode, escolher: pode.conectar ? await oferecidas(env, empresa.id, ambiente, contas) : [],
       ...(await painelDeAnuncios(env, { conta, companyId: empresa.id, ambiente, dias })),
     });
   } catch (erro) { return errorResponse(erro); }
@@ -118,7 +119,7 @@ async function contaDoPedido(contexto, empresa, ambiente) {
 export async function onRequestPut(contexto) {
   try {
     const { env } = contexto;
-    const { negado, empresa, ambiente } = await entrar(contexto, true);
+    const { negado, empresa, ambiente } = await entrar(contexto, true, 'anuncios.ver');
     if (negado) return negado;
     const conta = await contaDoPedido(contexto, empresa, ambiente);
     const { graph_version: graphVersion } = await configMeta(env);
