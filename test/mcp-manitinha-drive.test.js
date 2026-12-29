@@ -56,5 +56,5 @@ test('publicar do Drive: a prévia diz qual e leva a foto; formato que o Instagr
   assert.deepEqual(await arquivosParaMandar(env, ['foto1', 'doc22'], ['foto1'], true), ['foto1', 'doc22']);
   await assert.rejects(prepararPublicacao(ambiente({ nome: 'a', arquivo: 'manitinha/drive/x' }, { foto: jpeg(1080, 1920) }), d, { id: ID }), /não aceita no feed/);
   await assert.rejects(prepararPublicacao(ambiente(null, { esforco: 'alto' }), d, { id: ID }), /não vê o Drive/);
-  await assert.rejects(prepararPublicacao(env, { ...d, id_da_foto: 'x' }, { id: ID }), /só uma/);
+  await assert.rejects(prepararPublicacao(env, { ...d, id_da_foto: 'x' }, { id: ID }), /só um/);
 });

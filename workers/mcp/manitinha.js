@@ -18,6 +18,7 @@ import { CAMPOS_DE_MEMORIA, ferramentaDeMemoria, fichaDe, lerMemoria, pendencias
 import { lerProva, PARTE_CRIATIVA, provaAberta, responderProva } from './manitinha-provas.js';
 import { regrasAprendidas } from './manitinha-regras.js';
 import { directAberto, guardarRespostaDirect, lerDirect } from './manitinha-direct.js';
+import { comentarioAberto, guardarRespostaComentario, lerComentario } from './manitinha-comentarios.js';
 import { acaoPendente, esperandoVoce, ferramentasDoDono, fotosDaPrevia, jaPreparou, previaDoPedido } from './manitinha-dono.js';
 import { arquivosParaMandar } from './manitinha-drive.js';
 import { comecoDaConversa, enviadasPeloSistema, ondeVoceEsta, pessoasCitadas } from './manitinha-contexto.js';
@@ -245,6 +246,8 @@ async function lerPedido(env, args) {
     if (prova) return lerProva(db, prova, { aviso: AVISO, comprovante: SE_COMPROVANTE, cuidados: CUIDADOS, formatoDono: FORMATO_DONO, formatoCliente: FORMATO_CLIENTE });
     const direct = await directAberto(db, id);
     if (direct) return lerDirect(env, direct, { aviso: AVISO, cuidados: CUIDADOS, formato: FORMATO_CLIENTE });
+    const comentario = await comentarioAberto(db, id);
+    if (comentario) return lerComentario(env, comentario, { aviso: AVISO, cuidados: CUIDADOS });
     throw new McpError('Pedido não encontrado', 'nao_encontrado');
   }
   // Pedido encerrado nao mostra mais a conversa.
@@ -316,6 +319,7 @@ async function lerPedido(env, args) {
     const paginas = fotoDaMensagem(m, fotos, lida, 1200);
     if (paginas) return { tipo, ...(inteiro || paginas.conteudo ? paginas : {}) };
     if (tipo !== 'imagem' && lida?.estado === 'pronta' && lida.texto) return { ...(tipo ? { tipo } : {}), ...trecho(lida.texto, inteiro) };
+    if (pedido.do_dono && !m.from_me && (tipo === 'video' || /^video\//.test(midia?.mime || ''))) return { tipo: 'video', id_do_video: m.id, sobre_o_video: 'Você não vê vídeo, mas pode publicar este em story ou reel se ele pedir.' };
     if (tipo) return { tipo, ...(inteiro ? { nao_deu_para_abrir: true } : {}) };
     return lida && inteiro ? { nao_deu_para_abrir: 'o link' } : {};
   };
@@ -389,6 +393,12 @@ async function responder(env, args) {
     const direct = await directAberto(db, id);
     if (direct) {
       const r = await guardarRespostaDirect(db, direct, args, VOU_CONFIRMAR);
+      await avisarCrm(env, id);
+      return r;
+    }
+    const comentario = await comentarioAberto(db, id);
+    if (comentario) {
+      const r = await guardarRespostaComentario(db, comentario, args);
       await avisarCrm(env, id);
       return r;
     }

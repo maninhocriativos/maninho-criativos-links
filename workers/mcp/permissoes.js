@@ -24,6 +24,7 @@ export const LEITURAS = [
   { tool: 'ler.crm.conversas', rotulo: 'Ver conversas do WhatsApp', area: CRM, ferramentas: ['crm_listar_conversas', 'crm_ler_conversa'] },
   { tool: 'ler.instagram.direct', rotulo: 'Ver o Direct do Instagram', area: CRM, ferramentas: [] },
   { tool: 'ler.instagram.fotos', rotulo: 'Ver as publicações do Instagram', area: CRM, ferramentas: [] },
+  { tool: 'ler.instagram.comentarios', rotulo: 'Ver os comentários do Instagram', area: CRM, ferramentas: [] },
   { tool: 'ler.google.drive', rotulo: 'Ver o seu Google Drive (só a Manitinha, a seu pedido)', area: CRM, ferramentas: [] },
   { tool: 'ler.crm.consulta', rotulo: 'Fazer pesquisas livres nos dados', area: CRM, ferramentas: ['crm_esquema_banco', 'crm_consultar_banco'] },
   {
