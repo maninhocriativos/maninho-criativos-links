@@ -1,8 +1,11 @@
 // Tela de Anúncios da empresa interna: números (GET), escolher contas (POST), ler de novo (PUT), desligar (DELETE).
 
 import { HttpError, errorResponse, integer, json, readJson } from '../../../functions/api/_utils.js';
-import { contaPeloNumero, contasLigadas, painelDeAnuncios, precisaLer, sincronizar } from './_anuncios.js';
-import { ambienteAtual, configMeta, exigirCaixaInterna, exigirCsrf, exigirSessao, registrar } from './_hub.js';
+import { contaPeloNumero, contasLigadas, listarContasDeAnuncio, painelDeAnuncios, precisaLer, sincronizar } from './_anuncios.js';
+import { chaveDisponivel, cifrar } from './_cripto.js';
+import { ambienteAtual, configMeta, exigirCaixaInterna, exigirCsrf, exigirSessao, registrar, segredoDoApp } from './_hub.js';
+import { contextoDoToken } from './_instagram.js';
+import { consultarMe } from './_meta.js';
 
 const PERIODOS = [7, 30, 90];
 
@@ -48,6 +51,36 @@ export async function onRequestGet(contexto) {
   } catch (erro) { return errorResponse(erro); }
 }
 
+/**
+ * Chave de um usuário do sistema que o dono criou no próprio portfólio. O login da Meta não entregou a permissão
+ * de anúncios (2026-12-29), e este é o caminho documentado para a empresa ler as contas dela. Só grava se a chave
+ * tiver mesmo a permissão; a resposta e a auditoria nunca repetem a chave.
+ */
+async function guardarChave(env, { token, sessao, empresa, ambiente }) {
+  if (!/^[A-Za-z0-9_-]{40,2000}$/.test(token)) throw new HttpError(400, 'Isso não parece uma chave da Meta. Copie de novo, inteira.');
+  if (!chaveDisponivel(env)) throw new HttpError(503, 'A chave de criptografia do servidor não está configurada.');
+  const config = await configMeta(env);
+  const segredo = await segredoDoApp(env);
+  await consultarMe(env, { token, graphVersion: config.graph_version }).catch(() => { throw new HttpError(400, 'A Meta não aceitou esta chave. Gere outra e cole de novo.'); });
+  const { contas, diagnostico, podeLer } = await listarContasDeAnuncio(env, { token, graphVersion: config.graph_version, appId: config.app_id, appSecret: segredo.valor });
+  if (!contas.length && !podeLer) {
+    await registrar(env, { ator: sessao.email, acao: 'chave_de_anuncios', companyId: empresa.id, resultado: 'recusada', detalhe: diagnostico });
+    throw new HttpError(400, 'Esta chave não tem permissão de ler anúncios. Gere outra marcando ads_read e ads_management.');
+  }
+  const portfolio = 'usuario-do-sistema';
+  const { id } = await env.DB.prepare(
+    `INSERT INTO hub_authorizations (company_id, app_slug, ambiente, meta_app_id, config_id, client_business_id, token_cifra, token_iv, token_versao_chave, token_aad, token_origem, status, validado_em, criado_por)
+     VALUES (?1, 'anuncios', ?2, ?3, '', ?4, '', '', 1, '', 'teste_manual', 'autorizado', datetime('now'), ?5)
+     ON CONFLICT(company_id, app_slug, ambiente, client_business_id) DO UPDATE SET meta_app_id = excluded.meta_app_id RETURNING id`
+  ).bind(empresa.id, ambiente, config.app_id, portfolio, sessao.email).first();
+  const c = await cifrar(env, token, contextoDoToken({ id, ambiente, meta_app_id: config.app_id, company_id: empresa.id }));
+  await env.DB.prepare(
+    `UPDATE hub_authorizations SET token_cifra = ?, token_iv = ?, token_versao_chave = ?, token_aad = ?, token_expira_em = NULL, status = 'autorizado', validado_em = datetime('now'), perfis_oferecidos = ? WHERE id = ?`
+  ).bind(c.cifra, c.iv, c.versao_chave, c.aad, JSON.stringify(contas), id).run();
+  await registrar(env, { ator: sessao.email, acao: 'chave_de_anuncios', companyId: empresa.id, detalhe: `${contas.length} contas | ${diagnostico}` });
+  return json({ guardada: true, contas: contas.length });
+}
+
 /** Liga só as contas marcadas entre as que a Meta ofereceu, ou uma pelo número, se a Meta confirmar o acesso a ela. */
 export async function onRequestPost(contexto) {
   try {
@@ -55,6 +88,7 @@ export async function onRequestPost(contexto) {
     const { negado, sessao, empresa, ambiente } = await entrar(contexto, true);
     if (negado) return negado;
     const corpo = await readJson(request, 8_192);
+    if (corpo.chave) return await guardarChave(env, { token: String(corpo.chave).trim(), sessao, empresa, ambiente });
     const pedidas = new Set((Array.isArray(corpo.contas) ? corpo.contas : []).slice(0, 50).map(String));
     const numero = String(corpo.numero || '').trim().replace(/^act_/i, '');
     if (numero && !/^\d{5,20}$/.test(numero)) throw new HttpError(400, 'O número da conta de anúncios tem só algarismos.');

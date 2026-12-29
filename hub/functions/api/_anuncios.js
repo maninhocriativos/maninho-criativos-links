@@ -70,7 +70,7 @@ export async function listarContasDeAnuncio(env, { token, graphVersion, appId, a
   let contas = await tentar('token', doToken);
   if (!contas.length) contas = await tentar('atribuidas', lista('/me/assigned_ad_accounts'));
   if (!contas.length) contas = await tentar('usuario', lista('/me/adaccounts'));
-  return { contas, diagnostico: notas.join(' | ') };
+  return { contas, diagnostico: notas.join(' | '), podeLer: notas.some(n => /^permissoes: .*\bads_(read|management)\b/.test(n)) };
 }
 
 export async function contasLigadas(env, companyId, ambiente) {

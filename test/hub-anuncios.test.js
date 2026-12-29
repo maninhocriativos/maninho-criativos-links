@@ -89,6 +89,24 @@ test('sem a lista da Meta, a autorização fica guardada e a conta entra pelo n�
   assert.equal((await chamar(ligar, d, 'POST', { numero: 'act_111222' })).dados.ligadas, 1);
 });
 
+test('chave do usuário do sistema: só entra com permissão de anúncios, cifrada e sem voltar para a tela', async () => {
+  const CHAVE = 'EAAchaveDeMentira'.padEnd(60, 'x');
+  const debug = scopes => ({ teste: u => u.includes('/debug_token'), corpo: { data: { scopes } } });
+  const eu = { teste: u => u.includes('/me?'), corpo: { id: 'u' } };
+  const c = await cenario();
+  assert.equal((await chamar(ligar, c, 'POST', { chave: 'curta' })).status, 400);
+  c.env.enfileirar(eu, debug(['instagram_basic']), ...['/me/assigned_ad_accounts', '/me/adaccounts'].map(p => ({ teste: u => u.includes(p), ...recusa })));
+  assert.equal((await chamar(ligar, c, 'POST', { chave: CHAVE })).status, 400);
+  assert.equal((await chamar(tela, c)).dados.autorizado, false);
+  for (let i = 0; i < 2; i += 1) {
+    c.env.enfileirar(eu, debug(['ads_read', 'ads_management']), { teste: u => u.includes('/me/assigned_ad_accounts'), corpo: { data: CONTAS } });
+    assert.deepEqual((await chamar(ligar, c, 'POST', { chave: CHAVE })).dados, { guardada: true, contas: 2 });
+  }
+  const { dados } = await chamar(tela, c);
+  assert.deepEqual(dados.escolher.map(x => x.id), ['111222', '999888']);
+  assert.ok(!JSON.stringify([dados, (await c.env.DB.prepare('SELECT * FROM hub_audit').all()).results, (await c.env.DB.prepare('SELECT * FROM hub_authorizations').all()).results]).includes(CHAVE));
+});
+
 test('só liga conta que a Meta ofereceu, e só o proprietário entra', async () => {
   const c = await cenario();
   await conectar(c);

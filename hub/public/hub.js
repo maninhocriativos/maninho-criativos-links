@@ -1756,8 +1756,23 @@ function informarConta() {
       carregarAnuncios();
     } catch (falha) { mostrarErro(falha.message); ligar.disabled = false; }
   });
+  const chave = el('input', { type: 'password', id: 'ad-chave', autocomplete: 'new-password', maxlength: '2000', required: true });
+  const guardar = el('button', { type: 'submit', class: 'botao primario' }, 'Guardar chave');
+  const daChave = el('form', {}, [el('label', { for: 'ad-chave', texto: 'Chave do usuário do sistema' }), chave, el('div', { class: 'acoes-cartao' }, [guardar])]);
+  daChave.addEventListener('submit', async evento => {
+    evento.preventDefault();
+    guardar.disabled = true;
+    try {
+      const r = await api('/api/anuncios', { metodo: 'POST', corpo: { chave: chave.value } });
+      avisar(r.contas ? 'Chave guardada. Marque abaixo a sua conta.' : 'Chave guardada. Informe o número da conta.', 'ok');
+      carregarAnuncios();
+    } catch (falha) { mostrarErro(falha.message); guardar.disabled = false; }
+    chave.value = '';
+  });
   return el('article', { class: 'cartao destaque-cartao', style: 'margin:0' }, [
-    el('h2', { texto: 'Qual é a sua conta de anúncios?' }),
+    el('h2', { texto: 'Falta a chave de anúncios' }),
+    el('p', { class: 'apoio', texto: 'O login da Meta não entregou a permissão de anúncios. Cole aqui a chave gerada em Usuários do sistema, no portfólio da empresa. Ela é guardada cifrada e não aparece de novo.' }), daChave,
+    el('h2', { style: 'margin-top:20px', texto: 'Qual é a sua conta de anúncios?' }),
     el('p', { class: 'apoio', texto: 'O número aparece no Gerenciador de Anúncios, ao lado do nome da conta. Só funciona com a conta que você liberou na tela da Meta.' }), formulario,
   ]);
 }
