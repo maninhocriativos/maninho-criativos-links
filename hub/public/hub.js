@@ -1053,19 +1053,72 @@ function videoDaMensagem(mensagem) {
   return video;
 }
 
-function abrirLightbox(fonte) {
+function abrirLightbox(fonte, baixar = true) {
   const fundo = el('div', { class: 'lightbox', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Imagem ampliada' });
   const fechar = () => { fundo.remove(); document.removeEventListener('keydown', aoTeclar); };
   const aoTeclar = evento => { if (evento.key === 'Escape') fechar(); };
   fundo.appendChild(el('img', { src: fonte, alt: '' }));
-  fundo.appendChild(el('a', { class: 'icone lightbox-baixar', 'aria-label': 'Baixar', href: fonte, download: '', html: GLIFOS.baixar }));
+  if (baixar) fundo.appendChild(el('a', { class: 'icone lightbox-baixar', 'aria-label': 'Baixar', href: fonte, download: '', html: GLIFOS.baixar }));
   fundo.appendChild(el('button', { class: 'icone', type: 'button', 'aria-label': 'Fechar', html: GLIFOS.fechar, onclick: fechar }));
   fundo.addEventListener('click', evento => { if (evento.target === fundo) fechar(); });
   document.addEventListener('keydown', aoTeclar);
   document.body.appendChild(fundo);
 }
 
+/** O que cada compartilhado é, para não perguntar de novo quando a conversa é redesenhada. */
+const previasVistas = new Map();
+
+/** Story, reel ou publicação, ao vivo do Instagram. Nada fica guardado: saiu do ar lá, some daqui. */
+function previaDoInstagram(mensagem) {
+  const fonte = `/api/midia/previa/${mensagem.id}`;
+  const link = /^https:\/\//.test(mensagem.midia_link || '') ? mensagem.midia_link : '';
+  const caixa = el('div', { class: 'previa' });
+  const titulo = mensagem.midia_nome && !mensagem.midia_tipo ? el('p', { class: 'previa-titulo', texto: mensagem.midia_nome }) : null;
+  const por = (...itens) => caixa.replaceChildren(...[titulo, ...itens].filter(Boolean));
+  const semConteudo = texto => por(el('p', { class: 'midia-estado', texto }), link ? cartaoDeArquivo(link, 'Tentar no Instagram', '', false) : null);
+
+  const mostrar = dados => {
+    const ver = `${fonte}?ver=${dados.tipo}`;
+    const falhou = () => { previasVistas.delete(mensagem.id); semConteudo('Este conteúdo não abriu agora.'); };
+    if (dados.tipo === 'imagem') {
+      const img = el('img', { src: ver, alt: 'Imagem compartilhada no Direct', decoding: 'async' });
+      img.addEventListener('error', falhou);
+      por(el('button', { class: 'midia-imagem', type: 'button', 'aria-label': 'Abrir imagem', onclick: () => abrirLightbox(ver, false) }, [img]));
+    } else if (dados.tipo === 'video') {
+      const video = el('video', { controls: true, playsinline: true, preload: 'metadata', class: 'midia-video', src: ver });
+      video.addEventListener('error', falhou);
+      por(video);
+    } else if (dados.tipo === 'publicacao') {
+      por(el('iframe', { class: 'previa-quadro', src: dados.embed, title: 'Publicação do Instagram', loading: 'lazy', allow: 'encrypted-media; fullscreen', sandbox: 'allow-scripts allow-same-origin allow-popups' }),
+        el('a', { class: 'previa-abrir', href: dados.abrir, target: '_blank', rel: 'noopener noreferrer', texto: 'Abrir no Instagram' }));
+    } else if (dados.tipo === 'falhou') falhou();
+    else semConteudo('Este conteúdo não está mais disponível no Instagram.');
+  };
+  const buscar = async () => {
+    let dados = { tipo: 'falhou' };
+    try {
+      const resposta = await fetch(fonte, { credentials: 'same-origin' });
+      if (resposta.ok) dados = await resposta.json();
+    } catch { /* fica como falhou */ }
+    if (dados.tipo !== 'falhou') previasVistas.set(mensagem.id, dados);
+    mostrar(dados);
+  };
+
+  if (previasVistas.has(mensagem.id)) { mostrar(previasVistas.get(mensagem.id)); return caixa; }
+  por(el('p', { class: 'previa-abrindo', role: 'status', texto: 'Abrindo do Instagram…' }));
+  // Só busca o que está perto de aparecer na tela.
+  const olho = new IntersectionObserver(vistos => {
+    if (!vistos.some(v => v.isIntersecting)) return;
+    olho.disconnect();
+    buscar();
+  }, { rootMargin: '300px' });
+  olho.observe(caixa);
+  return caixa;
+}
+
 function corpoDaMensagem(mensagem) {
+  // Página guardada no lugar do arquivo, de antes de 2026-12-29: a prévia já mostra a publicação.
+  if (mensagem.midia_mime === 'text/html') return null;
   if (mensagem.midia_tipo) {
     if (mensagem.midia_status === 'pendente') return el('p', { class: 'midia-estado', texto: 'O arquivo ainda está chegando.' });
     if (mensagem.midia_status !== 'guardada') return el('p', { class: 'midia-estado', texto: mensagem.aviso || 'Este arquivo só abre no Instagram.' });
@@ -1074,8 +1127,7 @@ function corpoDaMensagem(mensagem) {
     if (mensagem.midia_tipo === 'video') return videoDaMensagem(mensagem);
     return cartaoDeArquivo(`/api/midia/${mensagem.id}`, mensagem.midia_nome || 'Documento', tamanhoLegivel(mensagem.midia_bytes), true);
   }
-  // Publicação, reel ou story: fica só o endereço, que é o que a Meta permite guardar.
-  if (/^https:\/\//.test(mensagem.midia_link || '')) return cartaoDeArquivo(mensagem.midia_link, mensagem.midia_nome || 'Do Instagram', 'Abrir no Instagram', false);
+
   return null;
 }
 
@@ -1092,13 +1144,14 @@ function cartaoDeArquivo(endereco, nome, detalhe, baixar) {
 function montarMensagem(mensagem, { continua = false, fechaGrupo = true } = {}) {
   const ehMidia = Boolean(mensagem.midia_tipo);
   const classes = ['msg', mensagem.direcao];
-  if (ehMidia) classes.push('com-midia');
+  if (ehMidia || mensagem.previa) classes.push('com-midia');
   if (continua) classes.push('continua');
   // Com arquivo que não abriu, o aviso já aparece no lugar dele.
   const aviso = !ehMidia && mensagem.tipo !== 'texto' ? mensagem.aviso || (mensagem.texto ? '' : 'Este conteúdo só abre no Instagram.') : '';
   const comEstado = mensagem.direcao === 'saida' && mensagem.status !== 'enviada';
 
   return el('div', { class: classes.join(' ') }, [
+    mensagem.previa ? previaDoInstagram(mensagem) : null,
     corpoDaMensagem(mensagem),
     aviso ? el('p', { class: 'aviso-msg', texto: aviso }) : null,
     // A legenda vem no mesmo evento do anexo.

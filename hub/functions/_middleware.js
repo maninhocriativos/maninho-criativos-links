@@ -23,6 +23,8 @@ export async function onRequest(context) {
       // é renovada em cache; aqui só liberamos a origem para a imagem carregar.
       "img-src 'self' data: https://*.cdninstagram.com https://*.fbcdn.net",
       "connect-src 'self'",
+      // Publicação compartilhada abre dentro da conversa, pelo quadro oficial do Instagram.
+      "frame-src https://www.instagram.com",
       // A tela oficial da Meta abre por navegação, não por frame.
       "frame-ancestors 'none'",
       "base-uri 'self'",

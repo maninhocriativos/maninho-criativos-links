@@ -461,6 +461,10 @@ export function normalizarEventos(payload) {
       if (!partes.length) partes.push(mensagem.is_unsupported === true && !texto
         ? { aviso: 'Mensagem com conteúdo que o Hub ainda não exibe. Veja no aplicativo do Instagram.' } : {});
 
+      // Resposta a um story: sem isso não se sabe de qual story a pessoa fala. Fica só o endereço, como nos outros.
+      const story = enderecoHttps(mensagem.reply_to?.story?.url);
+      if (story && !partes[0].link) Object.assign(partes[0], { link: story, nome: partes[0].midia?.nome || (echo ? 'Resposta a um story' : 'Respondeu ao seu story') });
+
       // Várias fotos vêm num evento só: cada uma vira uma mensagem, e o texto fica com a primeira.
       partes.forEach((parte, indice) => {
         const meuTexto = indice ? '' : texto;

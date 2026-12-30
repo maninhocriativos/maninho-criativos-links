@@ -49,7 +49,11 @@ async function mensagensDaConversa(env, conversaId, { antesDe = 0, limite = 40 }
   const encontradas = linhas.results || [];
   const temMais = encontradas.length > teto;
   // Página que a Meta entregou no lugar do arquivo, de antes de isso ser conferido.
-  for (const m of encontradas) if (m.midia_mime === 'text/html') m.midia_status = 'falhou';
+  for (const m of encontradas) {
+    if (m.midia_mime === 'text/html') m.midia_status = 'falhou';
+    // Story, reel ou publicação: a tela mostra ao vivo (api/midia/previa).
+    m.previa = m.midia_mime === 'text/html' || Boolean(m.midia_link);
+  }
   // Volta em ordem cronológica, que é como a tela desenha.
   return { mensagens: encontradas.slice(0, teto).reverse(), tem_mais: temMais };
 }
