@@ -1073,26 +1073,67 @@ function previaDoInstagram(mensagem) {
   const fonte = `/api/midia/previa/${mensagem.id}`;
   const link = /^https:\/\//.test(mensagem.midia_link || '') ? mensagem.midia_link : '';
   const caixa = el('div', { class: 'previa' });
-  const titulo = mensagem.midia_nome && !mensagem.midia_tipo ? el('p', { class: 'previa-titulo', texto: mensagem.midia_nome }) : null;
-  const por = (...itens) => caixa.replaceChildren(...[titulo, ...itens].filter(Boolean));
-  const semConteudo = texto => por(el('p', { class: 'midia-estado', texto }), link ? cartaoDeArquivo(link, 'Tentar no Instagram', '', false) : null);
+  const titulo = mensagem.midia_tipo ? '' : mensagem.midia_nome || '';
+  // Em resposta a story, o título é o próprio rótulo; nos outros é a legenda que a Meta manda.
+  const deStory = /^(Respondeu ao seu|Resposta a um) story$/.test(titulo);
+  const rotulo = deStory ? titulo : mensagem.tipo !== 'texto' && !mensagem.midia_tipo && mensagem.aviso || 'Do Instagram';
+  const por = (...itens) => caixa.replaceChildren(...itens.filter(Boolean));
+
+  const pe = (nome, detalhe, endereco) => el(endereco ? 'a' : 'div', { class: 'previa-pe', ...(endereco ? { href: endereco, target: '_blank', rel: 'noopener noreferrer', title: 'Abrir no Instagram' } : {}) }, [
+    el('span', { 'aria-hidden': 'true', html: GLIFOS.instagram }),
+    el('span', { class: 'nome' }, [nome, detalhe ? el('small', { texto: detalhe }) : null]),
+  ]);
+  const legenda = texto => {
+    if (!texto) return null;
+    const botao = el('button', { class: 'previa-legenda', type: 'button', title: 'Ver a legenda inteira', texto });
+    botao.addEventListener('click', () => botao.classList.toggle('aberta'));
+    return botao;
+  };
+  const semConteudo = motivo => por(pe(rotulo, motivo, link), legenda(deStory ? '' : titulo));
+
+  const porAqui = endereco => `${fonte}?arquivo=${encodeURIComponent(endereco)}`;
+  const publicacao = dados => {
+    const nome = dados.autor ? `@${dados.autor}` : dados.reel ? 'Reel' : 'Publicação';
+    const detalhe = dados.autor ? (dados.reel ? 'Reel' : 'Publicação') : 'Abrir no Instagram';
+    const resto = [pe(nome, detalhe, dados.abrir), legenda(titulo || dados.legenda)];
+    if (!dados.imagem && !dados.video) return por(...resto);
+    const formato = `aspect-ratio: ${dados.proporcao || (dados.reel ? 9 / 16 : 4 / 5)}`;
+    const temVideo = Boolean(dados.video);
+    const capa = el(temVideo || !dados.reel ? 'button' : 'a', {
+      class: 'previa-capa', style: formato,
+      ...(temVideo || !dados.reel ? { type: 'button' } : { href: dados.abrir, target: '_blank', rel: 'noopener noreferrer' }),
+      'aria-label': temVideo ? 'Tocar o vídeo' : dados.reel ? 'Assistir no Instagram' : 'Ampliar a imagem',
+    }, [
+      dados.imagem ? el('img', { src: porAqui(dados.imagem), alt: '', decoding: 'async' }) : null,
+      temVideo || dados.reel ? el('span', { class: 'previa-play', 'aria-hidden': 'true' }, [el('span', { html: GLIFOS.tocar })]) : null,
+    ]);
+    capa.querySelector('img')?.addEventListener('error', evento => evento.target.remove());
+    if (temVideo) capa.addEventListener('click', () => {
+      const video = el('video', { src: porAqui(dados.video), controls: true, playsinline: true, autoplay: true });
+      const quadro = el('div', { class: 'previa-capa', style: formato }, [video]);
+      // O endereço do vídeo vence: volta a capa, e o clique leva ao Instagram.
+      video.addEventListener('error', () => { previasVistas.delete(mensagem.id); publicacao({ ...dados, video: '', reel: true }); });
+      capa.replaceWith(quadro);
+    });
+    else if (!dados.reel) capa.addEventListener('click', () => abrirLightbox(porAqui(dados.imagem), false));
+    por(capa, ...resto);
+  };
 
   const mostrar = dados => {
     const ver = `${fonte}?ver=${dados.tipo}`;
-    const falhou = () => { previasVistas.delete(mensagem.id); semConteudo('Este conteúdo não abriu agora.'); };
+    const falhou = () => { previasVistas.delete(mensagem.id); semConteudo('Não abriu agora'); };
+    const resto = [pe(rotulo, '', ''), legenda(deStory ? '' : titulo)];
     if (dados.tipo === 'imagem') {
       const img = el('img', { src: ver, alt: 'Imagem compartilhada no Direct', decoding: 'async' });
       img.addEventListener('error', falhou);
-      por(el('button', { class: 'midia-imagem', type: 'button', 'aria-label': 'Abrir imagem', onclick: () => abrirLightbox(ver, false) }, [img]));
+      por(el('button', { class: 'midia-imagem', type: 'button', 'aria-label': 'Abrir imagem', onclick: () => abrirLightbox(ver, false) }, [img]), ...resto);
     } else if (dados.tipo === 'video') {
       const video = el('video', { controls: true, playsinline: true, preload: 'metadata', class: 'midia-video', src: ver });
       video.addEventListener('error', falhou);
-      por(video);
-    } else if (dados.tipo === 'publicacao') {
-      por(el('iframe', { class: 'previa-quadro', src: dados.embed, title: 'Publicação do Instagram', loading: 'lazy', allow: 'encrypted-media; fullscreen', sandbox: 'allow-scripts allow-same-origin allow-popups' }),
-        el('a', { class: 'previa-abrir', href: dados.abrir, target: '_blank', rel: 'noopener noreferrer', texto: 'Abrir no Instagram' }));
-    } else if (dados.tipo === 'falhou') falhou();
-    else semConteudo('Este conteúdo não está mais disponível no Instagram.');
+      por(video, ...resto);
+    } else if (dados.tipo === 'publicacao') publicacao(dados);
+    else if (dados.tipo === 'falhou') falhou();
+    else semConteudo('Não está mais disponível');
   };
   const buscar = async () => {
     let dados = { tipo: 'falhou' };
@@ -1147,7 +1188,7 @@ function montarMensagem(mensagem, { continua = false, fechaGrupo = true } = {}) 
   if (ehMidia || mensagem.previa) classes.push('com-midia');
   if (continua) classes.push('continua');
   // Com arquivo que não abriu, o aviso já aparece no lugar dele.
-  const aviso = !ehMidia && mensagem.tipo !== 'texto' ? mensagem.aviso || (mensagem.texto ? '' : 'Este conteúdo só abre no Instagram.') : '';
+  const aviso = !ehMidia && !mensagem.previa && mensagem.tipo !== 'texto' ? mensagem.aviso || (mensagem.texto ? '' : 'Este conteúdo só abre no Instagram.') : '';
   const comEstado = mensagem.direcao === 'saida' && mensagem.status !== 'enviada';
 
   return el('div', { class: classes.join(' ') }, [

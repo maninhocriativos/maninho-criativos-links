@@ -17,12 +17,51 @@ function endereco(valor, base) {
   } catch { return ''; }
 }
 
-/** O endereço da publicação dentro de um texto ou de uma página, já no formato que o Instagram deixa incorporar. */
+/** O endereço da publicação dentro de um texto ou de uma página. */
 export function publicacaoEm(texto) {
   const achou = String(texto || '').replace(/\\u002f/gi, '/').replace(/\\\//g, '/').replace(/%3A/gi, ':').replace(/%2F/gi, '/').match(PUBLICACAO);
   if (!achou) return null;
-  const abrir = `https://www.instagram.com/${/^reel/i.test(achou[1]) ? 'reel' : 'p'}/${achou[2]}/`;
-  return { tipo: 'publicacao', embed: `${abrir}embed/`, abrir };
+  const reel = /^reel/i.test(achou[1]);
+  return { tipo: 'publicacao', reel, abrir: `https://www.instagram.com/${reel ? 'reel' : 'p'}/${achou[2]}/` };
+}
+
+const SINAIS = { quot: '"', amp: '&', lt: '<', gt: '>', apos: "'", nbsp: ' ' };
+const semCodigo = t => t.replace(/&(?:#x([\da-f]{1,6})|#(\d{1,7})|([a-z]+));/gi, (tudo, hex, dec, nome) => {
+  if (nome) return SINAIS[nome.toLowerCase()] ?? tudo;
+  const n = hex ? parseInt(hex, 16) : Number(dec);
+  return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
+});
+
+/** Capa, vídeo, autor e legenda, das marcas que o Instagram põe na página para as prévias de link. Vídeo com música licenciada pode vir sem. */
+export function detalhesDaPagina(html) {
+  const marca = nome => {
+    const tag = html.match(new RegExp(`<meta[^>]+property="${nome}"[^>]*>`, 'i'))?.[0];
+    return semCodigo(tag?.match(/content="([^"]*)"/i)?.[1] || '').trim();
+  };
+  const largura = Number(marca('og:video:width')), altura = Number(marca('og:video:height'));
+  return {
+    imagem: endereco(marca('og:image')), video: endereco(marca('og:video:secure_url') || marca('og:video')),
+    autor: marca('og:url').match(/instagram\.com\/([\w.]+)\/(?:p|reels?|tv)\//i)?.[1] || '',
+    legenda: (marca('og:title').match(/ Instagram: ["“]([\s\S]*?)["”]?$/)?.[1] || '').slice(0, 600),
+    proporcao: largura > 0 && altura > 0 ? largura / altura : 0,
+  };
+}
+
+/** Sem os detalhes o cartão ainda sai, só com o endereço. Sem se identificar, o Instagram recusa a visita. */
+async function completar(publicacao, busca = fetch) {
+  let detalhes = {};
+  try {
+    const r = await busca(publicacao.abrir, { redirect: 'manual', headers: { Accept: 'text/html', 'User-Agent': 'Mozilla/5.0 (compatible; ManinhoHub/1.0)' }, signal: AbortSignal.timeout(8000) });
+    if (r.ok) detalhes = detalhesDaPagina(new TextDecoder().decode(await comeco(r, 100_000)));
+    else await r.body?.cancel().catch(() => {});
+  } catch { /* só o endereço */ }
+  return { ...publicacao, imagem: '', video: '', autor: '', legenda: '', proporcao: 0, ...detalhes };
+}
+
+/** A publicação cujo endereço está neste texto, já com os detalhes. */
+export async function publicacaoDe(texto, { busca } = {}) {
+  const p = publicacaoEm(texto);
+  return p && completar(p, busca);
 }
 
 /** Lê só o começo e solta a conexão: serve para reconhecer o arquivo e para achar o endereço numa página. */
@@ -66,7 +105,7 @@ async function buscar(url, { faixa, busca = fetch } = {}) {
 export async function reconhecer(url, { busca } = {}) {
   try {
     const { publicacao, resposta } = await buscar(url, { busca });
-    if (publicacao) return publicacao;
+    if (publicacao) return completar(publicacao, busca);
     if (!resposta) return { tipo: 'fora_do_ar' };
     if (!resposta.ok) {
       await resposta.body?.cancel().catch(() => {});
@@ -76,7 +115,7 @@ export async function reconhecer(url, { busca } = {}) {
     const pagina = mime === 'text/html', dito = tipoPeloMime(mime);
     if (dito) { await resposta.body?.cancel().catch(() => {}); return { tipo: dito }; }
     const bytes = await comeco(resposta, pagina ? LE_DA_PAGINA : 12);
-    if (pagina) return publicacaoEm(new TextDecoder().decode(bytes)) || { tipo: 'fora_do_ar' };
+    if (pagina) return await publicacaoDe(new TextDecoder().decode(bytes), { busca }) || { tipo: 'fora_do_ar' };
     return { tipo: tipoPelosBytes(bytes) || 'fora_do_ar' };
   } catch { return { tipo: 'falhou' }; }
 }

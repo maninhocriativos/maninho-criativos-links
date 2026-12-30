@@ -21,15 +21,24 @@ test('reconhece foto, video e publicacao, e separa o que saiu do ar do que so fa
   assert.equal(await como(() => { throw new Error('rede'); }), 'falhou');
   assert.equal(await como(() => resp('<html>entre na sua conta</html>', 'text/html')), 'fora_do_ar');
   const p = await reconhecer(CDN, { busca: rede({ [CDN]: () => resp('<meta property="og:url" content="https://www.instagram.com/maninho/reel/ABC_12-x/">', 'text/html') }) });
-  assert.deepEqual(p, { tipo: 'publicacao', embed: 'https://www.instagram.com/reel/ABC_12-x/embed/', abrir: 'https://www.instagram.com/reel/ABC_12-x/' });
+  // A página não abriu: o cartão sai só com o endereço.
+  assert.deepEqual(p, { tipo: 'publicacao', reel: true, abrir: 'https://www.instagram.com/reel/ABC_12-x/', imagem: '', video: '', autor: '', legenda: '', proporcao: 0 });
 });
 
 test('endereco da publicacao: direto, por desvio e escapado; story nao se incorpora', async () => {
   const semRede = rede({});
-  assert.equal((await reconhecer('https://www.instagram.com/p/ABCDE1/?x=1', { busca: semRede })).tipo, 'publicacao'); assert.equal(semRede.vistos.length, 0);
+  assert.equal((await reconhecer('https://www.instagram.com/p/ABCDE1/?x=1', { busca: semRede })).tipo, 'publicacao'); assert.deepEqual(semRede.vistos.map(v => v.url), ['https://www.instagram.com/p/ABCDE1/']);
   assert.equal((await reconhecer(CDN, { busca: rede({ [CDN]: () => resp(null, '', 302, { location: 'https://www.instagram.com/p/ABCDE1/' }) }) })).tipo, 'publicacao');
   assert.equal(publicacaoEm('"https:\\/\\/www.instagram.com\\/p\\/ABCDE1\\/"').abrir, 'https://www.instagram.com/p/ABCDE1/');
   assert.equal(publicacaoEm('https://www.instagram.com/stories/ana/123456/'), null);
+});
+
+test('cartao da publicacao: capa, video, autor e legenda; endereco de fora da Meta nao entra', async () => {
+  const url = 'https://www.instagram.com/reel/ABCDE1/', html = video => `<meta property="og:video" content="${video}" /><meta property="og:video:width" content="720"/><meta property="og:video:height" content="1280"/><meta property="og:title" content="Ana on Instagram: &quot;Olá &#x1f600; &amp; tchau&quot;"/><meta property="og:image" content="https://scontent.cdninstagram.com/a.jpg?a=1&amp;b=2"/><meta property="og:url" content="https://www.instagram.com/ana.s/reel/ABCDE1/"/>`;
+  const f = rede({ [url]: () => resp(html('https://scontent.cdninstagram.com/v.mp4'), 'text/html') });
+  assert.deepEqual(await reconhecer(url, { busca: f }), { tipo: 'publicacao', reel: true, abrir: url, imagem: 'https://scontent.cdninstagram.com/a.jpg?a=1&b=2', video: 'https://scontent.cdninstagram.com/v.mp4', autor: 'ana.s', legenda: 'Olá 😀 & tchau', proporcao: 720 / 1280 });
+  assert.match(f.vistos[0].init.headers['User-Agent'], /ManinhoHub/);
+  assert.equal((await reconhecer(url, { busca: rede({ [url]: () => resp(html('https://site.com/v.mp4'), 'text/html') }) })).video, '');
 });
 
 test('nunca sai da Meta, nem por desvio', async () => {
@@ -74,5 +83,8 @@ test('rota: so o dono ve, cliente recebe 404, e a pagina antiga ainda acha a pub
   assert.equal((await abrir(id)).status, 401); assert.equal((await abrir(id, fora)).status, 404); assert.equal(env.FETCH.vistos.length, 0);
   assert.deepEqual(await (await abrir(id, dono)).json(), { tipo: 'imagem' });
   assert.equal(await (await abrir(id, dono, '?ver=imagem')).text(), 'foto');
+  const capa = busca => `?arquivo=${encodeURIComponent(busca)}`, antes = env.FETCH.vistos.length;
+  assert.equal((await abrir(id, dono, capa('https://site.com/a.jpg'))).status, 404); assert.equal((await abrir(id, fora, capa(CDN))).status, 404);
+  assert.equal(env.FETCH.vistos.length, antes); assert.equal(await (await abrir(id, dono, capa(CDN))).text(), 'foto');
   assert.equal((await (await abrir(velha, dono)).json()).abrir, 'https://www.instagram.com/p/ABCDE1/');
 });
