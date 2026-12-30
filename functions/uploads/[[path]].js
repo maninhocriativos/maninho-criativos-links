@@ -1,6 +1,7 @@
 export async function onRequestGet({ env, params }) {
   const path = Array.isArray(params.path) ? params.path.join('/') : params.path;
-  if (!path || path.includes('..')) return new Response('Not found', { status: 404 });
+  // O mesmo bucket guarda recibos e anexos de conversas: por aqui só saem as imagens públicas.
+  if (!/^(portfolio|signatures)\/[\w-]+\.\w+$/.test(path || '')) return new Response('Not found', { status: 404 });
   const object = await env.STORAGE.get(path);
   if (!object) return new Response('Not found', { status: 404 });
   const headers = new Headers();

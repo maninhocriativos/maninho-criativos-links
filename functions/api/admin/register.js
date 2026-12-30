@@ -36,7 +36,7 @@ export async function onRequestPost({ request, env }) {
     if (existing) throw new HttpError(409, 'Este e-mail já possui cadastro ou está aguardando aprovação');
 
     const passwordHash = await hashPassword(password);
-    const created = await env.DB.prepare(`INSERT INTO admin_users (name,email,password_hash,role,status) VALUES (?,?,?,'admin','pending') RETURNING id`)
+    const created = await env.DB.prepare(`INSERT INTO admin_users (name,email,password_hash,role,status) VALUES (?,?,?,'editor','pending') RETURNING id`)
       .bind(name, email, passwordHash).first();
     const challengeId = crypto.randomUUID();
     const code = createCode();

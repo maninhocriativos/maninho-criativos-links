@@ -186,16 +186,9 @@ export async function approveAndRun(env, id, subject, { previamenteAutorizada = 
 
   let payload = {};
   try { payload = JSON.parse(action.payload); } catch { payload = {}; }
+  let result;
   try {
-    const result = await executor(env, payload);
-    const text = typeof result === 'string' ? result : JSON.stringify(result);
-    await env.DB.prepare(
-      `UPDATE mcp_actions SET status = 'executed', decided_at = datetime('now'), decided_by = ?,
-       result = ?, auto_executed = ? WHERE id = ?`
-    ).bind(subject, text.slice(0, 4000), previamenteAutorizada ? 1 : 0, id).run();
-    await audit(env, previamenteAutorizada ? 'acao_executada_direto' : 'acao_executada',
-      { tool: action.tool, detail: action.title, subject });
-    return { status: 'executed', result };
+    result = await executor(env, payload);
   } catch (error) {
     const message = error?.message || 'Falha ao executar';
     await env.DB.prepare(
@@ -205,6 +198,18 @@ export async function approveAndRun(env, id, subject, { previamenteAutorizada = 
     await audit(env, 'acao_falhou', { tool: action.tool, detail: message, subject });
     throw new McpError(`A ação foi aprovada mas falhou: ${message}`, 'falha_execucao');
   }
+  const text = typeof result === 'string' ? result : JSON.stringify(result);
+  // Já foi feita: se só a anotação falhar, tenta de novo e nunca diz que a ação falhou, para ninguém refazer.
+  const anotar = async () => {
+    await env.DB.prepare(
+      `UPDATE mcp_actions SET status = 'executed', decided_at = datetime('now'), decided_by = ?,
+       result = ?, auto_executed = ? WHERE id = ?`
+    ).bind(subject, text.slice(0, 4000), previamenteAutorizada ? 1 : 0, id).run();
+    await audit(env, previamenteAutorizada ? 'acao_executada_direto' : 'acao_executada',
+      { tool: action.tool, detail: action.title, subject });
+  };
+  await anotar().catch(anotar).catch(e => console.error('[acao feita, sem anotar]', id, e?.message));
+  return { status: 'executed', result };
 }
 
 // Aprovação dita na conversa. As ações sensíveis (código e publicação) só saem

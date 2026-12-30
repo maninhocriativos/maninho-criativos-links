@@ -26,7 +26,7 @@ import { abrirListas, atendimentosAnteriores, CAMPOS_DA_NOITE, COMO_RESPONDER_A_
 import { conferirSigilo, SIGILO, SO_DELE } from './manitinha-blindagem.js';
 import { arquivosParaMandar, guardarFotosDoDrive } from './manitinha-drive.js';
 import { arrumarPortugues, ESCRITA } from './portugues.js';
-import { cabeFala, juntarFala, seuJeito, suaVoz, vezDaVoz, VOZ_SALVA } from './manitinha-voz.js';
+import { cabeFala, faltouFala, juntarFala, seuJeito, suaVoz, vezDaVoz, VOZ_SALVA } from './manitinha-voz.js';
 import { comecoDaConversa, enviadasPeloSistema, ondeVoceEsta, pessoasCitadas } from './manitinha-contexto.js';
 
 const SITUACOES = {
@@ -508,7 +508,11 @@ async function responder(env, args) {
   const previa = doDono ? await previaDoPedido(env, id) : '';
   const doDrive = await arquivosParaMandar(env, args.arquivos_do_drive, previa ? await fotosDaPrevia(env, id) : [], Boolean(pedido) && ehSecretaria(pedido));
   // Previa e foto precisam ser vistas: com elas a resposta inteira vai por escrito.
-  const falada = await cabeFala({ db, args, pedido, doDono, livre: !calada && !pessoal && !previa && !args.sua_foto && args.mandar_pix !== true && (doDono || !passa) });
+  const falada = await cabeFala({ db, args, pedido, doDono, livre: !calada && !previa && !args.sua_foto && args.mandar_pix !== true });
+  if (!doDono && pedido && !falada && !calada && args.mandar_pix !== true) {
+    const falta = await faltouFala(db, pedido, args);
+    if (falta) throw new McpError(`Campo inválido: ${falta}`, 'campo_invalido');
+  }
   const pix = args.mandar_pix === true ? await pixPara(db, pedido || {}) : '';
   if (args.mandar_pix === true && (!pix || !passa || calada)) throw new McpError('Campo inválido: mandar_pix só vale com passar_para_o_thiago e quando a leitura trouxe pode_mandar_pix. Responda sem ele.', 'campo_invalido');
   const comprovante = !doDono && args.comprovante ? lerComprovante(args.comprovante) : null;
@@ -533,7 +537,7 @@ async function responder(env, args) {
   const { meta } = await db.prepare(
     `UPDATE manitinha_pedidos SET acao = ?, texto = ?, motivo = ?, anotacoes = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL`
-  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...fechada, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args), ...lembrancas } : { ...lerAnotacoes(args, doDono), ...lembrancas, ...(pix ? { pix: true } : {}), ...(falada ? { em_audio: args.fala, ...(!doDono && args.influencia === true ? { influencia: true } : {}) } : {}), ...(previa ? { previa_em: texto.length - previa.length } : {}), ...(doInstagram.length ? { fotos_do_instagram: doInstagram } : {}), ...(doDrive.length ? { arquivos_do_drive: doDrive } : {}), ...(comprovante ? { comprovante } : {}) }), id).run();
+  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...fechada, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args), ...lembrancas, ...(falada ? { em_audio: args.fala } : {}) } : { ...lerAnotacoes(args, doDono), ...lembrancas, ...(pix ? { pix: true } : {}), ...(falada ? { em_audio: args.fala, ...(!doDono && args.influencia === true ? { influencia: true } : {}) } : {}), ...(previa ? { previa_em: texto.length - previa.length } : {}), ...(doInstagram.length ? { fotos_do_instagram: doInstagram } : {}), ...(doDrive.length ? { arquivos_do_drive: doDrive } : {}), ...(comprovante ? { comprovante } : {}) }), id).run();
   if (!meta?.changes) throw new McpError('Este pedido não está mais aguardando texto. Encerre sem tentar de novo.', 'pedido_fechado');
   // Lembrar da foto e um extra: se falhar, a resposta sai do mesmo jeito.
   await guardarFotosLidas(db, pedido, args.fotos_lidas).catch(e => console.error('[fotos lidas]', e?.message));

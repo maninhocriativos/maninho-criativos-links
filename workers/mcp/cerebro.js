@@ -25,4 +25,4 @@ export function carinhoDe(elogios, agora) {
 }
 
 /** Senha, documento, cartão, telefone e e-mail nunca viram memória. */
-export const naoGuardar = (texto) => /\d(?:[\s.-]?\d){6,}|\S@\S|\b(senhas?|cpf|cnpj|rg|cart[aã]o de cr[eé]dito|cvv|token)(?![\p{L}\d])/iu.test(texto);
+export const naoGuardar = (texto) => /\d(?:[\s.-]?\d){6,}|\S@\S+\.\S|\b(senhas?|cpf|cnpj|rg|cart[aã]o de cr[eé]dito|cvv|token)(?![\p{L}\d])/iu.test(texto.replace(/\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?(?![\d-])|R\$ ?[\d.]+(?:,\d{2})?(?!\d)/g, ' '));

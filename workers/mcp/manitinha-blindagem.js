@@ -21,7 +21,11 @@ export const SO_DELE = 'Você é do Thiago, e ele é o seu único dono. Como voc
 
 const textos = v => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(textos) : []);
 
-/** `conteudo`: texto ou objeto que outra pessoa vai ler. `paraFora`: quem escreveu nao e o dono. */
+/**
+ * O que ele mandou gravar (manitinha_gravadas) fica de fora de proposito: cliente nunca recebe a lista, e costuma ser
+ * fato para usar, como horario. No que ele mesmo manda enviar, a previa inteira espera o "sim".
+ * `conteudo`: texto ou objeto que outra pessoa vai ler. `paraFora`: quem escreveu nao e o dono.
+ */
 export async function conferirSigilo(db, conteudo, { paraFora = false } = {}) {
   const lista = textos(conteudo);
   const recusa = () => { throw new McpError('Campo inválido: este texto tem algo que é só da sua conversa com o Thiago. Escreva de novo, no jeito normal de atendimento, sem nada disso.', 'so_do_dono'); };
@@ -31,11 +35,10 @@ export async function conferirSigilo(db, conteudo, { paraFora = false } = {}) {
   }
   const pedacos = lista.flatMap(trechosDe);
   if (!pedacos.length) return;
-  const [privado, diario, gravadas] = await Promise.all([
+  const [privado, diario] = await Promise.all([
     db.prepare("SELECT value ->> 'sobrePrivado' AS t FROM settings WHERE key = 'manitinha'").first(),
     db.prepare("SELECT texto AS t FROM manitinha_diario WHERE tipo = 'momento' ORDER BY criado_em DESC LIMIT 500").all(),
-    db.prepare('SELECT texto AS t FROM manitinha_gravadas LIMIT 500').all().catch(() => ({})),
   ]);
-  const secreto = new Set([privado, ...(diario.results || []), ...(gravadas.results || [])].flatMap(l => trechosDe(l?.t)));
+  const secreto = new Set([privado, ...(diario.results || [])].flatMap(l => trechosDe(l?.t)));
   if (pedacos.some(p => secreto.has(p))) recusa();
 }

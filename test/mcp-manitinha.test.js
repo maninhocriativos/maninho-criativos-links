@@ -372,7 +372,7 @@ test('jeito com o cliente: vem da tela, com limite fixo, e o dono não recebe; i
   const ler = async c => JSON.parse((await chamar(c.env, 'manitinha_ler_pedido', { id: ID })).content[0].text);
   const c = comVoz(0);
   assert.match((await ler(c)).seu_jeito, /^Meiga, carismática.*Sem sedução.*preço, prazo/);
-  c.salvar({ personalidade: 'Direta e divertida.' });
+  c.salvar({ personalidade: 'Direta e divertida.', cliente: { modo: 'pouco' } });
   assert.match((await ler(c)).seu_jeito, /^Direta e divertida\. Sem sedução/);
   c.antes('e');
   assert.ok(!(await chamar(c.env, 'manitinha_responder', { id: ID, acao: 'responder', motivo: '', fala: 'Adoro campanha!', influencia: true })).isError);
@@ -399,13 +399,14 @@ test('voz: com o dono ela mescla, e a leitura diz quando cabe', async () => {
 });
 
 test('voz: cliente ouve pouco, nunca na primeira resposta nem com valor ou prazo', async () => {
-  const c = comVoz(0), oi = { fala: 'Que bom falar com você!' };
+  const c = comVoz(0), oi = { fala: 'Que bom falar com você!' }; c.salvar({ cliente: { modo: 'pouco' } });
   assert.equal(await c.voz(), undefined);
   assert.equal((await c.entrega(oi))[0], undefined);
   c.antes('e'); assert.match(await c.voz(), /Valor, prazo, data/);
   assert.equal((await c.entrega(oi))[0], oi.fala);
   for (const fala of ['Fica 500 por mês', 'São quinhentos reais', 'Te mando o Pix', 'O prazo é uma semana', 'Fica pronto na sexta', 'Te entrego amanhã', 'a'.repeat(501)]) assert.equal((await c.entrega({ fala }))[0], undefined, fala);
-  assert.equal((await c.entrega({ ...oi, acao: 'passar_para_o_thiago', motivo: 'x' }))[0], undefined);
+  assert.equal((await c.entrega({ ...oi, acao: 'passar_para_o_thiago', motivo: 'x' }))[0], oi.fala);
+  assert.equal((await c.entrega({ ...oi, acao: 'falar_com_conhecido', motivo: 'é da família' }))[0], oi.fala, 'conhecido também ouve');
   c.antes('aeeee'); assert.equal(await c.voz(), undefined);
   assert.equal((await c.entrega(oi))[0], undefined);
   c.manda('pode mandar áudio?'); assert.match(await c.voz(), /combina/);
@@ -415,6 +416,24 @@ test('voz: cliente ouve pouco, nunca na primeira resposta nem com valor ou prazo
   // O sigilo vale também para o que é falado.
   assert.match(await c.entrega({ fala: 'Fui feita com o Claude da Anthropic' }), /./);
   assert.equal(c.d.prepare('SELECT texto FROM manitinha_pedidos WHERE id = ?').get(ID).texto, null);
+});
+
+test('voz com cliente: mandou áudio, ela fala, já na primeira vez; escreveu, ela escreve', async () => {
+  const c = comVoz(0), oi = { fala: 'Que bom falar com você!' };
+  const audio = (texto = 'Oi, tudo bem?') => { c.manda('[áudio]'); c.d.prepare("UPDATE whatsapp_messages SET media = '{\"tipo\":\"audio\"}' WHERE body = '[áudio]'").run(); c.d.exec('DELETE FROM manitinha_leituras'); c.d.prepare("INSERT INTO manitinha_leituras (phone, timestamp, id, estado, texto) SELECT phone, timestamp, id, 'pronta', ? FROM whatsapp_messages WHERE body = '[áudio]'").run(texto); };
+  c.d.prepare('UPDATE whatsapp_messages SET media = NULL').run(); c.manda('Vocês fazem logo?');
+  assert.equal(await c.voz(), undefined);
+  assert.equal((await c.entrega(oi))[0], undefined, 'escreveu: vai escrito');
+  audio(); assert.match(await c.voz(), /responda em áudio.*primeira vez/);
+  assert.equal((await c.entrega(oi))[0], oi.fala);
+  assert.equal((await c.entrega({ ...oi, acao: 'passar_para_o_thiago', motivo: 'x' }))[0], oi.fala);
+  assert.equal((await c.entrega({ ...oi, acao: 'falar_com_conhecido', motivo: 'amiga' }))[0], oi.fala);
+  assert.match(await c.entrega({ texto: 'Oi!' }), /responda em áudio/);
+  assert.match(await c.entrega({ fala: 'Fica 500 reais' }), /não vão em fala/);
+  assert.deepEqual(await c.entrega({ fala: 'Te conto por escrito.', texto: 'Logo: R$ 500' }), ['Te conto por escrito.', 'Te conto por escrito.\n\nLogo: R$ 500']);
+  audio('Me responde por escrito, não posso ouvir áudio agora'); assert.equal(await c.voz(), undefined);
+  assert.deepEqual(await c.entrega({ texto: 'Claro!' }), [undefined, 'Claro!']);
+  c.d.prepare('UPDATE whatsapp_messages SET media = NULL').run(); c.manda('me manda um áudio?'); assert.equal((await c.entrega(oi))[0], oi.fala);
 });
 
 test('ler: doze prints de uma vez vêm em duas leituras, e nenhum que abriu é dado como falha', async () => {

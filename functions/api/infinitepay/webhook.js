@@ -53,6 +53,7 @@ async function verifyAndApply(env, eventId, payload) {
     console.error(JSON.stringify({ level: 'error', event: 'infinitepay_webhook_processing_failed', eventId, message: error?.message || 'unknown' }));
     await env.DB.prepare(`UPDATE infinitepay_webhook_events SET status='failed',provider_error=?,processed_at=datetime('now') WHERE id=?`)
       .bind(shortString(error?.message || 'Erro desconhecido'), eventId).run();
+    return false;
   }
 }
 
@@ -79,7 +80,8 @@ export async function onRequestPost(context) {
     (transaction_nsu,order_nsu,invoice_slug,payload) VALUES(?,?,?,?)
     ON CONFLICT(transaction_nsu) DO UPDATE SET payload=excluded.payload,status='received',provider_error='',processed_at=NULL
     RETURNING id`).bind(transactionNsu, orderNsu, invoiceSlug, JSON.stringify(payload)).first();
-  context.waitUntil(verifyAndApply(context.env, result.id, safePayload));
+  // Só confirma depois de conferir: com erro na consulta, a InfinitePay manda o aviso de novo.
+  if (await verifyAndApply(context.env, result.id, safePayload) === false) return json({ error: 'Tente de novo' }, 503);
   return json({ ok: true });
 }
 

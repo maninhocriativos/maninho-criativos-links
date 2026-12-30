@@ -34,17 +34,19 @@ export async function memoriaGravada(db) {
 
 /** Ele pediu para gravar: sem o registro, a resposta volta. Devolve o que o CRM grava e o comprovante. */
 export async function lerGravar(db, args, { pediu, preparou }) {
+  const motivo = args.nao_gravei ? requireText(args.nao_gravei, 'nao_gravei', { max: 200 }) : '';
   const gravar = (Array.isArray(args.gravar) ? args.gravar : []).slice(0, 8).map(g => ({ texto: requireText(g?.texto, 'gravar.texto', { max: 400 }).replace(/\s+/g, ' '), id: String(g?.id || '').slice(0, 64) }));
   const apagar = [...new Set((Array.isArray(args.apagar_gravada) ? args.apagar_gravada : []).slice(0, 8).map(id => String(id).slice(0, 64)))];
-  if (pediu && !preparou && !gravar.length) {
-    throw new McpError('Ele pediu para gravar na memória e nada foi gravado. Mande de novo com gravar: [{"texto": "a frase completa"}]. Se já está em memoria_gravada, mande a mesma frase com o id.', 'nada_gravado');
+  if (pediu && !preparou && !gravar.length && !apagar.length && !motivo) {
+    throw new McpError('Ele pediu para gravar na memória e nada foi gravado. Mande de novo com gravar: [{"texto": "a frase completa"}]. Se já está em memoria_gravada, mande a mesma frase com o id. Se era para apagar, use apagar_gravada. Se não dá mesmo para gravar, diga o motivo em nao_gravei.', 'nada_gravado');
   }
-  if (gravar.some(g => SEGREDO.test(limpo(g.texto)))) throw new McpError('Campo inválido: gravar não guarda senha, código de acesso nem número de cartão. Diga isso a ele e grave o resto.', 'campo_invalido');
+  if (gravar.some(g => SEGREDO.test(limpo(g.texto)))) throw new McpError('Campo inválido: gravar não guarda senha, código de acesso nem número de cartão. Grave o resto, e o que ficou de fora explique em nao_gravei.', 'campo_invalido');
   const ids = [...apagar, ...gravar.map(g => g.id).filter(Boolean)];
   const antes = new Map(ids.length ? ((await db.prepare('SELECT id, texto FROM manitinha_gravadas WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all()).results || []).map(l => [l.id, l.texto]) : []);
   if (ids.some(id => !antes.has(id))) throw new McpError('Campo inválido: copie o id de memoria_gravada. Para gravar algo novo, mande sem id.', 'campo_invalido');
   const recibo = [
     ...gravar.map(g => `🧠 *${g.id && antes.get(g.id) !== g.texto ? 'Corrigi na memória' : 'Gravei na memória'}:* ${g.texto}`),
+    ...(motivo ? [`⚠️ *Não gravei na memória:* ${motivo}`] : []),
     ...apagar.map(id => `🗑️ *Apaguei da memória:* ${antes.get(id)}`),
   ].join('\n');
   return { campos: { ...(gravar.length ? { gravar } : {}), ...(apagar.length ? { apagar_gravada: apagar } : {}) }, recibo };
@@ -56,5 +58,6 @@ export const CAMPOS_DE_GRAVAR = {
     type: 'array', maxItems: 8, description: 'Só na conversa do Thiago e só quando ele mandar gravar, guardar na memória ou não esquecer: a memória definitiva, que ele vê no CRM. Uma frase completa por fato. O que você quer lembrar por conta própria continua em lembrar',
     items: { type: 'object', required: ['texto'], additionalProperties: false, properties: { texto: { type: 'string', maxLength: 400 }, id: { type: 'string', description: 'De memoria_gravada, para corrigir. Vazio se for nova' } } },
   },
+  nao_gravei: { type: 'string', maxLength: 200, description: 'Só se ele pediu para gravar e não dá (senha, cartão) ou não era pedido de gravar: o motivo, em uma frase. O sistema mostra a ele. Não use para fugir de gravar' },
   apagar_gravada: { type: 'array', maxItems: 8, items: { type: 'string' }, description: 'Ids de memoria_gravada que ele mandou esquecer' },
 };

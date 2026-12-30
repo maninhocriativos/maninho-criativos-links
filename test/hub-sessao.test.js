@@ -75,3 +75,11 @@ test('senha errada diz que é a senha, e a tela não troca por sessão expirada'
   assert.match((await resposta.json()).error, /senha não conferem/);
   assert.match(readFileSync(new URL('../hub/public/hub.js', import.meta.url), 'utf8'), /status === 401 && !\(caminho === '\/api\/sessao' && metodo === 'POST'\)/);
 });
+
+test('quem deixa de ser administrador perde o papel na hora, mesmo já conectado', async () => {
+  const { env, cookie } = await logado(), papel = async () => (await (await abrir(env, cookie)).json()).usuario.papel_plataforma;
+  const antes = await papel();
+  await env.DB.prepare("UPDATE admin_users SET role = 'editor'").run();
+  const depois = await papel();
+  assert.notEqual(antes, 'operador'); assert.equal(depois, 'operador');
+});

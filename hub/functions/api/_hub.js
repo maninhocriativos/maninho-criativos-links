@@ -98,7 +98,9 @@ export async function sessaoAtual(request, env) {
   const token = lerCookie(request);
   if (!token) return null;
   return env.DB.prepare(
-    `SELECT s.id, s.user_id, s.email, s.papel_plataforma, s.empresa_ativa, s.csrf_hash,
+    // O papel vale o de agora, não o do dia do login: a sessão dura mais de um ano.
+    `SELECT s.id, s.user_id, s.email, s.empresa_ativa, s.csrf_hash,
+            CASE WHEN u.role <> 'admin' THEN 'operador' ELSE s.papel_plataforma END AS papel_plataforma,
             u.name AS nome, u.status AS status_usuario
        FROM hub_sessions s
        LEFT JOIN admin_users u ON u.id = s.user_id

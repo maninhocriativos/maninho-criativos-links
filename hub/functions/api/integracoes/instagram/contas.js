@@ -11,6 +11,7 @@ import {
   ROTULOS, autorizacoesDaEmpresa, contaAutorizada, contasDaEmpresa,
   marcarReconexao, tokenDaConta,
 } from '../../_instagram.js';
+import { limparFalhas } from '../../_seguranca.js';
 import { assinarMensagens, verificarInscricao } from '../../_meta.js';
 
 async function painel(env, empresa) {
@@ -165,6 +166,7 @@ export async function onRequestPut({ request, env }) {
             SET status = ?, assinado_em = CASE WHEN ? THEN datetime('now') ELSE assinado_em END, ultimo_erro = ''
           WHERE id = ?`
       ).bind(ok ? 'pronto_para_teste' : 'webhook_pendente', ok ? 1 : 0, conta.id).run();
+      if (ok) await limparFalhas(env, conta.id);
       await registrar(env, { ator: sessao.email, acao: 'assinar_webhook', companyId: empresa.id, alvo: conta.username, resultado: ok ? 'ok' : 'recusado' });
       return json({ ...(await painel(env, empresa)), resultado: ok ? 'Perfil inscrito no campo messages.' : 'A Meta não confirmou a inscrição. Confira o webhook no painel.' });
     }
@@ -173,6 +175,8 @@ export async function onRequestPut({ request, env }) {
     const { inscrito, campos } = await verificarInscricao(env, { igUserId: conta.ig_user_id, token, graphVersion: config.graph_version });
     await env.DB.prepare(`UPDATE hub_ig_accounts SET status = ?, ultimo_erro = '' WHERE id = ?`)
       .bind(inscrito ? 'ativo' : 'webhook_pendente', conta.id).run();
+    // A chave voltou a valer: uma recusa antiga não pode segurar os envios para sempre.
+    if (inscrito) await limparFalhas(env, conta.id);
     await registrar(env, { ator: sessao.email, acao: 'testar_conexao', companyId: empresa.id, alvo: conta.username, resultado: inscrito ? 'ok' : 'webhook_pendente' });
     return json({
       ...(await painel(env, empresa)),

@@ -80,7 +80,7 @@ export async function onRequestPost({ request, env }) {
     const email = text(body.email, { required: true, max: 254 }).toLowerCase();
 
     const usuario = await env.DB.prepare(
-      `SELECT id, email FROM admin_users WHERE lower(email) = ? AND status != 'disabled'`
+      `SELECT id, email FROM admin_users WHERE lower(email) = ? AND status = 'active'`
     ).bind(email).first();
     const donoEmail = (env.ADMIN_EMAIL || '').trim().toLowerCase();
     const ehDono = Boolean(donoEmail) && email === donoEmail;

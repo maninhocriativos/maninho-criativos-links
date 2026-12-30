@@ -108,10 +108,12 @@ export async function onRequestPost(contexto) {
   let gravados = 0;
   let repetidos = 0;
   let desconhecidos = 0;
+  let falhas = 0;
   let precisaBaixarMidia = false;
   const empresas = new Set();
 
   for (const evento of eventos) {
+    let marcado = false;
     try {
       // A empresa é resolvida pela conta profissional destinatária do evento já
       // validado — nunca pelo remetente e nunca por algo escrito no corpo.
@@ -134,6 +136,7 @@ export async function onRequestPost(contexto) {
         `INSERT OR IGNORE INTO hub_webhook_events (ig_user_id, tipo, evento_id) VALUES (?, ?, ?)`
       ).bind(evento.igUserId, evento.tipo, evento.eventoId).run();
       if (!marca?.meta?.changes) { repetidos += 1; continue; }
+      marcado = true;
 
       if (evento.tipo === 'mensagem_apagada') {
         await apagarMensagem(env, conta, evento);
@@ -249,6 +252,12 @@ export async function onRequestPost(contexto) {
       gravados += 1;
     } catch (erro) {
       console.error(JSON.stringify({ level: 'error', scope: 'hub:webhook', message: 'falha ao persistir evento', tipo: evento.tipo }));
+      falhas += 1;
+      // Sem isto, o reenvio da Meta seria descartado como repetido e a mensagem sumiria.
+      if (marcado) {
+        await env.DB.prepare('DELETE FROM hub_webhook_events WHERE ig_user_id = ? AND tipo = ? AND evento_id = ?')
+          .bind(evento.igUserId, evento.tipo, evento.eventoId).run().catch(() => {});
+      }
     }
   }
 
@@ -272,6 +281,7 @@ export async function onRequestPost(contexto) {
     if (typeof contexto.waitUntil === 'function') contexto.waitUntil(tarefa); else await tarefa;
   }
 
-  // Confirmação só depois da persistência durável.
+  // Confirmação só depois da persistência durável. Falhou algum: a Meta reenvia, e o que já entrou não repete.
+  if (falhas) return textoPuro('Tente de novo', 500);
   return textoPuro('EVENT_RECEIVED');
 }

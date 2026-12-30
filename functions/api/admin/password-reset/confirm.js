@@ -39,13 +39,14 @@ export async function onRequestPost({ request, env }) {
     const hash = await hashPassword(senha);
     let userId = desafio.user_id;
     if (userId) {
-      await env.DB.prepare(
-        `UPDATE admin_users SET password_hash = ?, status = 'active',
+      // Trocar a senha nunca aprova nem reativa conta: isso é só do proprietário.
+      const trocada = await env.DB.prepare(
+        `UPDATE admin_users SET password_hash = ?,
          email_verified_at = COALESCE(email_verified_at, datetime('now')),
-         approved_at = COALESCE(approved_at, datetime('now')), updated_at = datetime('now'),
-         senha_redefinida_em = datetime('now')
-         WHERE id = ?`
-      ).bind(hash, userId).run();
+         updated_at = datetime('now'), senha_redefinida_em = datetime('now')
+         WHERE id = ? AND status = 'active' RETURNING id`
+      ).bind(hash, userId).first();
+      if (!trocada) throw new HttpError(403, 'Esta conta não está liberada');
     } else {
       // Proprietário sem conta na tabela ainda: cria agora, como admin.
       const existente = await env.DB.prepare(`SELECT id FROM admin_users WHERE lower(email) = ?`)

@@ -1,5 +1,6 @@
 // Confere autorização e inscrição do perfil. NUNCA envia mensagem.
 
+import { limparFalhas } from '../../../../_seguranca.js';
 import { json } from '../../../../../../../functions/api/_utils.js';
 import { ambienteAtual, configMeta } from '../../../../_hub.js';
 import { contaAutorizada, marcarReconexao, tokenDaConta } from '../../../../_instagram.js';
@@ -26,6 +27,7 @@ export const onRequestPost = rotaDaInstalacao(async ({ env, params, instalacao }
   });
   await env.DB.prepare(`UPDATE hub_ig_accounts SET status = ?, ultimo_erro = '' WHERE id = ?`)
     .bind(inscrito ? 'ativo' : 'webhook_pendente', conta.id).run();
+  if (inscrito) await limparFalhas(env, conta.id);
 
   return json({
     ok: true,
