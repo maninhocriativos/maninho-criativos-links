@@ -345,6 +345,21 @@ test('álbum: só o dono vê e pede foto, e as já enviadas vão para o fim', as
   assert.equal(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos WHERE id = ?').get(ID).anotacoes).sua_foto, 'selfie');
 });
 
+test('voz: só o dono pede áudio, curto e sem link', async () => {
+  const env = ambiente();
+  const base = { id: ID, acao: 'responder', texto: 'Oi, Thi! Tudo certo por aqui.', motivo: '' };
+  const ler = async () => JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text);
+  assert.equal((await ler()).sua_voz, undefined);
+  assert.match((await chamar(env, 'manitinha_responder', { ...base, em_audio: true })).content[0].text, /inválido/);
+  env.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
+  assert.match((await ler()).sua_voz, /em_audio/);
+  assert.match((await chamar(env, 'manitinha_responder', { ...base, texto: 'a'.repeat(501), em_audio: true })).content[0].text, /500 letras/);
+  assert.match((await chamar(env, 'manitinha_responder', { ...base, texto: 'Olha https://x.com', em_audio: true })).content[0].text, /link não vai em áudio/);
+  assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, em_audio: true })).isError);
+  const p = env.CRM_DB.d.prepare('SELECT texto, anotacoes FROM manitinha_pedidos WHERE id = ?').get(ID);
+  assert.ok(p.texto.startsWith(JSON.parse(p.anotacoes).em_audio));
+});
+
 test('ler: doze prints de uma vez vêm em duas leituras, e nenhum que abriu é dado como falha', async () => {
   const c = comMidia();
   for (let i = 1; i <= 12; i++) {

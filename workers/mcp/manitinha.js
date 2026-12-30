@@ -45,6 +45,9 @@ const FORMATO_DONO = 'Conversa: de 1 a 3 mensagens curtas, separadas por linha e
 // Pedido do dono em 2026-12-30: ela repetia assunto ja encerrado e prometia o que nao tinha registrado.
 const CONFIRA = 'Antes de responder: 1) Veja em mensagens, resumos_dos_dias, assuntos, o_que_foi_feito, pendencias e gatilhos_de_memoria se ele já falou disso. Vale sempre o mais novo. Se ele se refere a algo que não está aí, procure com manitinha_buscar_memoria antes de dizer que não sabe ou de perguntar de novo. Sem registro, não invente: diga que não achou. 2) Se ele corrigiu você ou disse que algo era teste, mentira ou já foi resolvido, registre agora: ja_resolvi com o telefone, ficha com substitui, esquecer, resolver ou concluir. Só diga que anotou, tirou da lista ou não vai mais cobrar se fez isso nesta resposta. 3) Confira nomes, valores, datas e quantidades com o que a ferramenta trouxe. 4) Não diga que não consegue antes de olhar a lista de manitinha_preparar e manitinha_consultar. Se não der mesmo, conte e registre em nao_consegui. Se ele apontar um erro seu, registre em errei. 5) Campanha, post ou projeto que dura dias: mantenha em assuntos, com o que ficou decidido e o que falta. 6) "O que você lembra disso?": procure, mostre por data em lista curta e pergunte se algo está errado; corrija com corrigir_resumo, assuntos ou ficha.';
 
+// Voz aprovada pelo dono em 2026-12-30, so para ele. Quem gera e envia o audio e o CRM (_lib/voz.ts).
+const SUA_VOZ = 'Você tem voz e manda áudio de verdade para o Thiago. Marque em_audio quando a mensagem nova dele for um áudio ou quando ele pedir para você falar, mandar áudio ou mensagem de voz. Se ele pedir por escrito, responda por escrito. No áudio vai só o texto, até 500 letras: escreva como se fala, em frases curtas, sem lista, link, código, emoji nem negrito, com horas e valores por extenso ("às dez e meia", "quatrocentos reais"). Não use em_audio com link, lista, código ou número para copiar, nem com foto ou prévia para aprovar: isso vai por escrito. Nunca diga que não consegue mandar áudio.';
+
 const SE_COMPROVANTE = 'Se uma mensagem nova for comprovante de pagamento para a Maninho: use passar_para_o_thiago e preencha comprovante com o que está escrito nele. No texto, agradeça e diga que o Thiago confere. Nunca diga que o pagamento foi confirmado.';
 
 const VAI_PIX = 'Dá pra pagar direto por Pix, tá? É só copiar o código aqui embaixo 👇';
@@ -412,6 +415,7 @@ async function lerPedido(env, args) {
       formato: pedido.do_dono ? FORMATO_DONO : FORMATO_CLIENTE,
       escrita: ESCRITA,
       ...(pedido.do_dono ? { de_quem_voce_e: SO_DELE } : {}),
+      ...(pedido.do_dono && !silenciosa ? { sua_voz: SUA_VOZ } : {}),
       ...(pedido.do_dono && !iniciativa ? { confira: CONFIRA } : {}),
       ...citadas,
       ...(iniciativa ? { iniciativa } : {}),
@@ -494,6 +498,7 @@ async function responder(env, args) {
   if (doInstagram.length && !doDono) throw new McpError('Campo inválido: fotos_do_instagram só vale quando quem escreveu foi o Thiago', 'campo_invalido');
   if (doInstagram.some(f => !/^\d{5,40}$/.test(f))) throw new McpError('Campo inválido: fotos_do_instagram deve ter ids de instagram_fotos', 'campo_invalido');
   if (args.sua_foto && !doDono) throw new McpError('Campo inválido: sua_foto só vale quando quem escreveu foi o Thiago', 'campo_invalido');
+  if (args.em_audio === true && !doDono) throw new McpError('Campo inválido: em_audio só vale quando quem escreveu foi o Thiago', 'campo_invalido');
   // Calada e um "passar" com a marca nas anotacoes: o CRM nao envia nada.
   // Conhecido e um "responder" marcado: o CRM envia e deixa a conversa com o Thiago.
   const acao = calada ? 'passar_para_o_thiago' : pessoal ? 'responder' : pedida;
@@ -502,6 +507,10 @@ async function responder(env, args) {
   // A previa sai daqui, palavra por palavra: o modelo nao resume o que o dono vai confirmar.
   const previa = doDono ? await previaDoPedido(env, id) : '';
   const doDrive = await arquivosParaMandar(env, args.arquivos_do_drive, previa ? await fotosDaPrevia(env, id) : [], Boolean(pedido) && ehSecretaria(pedido));
+  // Previa e foto precisam ser vistas: com elas a resposta inteira vai por escrito.
+  const falada = args.em_audio === true && !calada && !previa && !args.sua_foto;
+  if (falada && escrito.length > 500) throw new McpError('Campo inválido: em áudio cabem até 500 letras. Encurte o texto ou responda sem em_audio.', 'campo_invalido');
+  if (falada && /https?:\/\/|www\./i.test(escrito)) throw new McpError('Campo inválido: link não vai em áudio. Responda sem em_audio.', 'campo_invalido');
   const pix = args.mandar_pix === true ? await pixPara(db, pedido || {}) : '';
   if (args.mandar_pix === true && (!pix || !passa || calada)) throw new McpError('Campo inválido: mandar_pix só vale com passar_para_o_thiago e quando a leitura trouxe pode_mandar_pix. Responda sem ele.', 'campo_invalido');
   const comprovante = !doDono && args.comprovante ? lerComprovante(args.comprovante) : null;
@@ -525,7 +534,7 @@ async function responder(env, args) {
   const { meta } = await db.prepare(
     `UPDATE manitinha_pedidos SET acao = ?, texto = ?, motivo = ?, anotacoes = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL`
-  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...fechada, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args), ...lembrancas } : { ...lerAnotacoes(args, doDono), ...lembrancas, ...(pix ? { pix: true } : {}), ...(previa ? { previa_em: texto.length - previa.length } : {}), ...(doInstagram.length ? { fotos_do_instagram: doInstagram } : {}), ...(doDrive.length ? { arquivos_do_drive: doDrive } : {}), ...(comprovante ? { comprovante } : {}) }), id).run();
+  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...fechada, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args), ...lembrancas } : { ...lerAnotacoes(args, doDono), ...lembrancas, ...(pix ? { pix: true } : {}), ...(falada ? { em_audio: escrito } : {}), ...(previa ? { previa_em: texto.length - previa.length } : {}), ...(doInstagram.length ? { fotos_do_instagram: doInstagram } : {}), ...(doDrive.length ? { arquivos_do_drive: doDrive } : {}), ...(comprovante ? { comprovante } : {}) }), id).run();
   if (!meta?.changes) throw new McpError('Este pedido não está mais aguardando texto. Encerre sem tentar de novo.', 'pedido_fechado');
   // Lembrar da foto e um extra: se falhar, a resposta sai do mesmo jeito.
   await guardarFotosLidas(db, pedido, args.fotos_lidas).catch(e => console.error('[fotos lidas]', e?.message));
@@ -576,6 +585,7 @@ export const MANITINHA_TOOLS = [
           },
         },
         urgente: { type: 'boolean' },
+        em_audio: { type: 'boolean', description: 'Só para o Thiago: true manda o texto na sua voz, como mensagem de áudio. Quando usar está em sua_voz, na leitura' },
         sua_foto: { type: 'string', enum: Object.keys(ALBUM), description: 'Só quando o Thiago pediu uma foto sua: o nome dela em seu_album. Vai junto com o texto, que vira a legenda' },
         fotos_do_instagram: { type: 'array', maxItems: 3, items: { type: 'string' }, description: 'Só quando o Thiago pediu uma foto que está no Instagram: os ids, de instagram_fotos. Chegam a ele depois do texto, para baixar' },
         arquivos_do_drive: { type: 'array', maxItems: 3, items: { type: 'string' }, description: 'Só quando o Thiago pediu um arquivo ou foto do Drive dele: os ids, da consulta drive. Chegam a ele depois do texto. Pasta não vai' },
