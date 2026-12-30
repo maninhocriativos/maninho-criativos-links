@@ -4,6 +4,7 @@
 import { READ_TOOLS } from './tools-read.js';
 import { conferirFerramenta } from './permissoes.js';
 import { rodarSelect } from './crm.js';
+import { McpError } from './_shared.js';
 
 const CONVERSA = ['whatsapp_messages', 'whatsapp_chats', 'whatsapp_grupos', 'whatsapp_anuncios', 'manitinha_leituras', 'secretaria_conversas', 'manitinha_pedidos', 'manitinha_direct', 'manitinha_comentarios', 'instagram_leituras', 'manitinha_resumos', 'manitinha_memorias'];
 export const TABELAS_DO_DONO = [
@@ -12,6 +13,8 @@ export const TABELAS_DO_DONO = [
   'manitinha_evolucao', 'manitinha_fotos_vistas', 'manitinha_posts', 'manitinha_regras', 'manitinha_vigias', ...CONVERSA,
 ];
 const DICAS = [
+  'É SQLite: não existem information_schema, ILIKE, string_agg, NOW() nem INTERVAL.',
+  "Mensagens da semana com ele, por dia: SELECT date(timestamp, 'unixepoch', '-4 hours') AS dia, SUM(from_me = 0) AS dele, SUM(from_me = 1) AS suas FROM whatsapp_messages WHERE phone = (SELECT phone FROM manitinha_pedidos WHERE do_dono = 1 ORDER BY criado_em DESC LIMIT 1) AND timestamp >= unixepoch('now', '-7 days') GROUP BY 1",
   'whatsapp_messages é a conversa inteira: phone, timestamp em segundos, body, from_me (1 é a Maninho), autor (manitinha quando foi você), media (JSON do anexo). O texto de áudio, PDF e print fica em manitinha_leituras, com o mesmo phone, timestamp e id.',
   "Hora de Manaus: datetime(timestamp, 'unixepoch', '-4 hours'). Nas outras tabelas a data está em UTC, menos due_date e competence_date.",
   'O nome da pessoa está em whatsapp_chats (apelido, name) e em clients. O telefone de clients pode ter um nono dígito a mais: compare os últimos 8 com substr(phone, -8).',
@@ -23,11 +26,17 @@ const CELULA = 2000, TOTAL = 60000;
 export async function consultarOBanco(env, sql) {
   await conferirFerramenta(env, READ_TOOLS.find(t => t.name === 'crm_consultar_banco'));
   if (!String(sql || '').trim()) {
-    const { results } = await env.CRM_DB.prepare("SELECT m.name AS tabela, group_concat(p.name, ', ') AS colunas FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' GROUP BY m.name").all();
-    return JSON.stringify({ como_usar: 'Mande de novo com filtros.sql, um SELECT só. Só leitura.', dicas: DICAS, tabelas: Object.fromEntries((results || []).filter(t => TABELAS_DO_DONO.includes(t.tabela)).map(t => [t.tabela, t.colunas])) }, null, 1);
+    // So as tabelas da lista: o D1 tem uma tabela interna que recusa ate a leitura das colunas.
+    const { results } = await env.CRM_DB.prepare(`SELECT m.name AS tabela, group_concat(p.name, ', ') AS colunas FROM (SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${TABELAS_DO_DONO.map(t => `'${t}'`).join(', ')})) m JOIN pragma_table_info(m.name) p GROUP BY m.name`).all();
+    return JSON.stringify({ como_usar: 'Mande de novo com filtros.sql, um SELECT só. Só leitura.', dicas: DICAS, tabelas: Object.fromEntries((results || []).map(t => [t.tabela, t.colunas])) }, null, 1);
   }
   if (CONVERSA.some(t => new RegExp(`\\b${t}\\b`, 'i').test(sql))) await conferirFerramenta(env, READ_TOOLS.find(t => t.name === 'crm_listar_conversas'));
-  const linhas = await rodarSelect(env, sql, TABELAS_DO_DONO);
+  let linhas;
+  try { linhas = await rodarSelect(env, sql, TABELAS_DO_DONO); } catch (e) {
+    if (e instanceof McpError) throw e;
+    // O motivo vai para ela: "erro interno" a fazia desistir de uma consulta que so precisava de ajuste.
+    throw new McpError(`O SELECT não rodou: ${String(e?.message || e).slice(0, 240)}. O banco é SQLite. Chame banco sem sql para ver as tabelas, as colunas e exemplos, corrija e tente de novo.`, 'sql_com_erro');
+  }
   const saem = []; let soma = 0;
   for (const l of linhas) {
     const curta = Object.fromEntries(Object.entries(l).map(([k, v]) => [k, typeof v === 'string' && v.length > CELULA ? `${v.slice(0, CELULA)}… (cortado, ${v.length} letras)` : v]));

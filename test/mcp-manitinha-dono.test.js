@@ -955,6 +955,7 @@ test('banco: le as mensagens de todo mundo para o dono, e nunca senha, token, es
   for (const sql of ['SELECT * FROM users', 'SELECT value FROM settings', 'SELECT * FROM "integrations"', 'SELECT * FROM user_invites', 'SELECT * FROM sqlite_master', 'DELETE FROM clients', 'SELECT 1; DROP TABLE clients', "SELECT (SELECT password_hash FROM [users]) x FROM clients"]) {
     const x = await banco(1, sql); assert.equal(x.erro, true, sql);
   }
+  const torto = await banco(1, 'SELECT nao_existe FROM clients'); assert.equal(torto.erro, true); assert.match(torto.texto, /nao_existe.*SQLite/s, 'ela recebe o motivo');
   assert.equal((await banco(2, 'SELECT 1')).erro, true, 'cliente nao alcanca');
   assert.equal(c.b.prepare("SELECT COUNT(*) n FROM whatsapp_messages WHERE phone = '559290000001'").get().n, 2);
   c.env.DB.banco.exec("INSERT INTO mcp_tool_blocked (tool) VALUES ('ler.crm.conversas')");
