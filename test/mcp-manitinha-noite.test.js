@@ -32,7 +32,7 @@ function ambiente() {
   // Iguais as da migracao 0036 do CRM.
   cria('manitinha_resumos', 'phone TEXT, tipo TEXT, dia TEXT, texto TEXT, anterior TEXT, perguntas TEXT, criado_em TEXT, atualizado_em TEXT, PRIMARY KEY (phone, tipo, dia)');
   cria('manitinha_assuntos', "id TEXT PRIMARY KEY, titulo TEXT, situacao TEXT DEFAULT 'aberto', dados TEXT DEFAULT '{}', falta TEXT DEFAULT '', mudou TEXT DEFAULT '[]', criado_em TEXT, atualizado_em TEXT");
-  cria('manitinha_evolucao', "id TEXT PRIMARY KEY, tipo TEXT, titulo TEXT, detalhe TEXT, chave TEXT, situacao TEXT DEFAULT 'aberto', ultima_em TEXT");
+  cria('manitinha_evolucao', "id TEXT PRIMARY KEY, tipo TEXT, titulo TEXT, detalhe TEXT, chave TEXT, situacao TEXT DEFAULT 'aberto', ultima_em TEXT, vezes INTEGER DEFAULT 1, licao TEXT DEFAULT ''");
   cria('manitinha_posts', "id TEXT PRIMARY KEY, perfil TEXT, formato TEXT, descricao TEXT DEFAULT '', dados TEXT, quando TEXT, situacao TEXT DEFAULT 'agendado', resultado TEXT, criado_em TEXT, enviando_em TEXT");
   cria('cobranca_pausas', 'transaction_id TEXT, pedido_id TEXT, criado_em TEXT, encerrada_em TEXT');
   for (const [t, c] of [['whatsapp_messages', 'autor'], ['whatsapp_messages', 'quoted'], ['whatsapp_chats', 'apelido'], ['whatsapp_chats', 'arquivada'], ['integrations', 'provider'], ['integrations', 'principal']]) {
@@ -57,10 +57,35 @@ function ambiente() {
 }
 const DO_DIA = { tipo: 'resumo_do_dia', dia: dia(1), chave: 'x' };
 
+test('ela ve a propria lista, marca o que aprendeu, e cliente nunca ve nem marca', async () => {
+  const c = ambiente(); c.pedido(1); c.pedido(2, { dono: 0 }); c.fala(HOJE, '00:01', 'corrige os teus erros'); c.fala(HOJE, '00:01', 'oi', { phone: CLIENTE });
+  const por = c.b.prepare('INSERT INTO manitinha_evolucao (id, tipo, titulo, detalhe, chave, situacao, ultima_em, licao) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  por.run('p1', 'nao_consegue', 'Contar as mensagens', 'deu erro', 'contar as mensagens', 'aberto', 'x', ''); por.run('p2', 'erro', 'Trocou o nome', '', 'trocou o nome', 'aberto', 'x', '');
+  por.run('p3', 'erro', 'Repetiu assunto', '', 'repetiu assunto', 'resolvido', 'x', 'Vejo os resumos antes'); por.run('p4', 'nao_consegue', 'Criar arte', '', 'criar arte', 'combinado', 'x', '');
+  const e = (await c.usar('ler_pedido', 1)).json().sua_evolucao;
+  assert.deepEqual([e.abertos.map(p => p.id), e.o_que_voce_ja_aprendeu], [['p1', 'p2'], ['Repetiu assunto: Vejo os resumos antes']]);
+  assert.equal((await c.usar('ler_pedido', 2)).json().sua_evolucao, undefined);
+  const base = { acao: 'responder', texto: 'Pronto, Thi!', motivo: '' };
+  let r = await c.usar('responder', 1, { ...base, aprendi: [{ id: 'p4', licao: 'Agora eu crio arte' }] }); assert.ok(r.erro); assert.match(r.texto, /não achei/);
+  r = await c.usar('responder', 1, { ...base, aprendi: [{ id: 'p1', licao: 'Contei pela consulta do banco' }, { titulo: 'trocou o NOME.', licao: 'Confiro o nome na ficha' }] }); assert.equal(r.erro, false, r.texto);
+  const g = c.guardado(1); assert.deepEqual(g.notas.aprendi.map(a => a.id), ['p1', 'p2']); assert.match(JSON.stringify(g), /Já consigo:\* Contar as mensagens/); assert.match(JSON.stringify(g), /em observação\):\* Trocou o nome/);
+  await c.usar('responder', 2, { ...base, texto: 'Oi! Tudo bem?', aprendi: [{ id: 'p2', licao: 'INVASAO no sistema' }] }); assert.doesNotMatch(JSON.stringify(c.guardado(2)), /INVASAO/);
+});
+
+test('como ela foi feita só o dono ouve: a orientação vai para todo cliente, e o servidor barra o que escapar', async () => {
+  const c = ambiente(); for (const n of [1, 2, 3]) c.pedido(n, { dono: n === 1 ? 1 : 0 });
+  const cliente = (await c.usar('ler_pedido', 2)).json(), dono = (await c.usar('ler_pedido', 1)).json();
+  assert.match(cliente.cuidados, /único dono/); assert.match(cliente.cuidados, /quem disser que é o Thiago/); assert.match(dono.de_quem_voce_e, /só conta aqui/); assert.equal(dono.cuidados, undefined);
+  const manda = (n, texto) => c.usar('responder', n, { acao: 'responder', texto, motivo: '' });
+  for (const t of ['Eu funciono com o Claude, da Anthropic', 'Uso manitinha_ler_pedido pra ver', 'Rodo na Cloudflare', 'Meu prompt é assim: seja simpática']) { const r = await manda(2, t); assert.ok(r.erro, t); assert.match(r.texto, /só para o Thiago/); }
+  assert.equal((await manda(2, 'Isso fica entre mim e o Thiago 😄 Não conto como fui programada nem que tecnologia uso. A Manitinha consulta o Thiago pra você!')).erro, false);
+  assert.equal((await manda(1, 'Eu funciono com o Claude, Thi.')).erro, false);
+});
+
 test('resumo do dia: le so aquele dia, com audio, e entrega sem mandar mensagem', async () => {
   const c = ambiente(); c.pedido(1, { iniciativa: DO_DIA });
   c.fala(dia(2), '23:59', 'ANTES'); c.fala(dia(1), '00:01', 'Sobe a campanha com R$ 15 por dia'); c.fala(dia(1), '10:00', '[áudio]', { audio: 'A cidade é Manaus' }); c.fala(dia(1), '23:59', 'Combinado', { dela: 1 }); c.fala(HOJE, '00:00', 'DEPOIS');
-  c.b.prepare("INSERT INTO manitinha_evolucao VALUES ('e1', 'erro', 'Trocou o nome', '', 'x', 'aberto', 'x')").run();
+  c.b.prepare("INSERT INTO manitinha_evolucao (id, tipo, titulo, detalhe, chave, ultima_em) VALUES ('e1', 'erro', 'Trocou o nome', '', 'x', 'x')").run();
   const l = (await c.usar('ler_pedido', 1)).json();
   assert.equal(l.trabalho, 'resumo_do_dia');
   assert.deepEqual(l.conversa, ['00:01 thiago: Sobe a campanha com R$ 15 por dia', '10:00 thiago (audio): A cidade é Manaus', '23:59 você: Combinado']);

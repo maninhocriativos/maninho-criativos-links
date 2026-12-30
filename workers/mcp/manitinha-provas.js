@@ -5,6 +5,7 @@
 
 import { McpError, oneOf, requireText } from './_shared.js';
 import { SENTIMENTOS } from './cerebro.js';
+import { SO_DELE } from './manitinha-blindagem.js';
 import { ondeVoceEsta } from './manitinha-contexto.js';
 import { ensinamentos } from './manitinha-extras.js';
 import { regrasAprendidas } from './manitinha-regras.js';
@@ -30,7 +31,7 @@ export async function lerProva(db, prova, textos) {
       quem_escreve: c.do_dono ? 'thiago' : 'cliente',
       onde_voce_esta: ondeVoceEsta({ doDono: c.do_dono, nome: c.contato }),
       formato: c.do_dono ? textos.formatoDono : textos.formatoCliente,
-      escrita: textos.escrita, ...(c.do_dono ? { confira: textos.confira } : {}),
+      escrita: textos.escrita, ...(c.do_dono ? { de_quem_voce_e: SO_DELE, confira: textos.confira } : {}),
       ...(c.do_dono ? { rotina_dele: { acordar: 'não combinado', dormir: 'não combinado' } } : {
         quem_e: { cadastro: c.cadastro, historico: { primeira_mensagem: deManaus(c.mensagens[0].em), mensagens_da_pessoa: c.historico.pessoa, mensagens_da_equipe: c.historico.equipe, ultima_da_equipe: c.historico.equipe ? deManaus(c.mensagens.find(m => m.de === 'equipe')?.em ?? c.agora - 30 * 864e5) : 'a equipe nunca escreveu' } },
       }),
