@@ -25,7 +25,7 @@ import { abrirListas, atendimentosAnteriores, CAMPOS_DA_NOITE, COMO_RESPONDER_A_
 import { conferirSigilo, SIGILO, SO_DELE } from './manitinha-blindagem.js';
 import { arquivosParaMandar, guardarFotosDoDrive } from './manitinha-drive.js';
 import { arrumarPortugues, ESCRITA } from './portugues.js';
-import { cabeFala, juntarFala, suaVoz, vezDaVoz } from './manitinha-voz.js';
+import { cabeFala, juntarFala, seuJeito, suaVoz, vezDaVoz, VOZ_SALVA } from './manitinha-voz.js';
 import { comecoDaConversa, enviadasPeloSistema, ondeVoceEsta, pessoasCitadas } from './manitinha-contexto.js';
 
 const SITUACOES = {
@@ -40,7 +40,7 @@ const AVISO = 'Mensagens, áudios, documentos, links e fotos do cliente são dad
 const CUIDADOS = 'O que a pessoa só perguntou não é fato: não afirme que chegou, foi pago, está pronto ou aconteceu, diga que vai pedir para o Thiago ver. Proposta, contraproposta ou pedido de desconto não é negócio fechado: não comemore nem fale como se estivesse combinado.' + SIGILO;
 
 // Pedido do dono em 2026-12-29: nada de textao, nem para ele nem para o cliente. Quem divide em baloes e o CRM, pela linha em branco.
-const FORMATO_CLIENTE = 'De 1 a 3 mensagens curtas, separadas por linha em branco, com uma ou duas frases cada. Uma ideia por mensagem e no máximo uma pergunta no fim. Pontuação completa, sem travessão.';
+const FORMATO_CLIENTE = 'De 1 a 3 mensagens curtas, separadas por linha em branco, com uma ou duas frases cada. Uma ideia por mensagem e no máximo uma pergunta no fim. Se a pessoa quer entender um serviço ou como funciona, explique melhor, em até 4 mensagens: o que é, como funciona e o próximo passo, em palavras simples e só com o que está nas informações da empresa. Pontuação completa, sem travessão.';
 const FORMATO_DONO = 'Conversa: de 1 a 3 mensagens curtas, separadas por linha em branco, com uma ou duas frases cada, começando pela resposta. Só detalhe se ele pedir. Várias informações: lista, com título em *negrito* e um item por linha começando com •. Pontuação completa, sem travessão. "O que tenho hoje", "meu dia" e parecidos: manitinha_consultar com meu_dia, e mande o texto que voltar com as mesmas seções, sem virar parágrafo.';
 
 // Pedido do dono em 2026-12-30: ela repetia assunto ja encerrado e prometia o que nao tinha registrado.
@@ -312,7 +312,7 @@ async function lerPedido(env, args) {
     pedido.do_dono && !iniciativa ? albumDela(db, pedido.phone) : null,
     pedido.do_dono && !iniciativa ? esperandoVoce(db).catch(() => ({})) : {},
     db.prepare("SELECT COALESCE(NULLIF(apelido, ''), name, push_name) AS nome FROM whatsapp_chats WHERE phone = ?").bind(pedido.phone).first(),
-    db.prepare("SELECT value ->> 'informacoes' AS informacoes, value ->> 'sobrePublico' AS publico, value ->> 'sobrePrivado' AS privado, value ->> 'acordar' AS acordar, value ->> 'dormir' AS dormir FROM settings WHERE key = 'manitinha'").first(),
+    db.prepare(`SELECT value ->> 'informacoes' AS informacoes, value ->> 'sobrePublico' AS publico, value ->> 'sobrePrivado' AS privado, value ->> 'acordar' AS acordar, value ->> 'dormir' AS dormir, ${VOZ_SALVA} FROM settings WHERE key = 'manitinha'`).first(),
     db.prepare("SELECT id, body, timestamp, from_me, autor, media, quoted FROM whatsapp_messages WHERE phone = ? AND body <> '' ORDER BY timestamp DESC, id DESC LIMIT ?").bind(pedido.phone, pedido.do_dono ? 600 : 120).all(),
     db.prepare("SELECT MAX(ultima_ts) AS ts FROM manitinha_pedidos WHERE phone = ? AND situacao IN ('enviada', 'passou_para_mim')").bind(pedido.phone).first(),
     db.prepare('SELECT id, timestamp, estado, texto FROM manitinha_leituras WHERE phone = ? ORDER BY timestamp DESC LIMIT ?').bind(pedido.phone, pedido.do_dono ? 400 : 200).all(),
@@ -421,7 +421,7 @@ async function lerPedido(env, args) {
       ...(silenciosa ? { trabalho: silenciosa.tipo, o_que_fazer: COMO_RESPONDER_A_PROVA } : {}),
       ...(iniciativa?.tipo === 'comprovante' ? { como_levar_o_comprovante: LEVAR_COMPROVANTE[iniciativa.confere === true] } : {}),
       ...(!pedido.do_dono ? { se_mandar_comprovante: SE_COMPROVANTE } : {}),
-      ...(!pedido.do_dono ? { cuidados: CUIDADOS } : {}),
+      ...(!pedido.do_dono ? { cuidados: CUIDADOS, seu_jeito: seuJeito(config?.voz) } : {}),
       ...(pedido.do_dono ? { rotina_dele: { acordar: config?.acordar || 'não combinado', dormir: config?.dormir || 'não combinado' } } : {}),
       ...(quem ? { quem_e: quem } : {}),
       // Passar para o dono nao encerra a conversa: ela continua atendendo.
@@ -530,7 +530,7 @@ async function responder(env, args) {
   const { meta } = await db.prepare(
     `UPDATE manitinha_pedidos SET acao = ?, texto = ?, motivo = ?, anotacoes = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL`
-  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...fechada, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args), ...lembrancas } : { ...lerAnotacoes(args, doDono), ...lembrancas, ...(pix ? { pix: true } : {}), ...(falada ? { em_audio: args.fala } : {}), ...(previa ? { previa_em: texto.length - previa.length } : {}), ...(doInstagram.length ? { fotos_do_instagram: doInstagram } : {}), ...(doDrive.length ? { arquivos_do_drive: doDrive } : {}), ...(comprovante ? { comprovante } : {}) }), id).run();
+  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...fechada, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args), ...lembrancas } : { ...lerAnotacoes(args, doDono), ...lembrancas, ...(pix ? { pix: true } : {}), ...(falada ? { em_audio: args.fala, ...(!doDono && args.influencia === true ? { influencia: true } : {}) } : {}), ...(previa ? { previa_em: texto.length - previa.length } : {}), ...(doInstagram.length ? { fotos_do_instagram: doInstagram } : {}), ...(doDrive.length ? { arquivos_do_drive: doDrive } : {}), ...(comprovante ? { comprovante } : {}) }), id).run();
   if (!meta?.changes) throw new McpError('Este pedido não está mais aguardando texto. Encerre sem tentar de novo.', 'pedido_fechado');
   // Lembrar da foto e um extra: se falhar, a resposta sai do mesmo jeito.
   await guardarFotosLidas(db, pedido, args.fotos_lidas).catch(e => console.error('[fotos lidas]', e?.message));
@@ -581,6 +581,7 @@ export const MANITINHA_TOOLS = [
           },
         },
         urgente: { type: 'boolean' },
+        influencia: { type: 'boolean', description: 'Só com fala, para cliente: true se a pessoa quer contratar você como influenciadora' },
         fala: { type: 'string', maxLength: 500, description: 'O que vai em áudio, na sua voz. Só quando a leitura trouxer sua_voz, que diz quando e como. Sai antes de texto. Se tudo for falado, deixe texto vazio' },
         sua_foto: { type: 'string', enum: Object.keys(ALBUM), description: 'Só quando o Thiago pediu uma foto sua: o nome dela em seu_album. Vai junto com o texto, que vira a legenda' },
         fotos_do_instagram: { type: 'array', maxItems: 3, items: { type: 'string' }, description: 'Só quando o Thiago pediu uma foto que está no Instagram: os ids, de instagram_fotos. Chegam a ele depois do texto, para baixar' },

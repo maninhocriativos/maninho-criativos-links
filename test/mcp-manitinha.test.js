@@ -368,6 +368,18 @@ const comVoz = (dono = 0) => {
   };
 };
 
+test('jeito com o cliente: vem da tela, com limite fixo, e o dono não recebe; influência muda a voz', async () => {
+  const ler = async c => JSON.parse((await chamar(c.env, 'manitinha_ler_pedido', { id: ID })).content[0].text);
+  const c = comVoz(0);
+  assert.match((await ler(c)).seu_jeito, /^Meiga, carismática.*Sem sedução.*preço, prazo/);
+  c.salvar({ personalidade: 'Direta e divertida.' });
+  assert.match((await ler(c)).seu_jeito, /^Direta e divertida\. Sem sedução/);
+  c.antes('e');
+  assert.ok(!(await chamar(c.env, 'manitinha_responder', { id: ID, acao: 'responder', motivo: '', fala: 'Adoro campanha!', influencia: true })).isError);
+  assert.equal(JSON.parse(c.d.prepare('SELECT anotacoes FROM manitinha_pedidos WHERE id = ?').get(ID).anotacoes).influencia, true);
+  assert.equal((await ler(comVoz(1))).seu_jeito, undefined);
+});
+
 test('voz: com o dono ela mescla, e a leitura diz quando cabe', async () => {
   const c = comVoz(1);
   assert.match(await c.voz(), /Agora cabe um áudio/);
@@ -392,7 +404,7 @@ test('voz: cliente ouve pouco, nunca na primeira resposta nem com valor ou prazo
   assert.equal((await c.entrega(oi))[0], undefined);
   c.antes('e'); assert.match(await c.voz(), /Valor, prazo, data/);
   assert.equal((await c.entrega(oi))[0], oi.fala);
-  for (const fala of ['Fica 500 por mês', 'São quinhentos reais', 'Te mando o Pix', 'O prazo é uma semana', 'Fica pronto na sexta', 'Te entrego amanhã', 'a'.repeat(251)]) assert.equal((await c.entrega({ fala }))[0], undefined, fala);
+  for (const fala of ['Fica 500 por mês', 'São quinhentos reais', 'Te mando o Pix', 'O prazo é uma semana', 'Fica pronto na sexta', 'Te entrego amanhã', 'a'.repeat(501)]) assert.equal((await c.entrega({ fala }))[0], undefined, fala);
   assert.equal((await c.entrega({ ...oi, acao: 'passar_para_o_thiago', motivo: 'x' }))[0], undefined);
   c.antes('aeeee'); assert.equal(await c.voz(), undefined);
   assert.equal((await c.entrega(oi))[0], undefined);

@@ -3,6 +3,7 @@
 // Moram em manitinha_provas, fora de manitinha_pedidos: o id de uma prova nao existe para nenhuma outra ferramenta,
 // entao nada aqui envia, marca, cobra ou lembra. A leitura tem o mesmo formato da real (ha teste comparando os campos).
 
+import { seuJeito, VOZ_SALVA } from './manitinha-voz.js';
 import { McpError, oneOf, requireText } from './_shared.js';
 import { SENTIMENTOS } from './cerebro.js';
 import { SO_DELE } from './manitinha-blindagem.js';
@@ -20,7 +21,7 @@ export const provaAberta = (db, id) => db.prepare("SELECT id, conversa FROM mani
 export async function lerProva(db, prova, textos) {
   const c = JSON.parse(prova.conversa);
   const [config, ensinado, regras] = await Promise.all([
-    db.prepare("SELECT value ->> 'informacoes' AS informacoes, value ->> 'sobrePublico' AS publico FROM settings WHERE key = 'manitinha'").first(),
+    db.prepare(`SELECT value ->> 'informacoes' AS informacoes, value ->> 'sobrePublico' AS publico, ${VOZ_SALVA} FROM settings WHERE key = 'manitinha'`).first(),
     ensinamentos(db),
     regrasAprendidas(db, c.do_dono),
   ]);
@@ -35,7 +36,7 @@ export async function lerProva(db, prova, textos) {
       ...(c.do_dono ? { rotina_dele: { acordar: 'não combinado', dormir: 'não combinado' } } : {
         quem_e: { cadastro: c.cadastro, historico: { primeira_mensagem: deManaus(c.mensagens[0].em), mensagens_da_pessoa: c.historico.pessoa, mensagens_da_equipe: c.historico.equipe, ultima_da_equipe: c.historico.equipe ? deManaus(c.mensagens.find(m => m.de === 'equipe')?.em ?? c.agora - 30 * 864e5) : 'a equipe nunca escreveu' } },
       }),
-      ...(c.do_dono ? {} : { se_mandar_comprovante: textos.comprovante, cuidados: textos.cuidados }),
+      ...(c.do_dono ? {} : { se_mandar_comprovante: textos.comprovante, cuidados: textos.cuidados, seu_jeito: seuJeito(config?.voz) }),
       seu_cerebro: {
         seu_humor: SENTIMENTOS.tranquila ?? Object.values(SENTIMENTOS)[0],
         proximidade: c.mensagens.some(m => m.de === 'manitinha') ? 'vocês estão se conhecendo' : 'primeira conversa com você',

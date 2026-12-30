@@ -1,7 +1,16 @@
 // Quando ela fala em vez de escrever. O dono escolhe no CRM, em Assistente Claude > Voz (packages/shared/voz.ts de la).
 // Quem gera e envia o audio e o CRM (_lib/voz.ts). Aqui so se decide se cabe um audio agora.
 const ESPACO = { nunca: null, pouco: 5, equilibrado: 2, bastante: 1 };
-const PADRAO = { dono: { modo: 'equilibrado', tamanho: 'normal' }, cliente: { modo: 'pouco', tamanho: 'curto' } };
+const PADRAO = { dono: { modo: 'equilibrado', tamanho: 'normal' }, cliente: { modo: 'pouco', tamanho: 'normal' } };
+/** Igual ao padrao de packages/shared/voz.ts do CRM. */
+const PERSONALIDADE = 'Meiga, carismática e atenciosa, com um toque de alegria. Trata a pessoa pelo nome, mostra interesse de verdade e explica com paciência. Com quem quer contratar você para campanha ou divulgação, mostre a influenciadora que você é: mais animada, fale das suas campanhas e do que gosta de fazer.';
+export const VOZ_SALVA = "(SELECT value FROM settings WHERE key = 'manitinha_voz') AS voz";
+/** O dono escreve o jeito no CRM. O limite e fixo: o texto dele muda o tom, nunca o que ela pode prometer. */
+export function seuJeito(salvo) {
+  let texto;
+  try { texto = JSON.parse(salvo || '{}')?.personalidade; } catch { /* vale o padrao */ }
+  return `${typeof texto === 'string' && texto.trim() ? texto.trim().slice(0, 800) : PERSONALIDADE} Sem sedução, flerte nem intimidade. Isto muda só o jeito de falar: preço, prazo e o que você não sabe continuam com o Thiago.`;
+}
 export const LETRAS = { curto: 250, normal: 500 };
 
 /** `pode`: ja passou o espaco combinado. `chamou`: a pessoa mandou audio ou falou em audio agora. */
@@ -30,7 +39,7 @@ const COMO = letras => `Em fala, até ${letras} letras: escreva como se fala, em
 /** Para o cliente so aparece quando cabe: ela nao precisa saber da regra para cumprir. */
 export function suaVoz(vez, doDono) {
   if (!doDono) {
-    return vez.ligada && vez.pode ? `Você pode mandar esta resposta em áudio, na sua voz, usando fala.${vez.chamou ? ' A pessoa mandou áudio ou falou em áudio agora: combina.' : ''} Use só se for acolher, agradecer ou explicar algo curto. Valor, prazo, data, link, Pix e o que a pessoa precise guardar vão sempre por escrito, em texto. Não é obrigatório: na dúvida, escreva. ${COMO(vez.letras)}` : undefined;
+    return vez.ligada && vez.pode ? `Você pode mandar esta resposta em áudio, na sua voz, usando fala.${vez.chamou ? ' A pessoa mandou áudio ou falou em áudio agora: combina.' : ''} Combina com explicar: diga o que é, como funciona e qual é o próximo passo, com calma e só com o que está nas informações da empresa. Serve também para acolher ou agradecer. Siga seu_jeito. Se a pessoa quer contratar você para campanha ou divulgação, mande influencia: true: a voz sai com mais carisma. Valor, prazo, data, link, Pix e o que a pessoa precise guardar vão sempre por escrito, em texto. Não é obrigatório: na dúvida, escreva. ${COMO(vez.letras)}` : undefined;
   }
   if (!vez.ligada) return 'O Thiago desligou os seus áudios no CRM, em Assistente Claude, aba Voz. Responda por escrito. Se ele pedir áudio, diga onde ligar.';
   const agora = vez.chamou ? 'Ele mandou áudio ou falou em áudio agora: responda em fala, a não ser que tenha pedido por escrito.'
