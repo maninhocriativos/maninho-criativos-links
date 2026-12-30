@@ -190,7 +190,7 @@ test('memoria cheia: os quinze dias cabem, a leitura nao cresce e a conversa de 
 test('a leitura declara ao Claude que pode passar de 50 mil letras', async () => {
   const { result } = await handleRpc({ id: 1, method: 'tools/list' }, ambiente().env, { subject: 'dono' }, 'manitinha');
   for (const nome of ['ler_pedido', 'ver_conversa', 'buscar_memoria']) assert.equal(result.tools.find(t => t.name === `manitinha_${nome}`)._meta['anthropic/maxResultSizeChars'], 200000);
-  assert.deepEqual(result.tools.filter(t => t._meta?.['anthropic/alwaysLoad']).map(t => t.name).sort(), ['manitinha_ler_pedido', 'manitinha_responder']);
+  assert.ok(result.tools.every(t => t._meta['anthropic/alwaysLoad'] === true));
 });
 
 test('resumo sem perguntas ou sem assuntos volta com o formato; lista mandada como texto vale', async () => {

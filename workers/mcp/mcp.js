@@ -68,7 +68,7 @@ const PORTAS = {
   },
   manitinha: {
     nome: 'manitinha', titulo: 'Manitinha', instrucoes: MANITINHA_INSTRUCTIONS, achar: nome => MANITINHA_TOOLS.find(t => t.name === nome),
-    listar: async () => MANITINHA_TOOLS, conferir: async () => {},
+    listar: async () => MANITINHA_TOOLS.map(t => ({ ...t, sempreCarregada: true })), conferir: async () => {},
   },
 };
 
