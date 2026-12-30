@@ -438,19 +438,20 @@ const TABELA_DA_LEITURA = {
   'ler.crm.clientes': 'clients', 'ler.crm.recibos': 'receipts', 'ler.crm.mensagens': 'whatsapp_schedule', 'ler.crm.lembretes': 'whatsapp_schedule', 'ler.crm.atrasados': 'transactions',
 };
 
-async function consultarBanco(env, args) {
-  const sql = validarSelect(args.sql);
+/** SELECT conferido, so nas tabelas dadas. Quem chama decide a lista. */
+export async function rodarSelect(env, pedido, liberadas) {
+  const sql = validarSelect(pedido);
   const db = crmDb(env);
   const recusar = () => {
     throw new McpError(
-      `No CRM só posso consultar: ${TABELAS_LIBERADAS.join(', ')}. As outras tabelas guardam senhas, tokens ou conversas.`,
+      `No CRM só posso consultar: ${liberadas.join(', ')}. As outras tabelas guardam senhas, tokens ou conversas, e o nome delas não pode aparecer nem dentro do texto procurado.`,
       'tabela_bloqueada',
     );
   };
   // O nome é procurado no texto inteiro, porque o SQLite aceita tabela entre
   // aspas, crases, colchetes e até apóstrofos. Na dúvida, recusa.
   const cita = nome => new RegExp(`(^|[^a-z0-9_])${nome.replace(/[^a-z0-9_]/gi, '\\$&')}($|[^a-z0-9_])`, 'i').test(sql);
-  if (/sqlite_|pragma/i.test(sql) || SEMPRE_BLOQUEADAS.some(cita)) recusar();
+  if (/sqlite_|pragma/i.test(sql) || SEMPRE_BLOQUEADAS.some(t => !liberadas.includes(t) && cita(t))) recusar();
   for (const chave of await permissoesDesligadas(env)) {
     if (TABELA_DA_LEITURA[chave] && cita(TABELA_DA_LEITURA[chave])) {
       throw new McpError(`O proprietário desligou o acesso a "${TABELA_DA_LEITURA[chave]}" nas permissões.`, 'desligada');
@@ -459,9 +460,13 @@ async function consultarBanco(env, args) {
   const { results: existentes } = await db.prepare(
     `SELECT name FROM sqlite_master WHERE type IN ('table', 'view')`
   ).all();
-  if (existentes.some(t => !TABELAS_LIBERADAS.includes(t.name.toLowerCase()) && cita(t.name))) recusar();
+  if (existentes.some(t => !liberadas.includes(t.name.toLowerCase()) && cita(t.name))) recusar();
 
-  const { results } = await db.prepare(`SELECT * FROM (${sql}) LIMIT 200`).all();
+  return (await db.prepare(`SELECT * FROM (${sql}) LIMIT 200`).all()).results;
+}
+
+async function consultarBanco(env, args) {
+  const results = await rodarSelect(env, args.sql, TABELAS_LIBERADAS);
   if (!results.length) return '_A consulta não retornou linhas._';
   return `**${results.length} linha(s) do banco do CRM** (valores em reais)\n\n${tabela(results, Object.keys(results[0]).map(c => [c, l => l[c]]))}`;
 }

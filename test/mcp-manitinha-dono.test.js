@@ -944,3 +944,19 @@ test('mesmo final de telefone em DDD diferente: não escolhe a pessoa por conta 
   assert.match((await c.usar('ver_conversa', 1, { telefone: '11110001' })).texto, /mais de uma conversa/);
   assert.match((await c.usar('ver_conversa', 1, { telefone: '11911110001' })).texto, /De São Paulo/);
 });
+
+test('banco: le as mensagens de todo mundo para o dono, e nunca senha, token, escrita ou pedido de cliente', async () => {
+  const c = ambiente(), banco = (n, sql) => c.usar('consultar', n, { consulta: 'banco', ...(sql === undefined ? {} : { filtros: { sql } }) });
+  c.pedido(1, T0); c.pedido(2, T0, 0); c.fala(T0 - 9, 'Quero o logo azul'); c.fala(T0 - 8, 'x'.repeat(5000));
+  const tabelas = JSON.parse((await banco(1)).texto).tabelas;
+  assert.match(tabelas.whatsapp_messages, /body/); assert.equal(tabelas.users, undefined); assert.equal(tabelas.settings, undefined);
+  const r = JSON.parse((await banco(1, "SELECT m.body, c.phone FROM whatsapp_messages m LEFT JOIN whatsapp_chats c ON c.phone = m.phone WHERE m.phone = '559290000001' ORDER BY m.timestamp")).texto);
+  assert.equal(r.linhas, 2); assert.equal(r.resultado[0].body, 'Quero o logo azul'); assert.match(r.resultado[1].body, /cortado, 5000 letras/);
+  for (const sql of ['SELECT * FROM users', 'SELECT value FROM settings', 'SELECT * FROM "integrations"', 'SELECT * FROM user_invites', 'SELECT * FROM sqlite_master', 'DELETE FROM clients', 'SELECT 1; DROP TABLE clients', "SELECT (SELECT password_hash FROM [users]) x FROM clients"]) {
+    const x = await banco(1, sql); assert.equal(x.erro, true, sql);
+  }
+  assert.equal((await banco(2, 'SELECT 1')).erro, true, 'cliente nao alcanca');
+  assert.equal(c.b.prepare("SELECT COUNT(*) n FROM whatsapp_messages WHERE phone = '559290000001'").get().n, 2);
+  c.env.DB.banco.exec("INSERT INTO mcp_tool_blocked (tool) VALUES ('ler.crm.conversas')");
+  assert.equal((await banco(1, 'SELECT body FROM whatsapp_messages')).erro, true, 'permissao desligada vale'); assert.equal((await banco(1, 'SELECT name FROM clients')).erro, false);
+});

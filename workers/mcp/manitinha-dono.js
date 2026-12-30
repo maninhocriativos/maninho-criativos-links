@@ -16,6 +16,7 @@ import {
   prepararLembretes, prepararLivre, prepararMensagem, prepararOrcamento, prepararProxima, prepararRecibo, prepararResposta,
 } from './crm-escrita.js';
 import { prepararEmail } from './manitinha-email.js';
+import { consultarOBanco } from './manitinha-banco.js';
 import { ehSecretaria, prepararCancelarReuniao, prepararEnsino, prepararRemarcarReuniao, prepararReuniao } from './manitinha-extras.js';
 import { AJUSTES, configuracoesDeHoje, prepararAjuste, prepararConversa, prepararErro, prepararPermissao } from './manitinha-sistema.js';
 import { acharConversa, prepararBaixa, reais } from './crm.js';
@@ -207,10 +208,11 @@ async function meuDia(env, id) {
 
 async function consultar(env, id, args, session) {
   const pedido = await pedidoDoDono(env, id);
-  const qual = oneOf(args.consulta, [...Object.keys(CONSULTAS), 'esperando_voce', 'meu_dia', 'configuracoes', 'ficha', 'vigias', 'instagram_direct', 'instagram_fotos', 'instagram_comentarios', 'drive', 'anuncios'], 'consulta');
+  const qual = oneOf(args.consulta, [...Object.keys(CONSULTAS), 'esperando_voce', 'meu_dia', 'configuracoes', 'ficha', 'vigias', 'instagram_direct', 'instagram_fotos', 'instagram_comentarios', 'drive', 'anuncios', 'banco'], 'consulta');
   const filtros = args.filtros && typeof args.filtros === 'object' ? args.filtros : {};
   if (qual === 'instagram_direct') return verDirect(env, filtros);
   if (qual === 'anuncios') return verAnuncios(env, filtros);
+  if (qual === 'banco') return consultarOBanco(env, filtros.sql);
   if (qual === 'instagram_fotos') return verPublicacoes(env, filtros);
   if (qual === 'instagram_comentarios') return verComentarios(env, filtros);
   if (qual === 'drive') {
@@ -493,10 +495,11 @@ export const ferramentasDoDono = lerId => [
       type: 'object', required: ['id', 'consulta'],
       properties: {
         id: ID,
-        consulta: { type: 'string', enum: [...Object.keys(CONSULTAS), 'esperando_voce', 'meu_dia', 'configuracoes', 'ficha', 'vigias', 'instagram_direct', 'instagram_fotos', 'instagram_comentarios', 'drive', 'anuncios'], description: 'anuncios: as campanhas do Thiago na Meta, com gasto, toques, conversas, orçamento, os limites do monitoramento e os últimos avisos. instagram_comentarios: os comentários das publicações mais novas dos dois perfis. meu_dia: o dia dele pronto e organizado, para "o que tenho hoje". drive: pastas, arquivos e fotos do Google Drive do Thiago, com pasta, pasta_id ou busca; sem nada, a raiz. Para ver fotos (as novas, as suas, as de uma pasta), use pasta com fotos: true: junta as pastas de mesmo nome e as de dentro, abre 16 por vez e continua de onde você parou; as suas ficam na pasta Manitinha. instagram_direct: quem escreveu no Direct de @maninhocriativos e @manitinhaa, com as mensagens. instagram_fotos: as publicações de um dos dois perfis, 6 por vez, para você ver. vigias: as que estão ligadas. ficha: o que você sabe de uma pessoa, com filtros.busca (nome) ou telefone. esperando_voce: conversas que ficaram para o Thiago, com o motivo. configuracoes: como o sistema está, permissões e conversas travadas' },
+        consulta: { type: 'string', enum: [...Object.keys(CONSULTAS), 'esperando_voce', 'meu_dia', 'configuracoes', 'ficha', 'vigias', 'instagram_direct', 'instagram_fotos', 'instagram_comentarios', 'drive', 'anuncios', 'banco'], description: 'banco: o banco de dados do CRM direto, com um SELECT em filtros.sql: todas as mensagens de todas as conversas, clientes, cobranças, recibos, agenda, seus pedidos e sua memória. Use para o que as outras consultas não respondem: contar, somar, cruzar, achar em qualquer conversa ou data. Sem sql, volta a lista de tabelas e dicas. anuncios: as campanhas do Thiago na Meta, com gasto, toques, conversas, orçamento, os limites do monitoramento e os últimos avisos. instagram_comentarios: os comentários das publicações mais novas dos dois perfis. meu_dia: o dia dele pronto e organizado, para "o que tenho hoje". drive: pastas, arquivos e fotos do Google Drive do Thiago, com pasta, pasta_id ou busca; sem nada, a raiz. Para ver fotos (as novas, as suas, as de uma pasta), use pasta com fotos: true: junta as pastas de mesmo nome e as de dentro, abre 16 por vez e continua de onde você parou; as suas ficam na pasta Manitinha. instagram_direct: quem escreveu no Direct de @maninhocriativos e @manitinhaa, com as mensagens. instagram_fotos: as publicações de um dos dois perfis, 6 por vez, para você ver. vigias: as que estão ligadas. ficha: o que você sabe de uma pessoa, com filtros.busca (nome) ou telefone. esperando_voce: conversas que ficaram para o Thiago, com o motivo. configuracoes: como o sistema está, permissões e conversas travadas' },
         filtros: {
           type: 'object', additionalProperties: false,
           properties: {
+            sql: texto('Em banco: um SELECT, só leitura'),
             mes: texto('Em resumo_do_mes: AAAA-MM. Vazio é o mês atual'),
             situacao: texto('Em cobrancas e despesas: pendentes, atrasadas, pagas ou todas. Em orcamentos: todos ou new'),
             busca: texto('Em clientes, conversas e ficha: nome. Em drive: parte do nome do arquivo'), pasta: texto('Em drive: nome da pasta'), pasta_id: texto('Em drive: id de uma pasta que a consulta trouxe'), fotos_desde: { type: 'integer', description: 'Em drive: o número que a consulta trouxe' }, fotos: { type: 'boolean', description: 'Em drive, com pasta ou pasta_id: ver as fotos que você ainda não viu. Com busca, acha uma pelo nome ou pelo que você anotou' }, rever: { type: 'boolean', description: 'Em drive com fotos: mostra também as que você já viu' }, telefone: texto('Em ficha'),
@@ -506,6 +509,7 @@ export const ferramentasDoDono = lerId => [
       },
     },
     leitura: true,
+    maximoDeLetras: 200000,
     handler: (env, a, s) => consultar(env, lerId(a.id), a, s),
   },
   {
