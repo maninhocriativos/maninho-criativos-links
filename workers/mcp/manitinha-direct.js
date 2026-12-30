@@ -86,7 +86,7 @@ export async function lerDirect(env, p, textos) {
 
 export async function guardarRespostaDirect(db, p, args, padrao) {
   const acao = oneOf(args.acao, ['responder', 'passar_para_o_thiago', 'falar_com_conhecido', 'ficar_quieta'], 'acao');
-  if (args.mandar_pix === true || args.em_audio === true || args.comprovante || args.sua_foto || args.fotos_do_instagram?.length || args.arquivos_do_drive?.length) throw new McpError('Campo inválido: no Direct só vai texto. Passe pagamento e comprovante para o Thiago com passar_para_o_thiago.', 'campo_invalido');
+  if (args.mandar_pix === true || args.fala || args.comprovante || args.sua_foto || args.fotos_do_instagram?.length || args.arquivos_do_drive?.length) throw new McpError('Campo inválido: no Direct só vai texto. Passe pagamento e comprovante para o Thiago com passar_para_o_thiago.', 'campo_invalido');
   const calada = acao === 'ficar_quieta', passa = acao === 'passar_para_o_thiago';
   const texto = calada ? '(sem resposta)' : requireText(args.texto, 'texto', { max: 1000, required: !passa }) || padrao;
   if (new TextEncoder().encode(texto).byteLength > MAX_BYTES) throw new McpError('Texto comprido demais para o Direct. Reescreva com até 600 letras e entregue de novo.', 'campo_invalido');

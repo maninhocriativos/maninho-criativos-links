@@ -40,7 +40,7 @@ export async function lerComentario(env, p, textos) {
 
 export async function guardarRespostaComentario(db, p, args) {
   const acao = oneOf(args.acao, ['responder', 'passar_para_o_thiago', 'ficar_quieta'], 'acao');
-  if (args.mandar_pix === true || args.em_audio === true || args.comprovante || args.sua_foto || args.fotos_do_instagram?.length || args.arquivos_do_drive?.length) recusa('Campo inválido: em comentário só vai texto.');
+  if (args.mandar_pix === true || args.fala || args.comprovante || args.sua_foto || args.fotos_do_instagram?.length || args.arquivos_do_drive?.length) recusa('Campo inválido: em comentário só vai texto.');
   const texto = acao === 'responder' ? conferirTexto(args.texto) : '(nada publicado)';
   const motivo = requireText(args.motivo, 'motivo', { max: 300, required: acao === 'passar_para_o_thiago' }) || '';
   const { meta } = await db.prepare(`UPDATE manitinha_comentarios SET acao = ?, texto = ?, motivo = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND ${aberto}`)

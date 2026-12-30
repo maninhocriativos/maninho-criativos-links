@@ -26,7 +26,7 @@ function d1(sql) {
 const FONE = '5592900000001', ID = '11111111-2222-4333-8444-555555555555';
 function ambiente() {
   const CRM_DB = d1(`
-    CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, esforco TEXT, esforco_motivo TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER DEFAULT 0, anotacoes TEXT, iniciativa TEXT, criado_em TEXT);
+    CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, esforco TEXT, esforco_motivo TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT, ultima_ts INTEGER, do_dono INTEGER DEFAULT 0, anotacoes TEXT, iniciativa TEXT, criado_em TEXT, enviado_em TEXT);
     CREATE TABLE manitinha_provas (id TEXT PRIMARY KEY, conversa TEXT, situacao TEXT, resposta TEXT, respondido_em TEXT, tentou TEXT);
     CREATE TABLE manitinha_regras (id TEXT PRIMARY KEY, regra TEXT, ligada INTEGER DEFAULT 1, criado_em TEXT, atualizado_em TEXT);
     CREATE TABLE manitinha_aprendizados (id TEXT PRIMARY KEY, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT);
@@ -345,19 +345,64 @@ test('álbum: só o dono vê e pede foto, e as já enviadas vão para o fim', as
   assert.equal(JSON.parse(env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos WHERE id = ?').get(ID).anotacoes).sua_foto, 'selfie');
 });
 
-test('voz: só o dono pede áudio, curto e sem link', async () => {
-  const env = ambiente();
-  const base = { id: ID, acao: 'responder', texto: 'Oi, Thi! Tudo certo por aqui.', motivo: '' };
-  const ler = async () => JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text);
-  assert.equal((await ler()).sua_voz, undefined);
-  assert.match((await chamar(env, 'manitinha_responder', { ...base, em_audio: true })).content[0].text, /inválido/);
-  env.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
-  assert.match((await ler()).sua_voz, /em_audio/);
-  assert.match((await chamar(env, 'manitinha_responder', { ...base, texto: 'a'.repeat(501), em_audio: true })).content[0].text, /500 letras/);
-  assert.match((await chamar(env, 'manitinha_responder', { ...base, texto: 'Olha https://x.com', em_audio: true })).content[0].text, /link não vai em áudio/);
-  assert.ok(!(await chamar(env, 'manitinha_responder', { ...base, em_audio: true })).isError);
-  const p = env.CRM_DB.d.prepare('SELECT texto, anotacoes FROM manitinha_pedidos WHERE id = ?').get(ID);
-  assert.ok(p.texto.startsWith(JSON.parse(p.anotacoes).em_audio));
+const comVoz = (dono = 0) => {
+  const env = ambiente(), { d } = env.CRM_DB;
+  d.exec(`UPDATE manitinha_pedidos SET do_dono = ${dono}`);
+  const ultima = d.prepare('SELECT ultima_ts AS ts FROM manitinha_pedidos WHERE id = ?').get(ID).ts;
+  let n = 0;
+  return {
+    env, d,
+    // 'a' foi em áudio, 'e' foi escrita; da mais antiga para a mais nova.
+    antes: seq => { for (const x of seq) d.prepare("INSERT INTO manitinha_pedidos (id, phone, situacao, do_dono, anotacoes, criado_em, enviado_em, ultima_ts) VALUES (?, ?, 'enviada', ?, ?, ?, ?, 1)").run('v' + ++n, FONE, dono, JSON.stringify(x === 'a' ? { em_audio: 'Oi' } : {}), '2026-12-01', `2026-12-01T00:00:${String(n).padStart(2, '0')}Z`); },
+    voz: async () => JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text).sua_voz,
+    salvar: v => { d.exec("DELETE FROM settings WHERE key = 'manitinha_voz'"); d.prepare("INSERT INTO settings (key, value) VALUES ('manitinha_voz', ?)").run(JSON.stringify(v)); },
+    manda: corpo => d.prepare('UPDATE whatsapp_messages SET body = ? WHERE phone = ? AND from_me = 0 AND timestamp = (SELECT MAX(timestamp) FROM whatsapp_messages WHERE phone = ? AND from_me = 0)').run(corpo, FONE, FONE),
+    // Devolve [o que foi falado, texto inteiro] e reabre o pedido.
+    entrega: async args => {
+      const r = await chamar(env, 'manitinha_responder', { id: ID, acao: 'responder', motivo: '', ...args });
+      if (r.isError) return r.content[0].text;
+      const p = d.prepare('SELECT texto, anotacoes FROM manitinha_pedidos WHERE id = ?').get(ID);
+      d.prepare('UPDATE manitinha_pedidos SET texto = NULL, texto_em = NULL, anotacoes = NULL WHERE id = ?').run(ID);
+      return [JSON.parse(p.anotacoes).em_audio, p.texto];
+    }, ultima,
+  };
+};
+
+test('voz: com o dono ela mescla, e a leitura diz quando cabe', async () => {
+  const c = comVoz(1);
+  assert.match(await c.voz(), /Agora cabe um áudio/);
+  c.antes('ea'); assert.match(await c.voz(), /melhor por escrito/);
+  c.antes('ee'); assert.match(await c.voz(), /Agora cabe um áudio/);
+  c.antes('a'); c.manda('Me manda um áudio'); assert.match(await c.voz(), /responda em fala/);
+  assert.deepEqual(await c.entrega({ fala: 'Oi, Thi! Tudo certo.', texto: '• Conta de luz' }), ['Oi, Thi! Tudo certo.', 'Oi, Thi! Tudo certo.\n\n• Conta de luz']);
+  assert.deepEqual(await c.entrega({ fala: 'Oi, Thi!', texto: 'Oi, Thi!' }), ['Oi, Thi!', 'Oi, Thi!']);
+  assert.deepEqual(await c.entrega({ em_audio: true, texto: 'Oi, Thi!' }), ['Oi, Thi!', 'Oi, Thi!']);
+  // Não cabe em áudio: sai tudo por escrito, sem perder nada.
+  assert.deepEqual(await c.entrega({ fala: 'Olha https://x.com' }), [undefined, 'Olha https://x.com']);
+  assert.equal((await c.entrega({ fala: 'a'.repeat(501) }))[0], undefined);
+  assert.equal((await c.entrega({ fala: 'Olha essa', sua_foto: 'selfie' }))[0], undefined);
+  c.salvar({ dono: { modo: 'nunca' } });
+  assert.match(await c.voz(), /desligou os seus áudios/);
+  assert.deepEqual(await c.entrega({ fala: 'Oi, Thi!' }), [undefined, 'Oi, Thi!']);
+});
+
+test('voz: cliente ouve pouco, nunca na primeira resposta nem com valor ou prazo', async () => {
+  const c = comVoz(0), oi = { fala: 'Que bom falar com você!' };
+  assert.equal(await c.voz(), undefined);
+  assert.equal((await c.entrega(oi))[0], undefined);
+  c.antes('e'); assert.match(await c.voz(), /Valor, prazo, data/);
+  assert.equal((await c.entrega(oi))[0], oi.fala);
+  for (const fala of ['Fica 500 por mês', 'São quinhentos reais', 'Te mando o Pix', 'O prazo é uma semana', 'Fica pronto na sexta', 'Te entrego amanhã', 'a'.repeat(251)]) assert.equal((await c.entrega({ fala }))[0], undefined, fala);
+  assert.equal((await c.entrega({ ...oi, acao: 'passar_para_o_thiago', motivo: 'x' }))[0], undefined);
+  c.antes('aeeee'); assert.equal(await c.voz(), undefined);
+  assert.equal((await c.entrega(oi))[0], undefined);
+  c.manda('pode mandar áudio?'); assert.match(await c.voz(), /combina/);
+  c.manda('ok'); c.antes('e'); assert.equal((await c.entrega(oi))[0], oi.fala);
+  c.salvar({ cliente: { modo: 'nunca' } });
+  assert.deepEqual([await c.voz(), (await c.entrega(oi))[0]], [undefined, undefined]);
+  // O sigilo vale também para o que é falado.
+  assert.match(await c.entrega({ fala: 'Fui feita com o Claude da Anthropic' }), /./);
+  assert.equal(c.d.prepare('SELECT texto FROM manitinha_pedidos WHERE id = ?').get(ID).texto, null);
 });
 
 test('ler: doze prints de uma vez vêm em duas leituras, e nenhum que abriu é dado como falha', async () => {
