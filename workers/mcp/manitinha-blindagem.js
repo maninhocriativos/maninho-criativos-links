@@ -31,10 +31,11 @@ export async function conferirSigilo(db, conteudo, { paraFora = false } = {}) {
   }
   const pedacos = lista.flatMap(trechosDe);
   if (!pedacos.length) return;
-  const [privado, diario] = await Promise.all([
+  const [privado, diario, gravadas] = await Promise.all([
     db.prepare("SELECT value ->> 'sobrePrivado' AS t FROM settings WHERE key = 'manitinha'").first(),
     db.prepare("SELECT texto AS t FROM manitinha_diario WHERE tipo = 'momento' ORDER BY criado_em DESC LIMIT 500").all(),
+    db.prepare('SELECT texto AS t FROM manitinha_gravadas LIMIT 500').all().catch(() => ({})),
   ]);
-  const secreto = new Set([privado, ...(diario.results || [])].flatMap(l => trechosDe(l?.t)));
+  const secreto = new Set([privado, ...(diario.results || []), ...(gravadas.results || [])].flatMap(l => trechosDe(l?.t)));
   if (pedacos.some(p => secreto.has(p))) recusa();
 }

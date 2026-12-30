@@ -14,6 +14,7 @@ import { SENTIMENTOS, carinhoDe, humorDe, passou } from './cerebro.js';
 import { etiquetaDe } from './etiquetas.js';
 import { acessoAoGoogle, agendaParaPedido, ehSecretaria, ensinamentos } from './manitinha-extras.js';
 import { anexosDe, ehFoto, faltamFotos, fotoDaMensagem, FOTOS_DESDE, guardarFotosLidas, json, juntarFotos, textoDaFoto } from './manitinha-fotos.js';
+import { falasNovas, lerGravar, memoriaGravada, ORIENTACAO, pediuParaGravar } from './manitinha-gravar.js';
 import { CAMPOS_DE_MEMORIA, ferramentaDeMemoria, fichaDe, lerMemoria, pendenciasDe } from './manitinha-memoria.js';
 import { lerProva, PARTE_CRIATIVA, provaAberta, responderProva } from './manitinha-provas.js';
 import { regrasAprendidas } from './manitinha-regras.js';
@@ -44,7 +45,7 @@ const FORMATO_CLIENTE = 'De 1 a 3 mensagens curtas, separadas por linha em branc
 const FORMATO_DONO = 'Conversa: de 1 a 3 mensagens curtas, separadas por linha em branco, com uma ou duas frases cada, começando pela resposta. Só detalhe se ele pedir. Várias informações: lista, com título em *negrito* e um item por linha começando com •. Pontuação completa, sem travessão. "O que tenho hoje", "meu dia" e parecidos: manitinha_consultar com meu_dia, e mande o texto que voltar com as mesmas seções, sem virar parágrafo.';
 
 // Pedido do dono em 2026-12-30: ela repetia assunto ja encerrado e prometia o que nao tinha registrado.
-const CONFIRA = 'Antes de responder: 1) Veja em mensagens, resumos_dos_dias, assuntos, o_que_foi_feito, pendencias e gatilhos_de_memoria se ele já falou disso. Vale sempre o mais novo. Se ele se refere a algo que não está aí, procure com manitinha_buscar_memoria antes de dizer que não sabe ou de perguntar de novo. Sem registro, não invente: diga que não achou. 2) Se ele corrigiu você ou disse que algo era teste, mentira ou já foi resolvido, registre agora: ja_resolvi com o telefone, ficha com substitui, esquecer, resolver ou concluir. Só diga que anotou, tirou da lista ou não vai mais cobrar se fez isso nesta resposta. 3) Confira nomes, valores, datas e quantidades com o que a ferramenta trouxe. 4) Não diga que não consegue antes de olhar a lista de manitinha_preparar e manitinha_consultar. Se não der mesmo, conte e registre em nao_consegui. Se ele apontar um erro seu, registre em errei. 5) Campanha, post ou projeto que dura dias: mantenha em assuntos, com o que ficou decidido e o que falta. 6) "O que você lembra disso?": procure, mostre por data em lista curta e pergunte se algo está errado; corrija com corrigir_resumo, assuntos ou ficha.';
+const CONFIRA = 'Antes de responder: 1) Veja em memoria_gravada, mensagens, resumos_dos_dias, assuntos, o_que_foi_feito, pendencias e gatilhos_de_memoria se ele já falou disso. Vale sempre o mais novo. Se ele se refere a algo que não está aí, procure com manitinha_buscar_memoria antes de dizer que não sabe ou de perguntar de novo. Sem registro, não invente: diga que não achou. 2) Se ele corrigiu você ou disse que algo era teste, mentira ou já foi resolvido, registre agora: ja_resolvi com o telefone, ficha com substitui, esquecer, resolver ou concluir. Só diga que anotou, tirou da lista ou não vai mais cobrar se fez isso nesta resposta. 3) Confira nomes, valores, datas e quantidades com o que a ferramenta trouxe. 4) Não diga que não consegue antes de olhar a lista de manitinha_preparar e manitinha_consultar. Se não der mesmo, conte e registre em nao_consegui. Se ele apontar um erro seu, registre em errei. 5) Campanha, post ou projeto que dura dias: mantenha em assuntos, com o que ficou decidido e o que falta. 6) "O que você lembra disso?": procure, mostre por data em lista curta e pergunte se algo está errado; corrija com corrigir_resumo, assuntos ou ficha.';
 
 const SE_COMPROVANTE = 'Se uma mensagem nova for comprovante de pagamento para a Maninho: use passar_para_o_thiago e preencha comprovante com o que está escrito nele. No texto, agradeça e diga que o Thiago confere. Nunca diga que o pagamento foi confirmado.';
 
@@ -303,7 +304,7 @@ async function lerPedido(env, args) {
   const iniciativa = pedido.do_dono ? json(pedido.iniciativa) : null;
   // Tudo que nao depende de outra consulta vai junto: em fila, cada ida ao banco somava no tempo de resposta.
   const [guardado, quem, chavePix, regras, pendencias, pendente, album, naEspera, contato, config, achadas, feito, lidas, agenda, cerebro, google, ensinado, conversa, voz] = await Promise.all([
-    pedido.do_dono ? memoriaDoDono(env, pedido.phone) : {},
+    pedido.do_dono ? Promise.all([memoriaGravada(db).catch(e => { console.error('[gravadas]', e?.message); return {}; }), memoriaDoDono(env, pedido.phone)]).then(l => Object.assign({}, ...l)) : {},
     pedido.do_dono ? null : quemE(db, pedido),
     pixPara(db, pedido),
     regrasAprendidas(db, Boolean(pedido.do_dono)),
@@ -416,6 +417,7 @@ async function lerPedido(env, args) {
       ...(pedido.do_dono ? { de_quem_voce_e: SO_DELE } : {}),
       ...(voz ? { sua_voz: voz } : {}),
       ...(pedido.do_dono && !iniciativa ? { confira: CONFIRA } : {}),
+      ...(pedido.do_dono && !iniciativa && pediuParaGravar(novas.flatMap(m => [m.body, json(m.media)?.tipo === 'audio' ? leituras.get(m.id)?.texto : ''])) ? { pediu_para_gravar: ORIENTACAO } : {}),
       ...citadas,
       ...(iniciativa ? { iniciativa } : {}),
       ...(silenciosa ? { trabalho: silenciosa.tipo, o_que_fazer: COMO_RESPONDER_A_PROVA } : {}),
@@ -518,9 +520,10 @@ async function responder(env, args) {
     doDono, preparou: Boolean(previa) || (doDono && (await jaPreparou(env, id))),
     espera: !doDono && (await db.prepare('SELECT esperando_dono FROM manitinha_conversas WHERE phone = ?').bind(pedido.phone).first())?.esperando_dono === 1,
   });
+  const gravada = doDono && !calada ? await lerGravar(db, args, { pediu: !pedido.iniciativa && pediuParaGravar(await falasNovas(db, pedido)), preparou: Boolean(previa) }) : null;
   const memoria = calada ? null : await lerMemoria(env, args, doDono);
   const daNoite = doDono && !calada ? await lerDoDono(db, args) : null;
-  const lembrancas = { ...memoria, ...daNoite?.campos }, recibo = [memoria?.recibo, daNoite?.recibo].filter(Boolean).join('\n');
+  const lembrancas = { ...memoria, ...daNoite?.campos, ...gravada?.campos }, recibo = [gravada?.recibo, memoria?.recibo, daNoite?.recibo].filter(Boolean).join('\n');
   delete lembrancas.recibo;
   const comRecibo = t => (recibo ? `${t}\n\n${recibo}` : t);
   const texto = pix ? `${frase}\n\n${pix}` : previa ? `${comRecibo(escrito)}\n\n${previa}` : comRecibo(escrito);

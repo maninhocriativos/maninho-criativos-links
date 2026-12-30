@@ -4,6 +4,7 @@
 // Quem pede e grava e o CRM (functions/api/_lib/memoria.ts). Tudo preso ao telefone do pedido: a memoria do dono nunca
 // entra em conversa de cliente. As tabelas vem da migracao 0036 do CRM; sem elas, a leitura sai do mesmo jeito.
 
+import { CAMPOS_DE_GRAVAR } from './manitinha-gravar.js';
 import { McpError, oneOf, requireText } from './_shared.js';
 import { naoGuardar } from './cerebro.js';
 
@@ -238,9 +239,9 @@ export async function lerEntregaSilenciosa(db, iniciativa, args) {
 // ── promessa tem de ter registro ──
 
 const semAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const PROMESSA = /\b(te lembro|vou te lembrar|te aviso|vou te avisar|te cobro|vou te cobrar|anotei|anotado|anotadinho|deixei registrado|nao (te )?cobro mais|nao vou (mais )?(te )?cobrar|tirei (isso |ele |ela )?da lista|nao vou esquecer)\b/;
+const PROMESSA = /\b(te lembro|vou te lembrar|te aviso|vou te avisar|te cobro|vou te cobrar|anotei|anotado|anotadinho|guardei|gravei|memorizei|(ta|esta|ficou) (gravado|guardado)|deixei registrado|nao (te )?cobro mais|nao vou (mais )?(te )?cobrar|tirei (isso |ele |ela )?da lista|nao vou esquecer)\b/;
 const SO_OFERTA = /\b(posso|quer que|se (voce|vc) quiser|prefere que|e so (me )?(falar|pedir|dizer)|me (fala|diz) que)\b/;
-const QUE_REGISTRAM = ['agenda', 'pendencias', 'ficha', 'assuntos', 'lembrar', 'resolver', 'concluir', 'esquecer', 'fotos_do_drive_vistas', 'aprendi', 'errei', 'nao_consegui'];
+const QUE_REGISTRAM = ['agenda', 'pendencias', 'ficha', 'assuntos', 'lembrar', 'gravar', 'apagar_gravada', 'resolver', 'concluir', 'esquecer', 'fotos_do_drive_vistas', 'aprendi', 'errei', 'nao_consegui'];
 export function conferirPromessa(args, { doDono, preparou, espera }) {
   const frases = semAcento(args.texto).split(/(?<=[.!?\n])\s*/);
   if (!doDono) {
@@ -251,13 +252,14 @@ export function conferirPromessa(args, { doDono, preparou, espera }) {
   }
   if (args.sem_promessa === true || preparou || args.rotina || args.corrigir_resumo || QUE_REGISTRAM.some(c => Array.isArray(args[c]) && args[c].length)) return;
   const frase = frases.find(f => !f.includes('?') && !SO_OFERTA.test(f) && PROMESSA.test(f));
-  if (frase) throw new McpError(`O texto promete algo que não foi registrado: "${frase.trim().slice(0, 120)}". Registre nesta mesma resposta (agenda com quando para lembrar na hora, pendencias, ficha, assuntos, concluir) ou mude a frase. Se já estava registrado antes, ou não é promessa, mande de novo com sem_promessa: true.`, 'promessa_sem_registro');
+  if (frase) throw new McpError(`O texto promete algo que não foi registrado: "${frase.trim().slice(0, 120)}". Registre nesta mesma resposta (agenda com quando para lembrar na hora, lembrar, pendencias, ficha, assuntos, concluir) ou mude a frase. Se já estava registrado antes, ou não é promessa, mande de novo com sem_promessa: true.`, 'promessa_sem_registro');
 }
 
 // ── o que ela pode preencher ──
 
 const PONTOS = descricao => ({ type: 'array', maxItems: 5, description: descricao, items: { type: 'object', required: ['titulo'], additionalProperties: false, properties: { titulo: { type: 'string', maxLength: 100, description: 'Geral e curto, sem nome de cliente' }, detalhe: { type: 'string', maxLength: 300, description: 'O que aconteceu, em uma frase' } } } });
 export const CAMPOS_DA_NOITE = {
+  ...CAMPOS_DE_GRAVAR,
   assuntos: {
     type: 'array', maxItems: 8, description: 'Só na conversa do Thiago: assunto que atravessa dias (campanha, post, projeto). Para mudar um que já existe, use o id e mande só os dados que mudaram: vale o novo, e o antigo fica guardado com a data. Terminou: concluido',
     items: {
