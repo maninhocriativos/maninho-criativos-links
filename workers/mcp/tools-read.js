@@ -3,6 +3,7 @@
 import { centsToBRL, manausToday, McpError, permissoesDesligadas, validarSelect } from './_shared.js';
 import { COBRANCA_READ_TOOLS } from './crm-cobranca.js';
 import { CRM_READ_TOOLS } from './crm.js';
+import { ESCUTA_TOOLS } from './crm-escuta.js';
 import { listActions, getAction } from './approvals.js';
 
 const REPO = 'maninhocriativos/maninho-criativos-links';
@@ -661,4 +662,5 @@ export const READ_TOOLS = [
   },
   ...CRM_READ_TOOLS,
   ...COBRANCA_READ_TOOLS,
+  ...ESCUTA_TOOLS,
 ];

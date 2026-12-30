@@ -22,6 +22,7 @@ export const LEITURAS = [
   { tool: 'ler.crm.mensagens', rotulo: 'Ver mensagens programadas', area: CRM, ferramentas: ['crm_listar_mensagens'] },
   { tool: 'ler.crm.erros', rotulo: 'Ver o que deu errado no sistema', area: CRM, ferramentas: ['crm_listar_erros'] },
   { tool: 'ler.crm.conversas', rotulo: 'Ver conversas do WhatsApp', area: CRM, ferramentas: ['crm_listar_conversas', 'crm_ler_conversa'] },
+  { tool: 'ler.crm.escuta', rotulo: 'Avaliar os áudios da Manitinha', area: CRM, ferramentas: ['crm_ouvir_manitinha'] },
   { tool: 'ler.instagram.direct', rotulo: 'Ver o Direct do Instagram', area: CRM, ferramentas: [] },
   { tool: 'ler.instagram.fotos', rotulo: 'Ver as publicações do Instagram', area: CRM, ferramentas: [] },
   { tool: 'ler.instagram.comentarios', rotulo: 'Ver os comentários do Instagram', area: CRM, ferramentas: [] },

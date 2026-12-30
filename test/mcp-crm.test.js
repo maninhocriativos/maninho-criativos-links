@@ -433,3 +433,35 @@ test('a tabela de erros não abre pela pesquisa livre', async () => {
   const env = ambiente();
   await assert.rejects(() => usar(env, 'crm_consultar_banco', { sql: 'SELECT * FROM erros' }), /liberad|permitid|tabela/i);
 });
+
+test('crm_ouvir_manitinha pede a avaliação só do que falta, mostra a reação e obedece a permissão', async () => {
+  const env = { ...ambiente(), CRM_URL: 'https://crm.exemplo' }, b = env.CRM_DB.banco;
+  const A = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222';
+  b.exec('CREATE TABLE manitinha_pedidos (id TEXT, phone TEXT, do_dono INTEGER, anotacoes TEXT, mensagem_id TEXT); CREATE TABLE manitinha_escutas (pedido TEXT PRIMARY KEY, em TEXT, estado TEXT, nota TEXT, motivo TEXT)');
+  const midia = JSON.stringify({ tipo: 'audio', seg: 2 });
+  b.prepare("INSERT INTO whatsapp_messages (phone, timestamp, id, body, from_me, media, status) VALUES ('5592999990000', 1800000260, 'a1', '[áudio]', 1, ?, 5), ('5592988887777', 1800000900, 'a2', '[áudio]', 1, ?, 3)").run(midia, midia);
+  b.prepare("INSERT INTO manitinha_pedidos VALUES (?, '5592999990000', 0, ?, 'a1'), (?, '5592988887777', 1, ?, 'a2')").run(A, JSON.stringify({ em_audio: 'Oi! Te explico.' }), B, JSON.stringify({ em_audio: 'Bom dia, Thi' }));
+  b.prepare("INSERT INTO settings (key, value) VALUES ('manitinha_voz', ?)").run(JSON.stringify({ cliente: { jeito: 'Séria e meiga' }, personalidade: 'Carismática' }));
+  const nota = JSON.stringify({ ouvido: 'Oi! Te esplico.', naturalidade: 8, clareza: 9, tom: 'meigo', ritmo: 'calmo', sotaque: 'do Brasil', problemas: [{ segundo: 1.4, o_que: 'engoliu o x' }], melhorar: ['mais pausa'] });
+  const antes = globalThis.fetch, pedidos = [];
+  globalThis.fetch = async (u, i) => {
+    pedidos.push([String(u), JSON.parse(i.body).pedidos]);
+    for (const p of JSON.parse(i.body).pedidos) b.prepare('INSERT OR REPLACE INTO manitinha_escutas VALUES (?, ?, ?, ?, ?)').run(p, 'x', p === A ? 'pronta' : 'erro', p === A ? nota : null, p === A ? null : 'o Google recusou (429)');
+    return Response.json({ ok: true });
+  };
+  try {
+    const r = await usar(env, 'crm_ouvir_manitinha', { com: 'clientes' });
+    assert.deepEqual(pedidos, [['https://crm.exemplo/api/manitinha/escuta', [A]]]);
+    for (const p of [/Para Um da Silva/, /Naturalidade 8\/10/, /aos 1 s, engoliu o x/, /Séria e meiga/, /Pode mandar o orçamento\?/, /Carismática/, /Você não ouve o som/, /7\.5 letras por segundo/]) assert.match(r, p);
+    assert.doesNotMatch(r, /Bom dia, Thi/);
+    const todos = await usar(env, 'crm_ouvir_manitinha');
+    assert.deepEqual(pedidos.at(-1)[1], [B], 'o que já foi ouvido não é pago de novo');
+    assert.match(todos, /não foi avaliado: o Google recusou \(429\)/);
+    // CRM fora do ar: a lista sai do mesmo jeito.
+    globalThis.fetch = async () => { throw new Error('fora'); };
+    assert.match(await usar(env, 'crm_ouvir_manitinha', { com: 'dono' }), /Bom dia, Thi/);
+    await assert.rejects(() => usar(env, 'crm_ouvir_manitinha', { audio: 'x' }), /id do áudio/);
+  } finally { globalThis.fetch = antes; }
+  env.DB.banco.prepare("INSERT INTO mcp_tool_blocked (tool) VALUES ('ler.crm.escuta')").run();
+  await assert.rejects(() => conferirFerramenta(env, ALL_TOOLS.find(t => t.name === 'crm_ouvir_manitinha')), /desligou/);
+});

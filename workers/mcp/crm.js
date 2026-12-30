@@ -53,7 +53,7 @@ export function tabela(linhas, colunas) {
   ].join('\n');
 }
 
-function limite(valor, padrao = 50) {
+export function limite(valor, padrao = 50) {
   const numero = Number(valor);
   return Number.isInteger(numero) && numero > 0 ? Math.min(numero, 100) : padrao;
 }
@@ -131,7 +131,7 @@ const soDigitos = valor => String(valor ?? '').replace(/\D/g, '');
 const fimDoFone = valor => chaveTelefone(valor);
 
 /** Os horários do WhatsApp vêm em segundos, não em milissegundos. */
-const momento = ts => (Number(ts) > 0
+export const momento = ts => (Number(ts) > 0
   ? new Date(Number(ts) * 1000).toLocaleString('pt-BR', { timeZone: 'America/Manaus', dateStyle: 'short', timeStyle: 'short' })
   : '');
 
