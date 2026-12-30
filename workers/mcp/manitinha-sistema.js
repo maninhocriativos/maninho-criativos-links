@@ -95,6 +95,8 @@ export const AJUSTES = {
   revisao_da_noite: ['manitinha', 'revisaoDaNoite', 'Revisão do dia às 20h30', simNao, 'true ou false', true],
   cobranca_automatica: ['company', 'billingEnabled', 'Cobrança automática do sistema', simNao, 'true ou false', false],
   horarios_dos_lembretes: ['company', 'billingTimes', 'Horários dos lembretes de cobrança', horarios, 'três horários HH:MM, em ordem, das 08:00 às 20:00', ['09:00', '13:00', '17:00']],
+  lembrete_dias_antes: ['company', 'billingBeforeDays', 'Dias antes do vencimento para o lembrete antecipado', inteiro(0, 10), 'de 0 a 10; 0 desliga', 3],
+  lembrete_dias_depois: ['company', 'billingAfterDays', 'Dias depois do vencimento para cobrar quem não pagou', inteiro(0, 10), 'de 0 a 10; 0 desliga', 1],
   multa: ['company', 'lateFeePercent', 'Multa por atraso (%)', numero(0, 20), 'de 0 a 20', 0],
   juros: ['company', 'lateInterestPercent', 'Juros por mês (%)', numero(0, 10), 'de 0 a 10', 0],
   imagem_na_cobranca: ['company', 'chargeCard', 'Imagem junto da cobrança', simNao, 'true ou false', true],

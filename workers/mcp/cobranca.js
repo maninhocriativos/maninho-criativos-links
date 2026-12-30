@@ -3,10 +3,14 @@
 
 export const HORARIOS_PADRAO = ["09:00", "13:00", "17:00"];
 export const TEXTOS_PADRAO = [
-  "Olá, {nome}! Passando para lembrar que o pagamento de *{valor}*, referente a {descricao}, vence hoje.\n\nPague por Pix ou cartão neste link:\n{link}\n\nQualquer dúvida, é só responder aqui.",
-  "Oi, {nome}! O pagamento de *{valor}*, referente a {descricao}, vence hoje e ainda está em aberto.\n\nO link é o mesmo:\n{link}\n\nSe acabou de pagar, desconsidere.",
-  "{nome}, este é o último lembrete de hoje: o pagamento de *{valor}*, referente a {descricao}, vence hoje.\n\n{link}\n\nSe já pagou, obrigado e desconsidere esta mensagem."
+  "{Olá|Oi|Bom dia}, {nome}! {Passando para lembrar que o|Lembrando que o|Só para avisar: o} pagamento de *{valor}*, referente a {descricao}, vence hoje.\n\n{Pague por Pix ou cartão neste link|Pix ou cartão, por aqui|O link para pagar é este}:\n{link}\n\n{Qualquer dúvida, é só responder aqui.|Qualquer coisa, é só chamar.|Se precisar de algo, responda aqui.}",
+  "{Oi|Olá}, {nome}! O pagamento de *{valor}*, referente a {descricao}, vence hoje e ainda está em aberto.\n\n{O link é o mesmo|Link para pagar|Segue o link de novo}:\n{link}\n\n{Se acabou de pagar, desconsidere.|Se já pagou, pode ignorar.|Já pagou? Desconsidere este aviso.}",
+  "{nome}, {este é o último lembrete de hoje|último aviso de hoje|fechando o dia com este lembrete}: o pagamento de *{valor}*, referente a {descricao}, vence hoje.\n\n{link}\n\n{Se já pagou, obrigado e desconsidere esta mensagem.|Se o pagamento já saiu, obrigado e ignore este aviso.|Pagamento feito? Obrigado, e pode ignorar.}"
 ];
+export const DIAS_ANTES_PADRAO = 3;
+export const DIAS_DEPOIS_PADRAO = 1;
+export const TEXTO_ANTES_PADRAO = "{Olá|Oi}, {nome}! {Passando para lembrar que o|Só para lembrar: o} pagamento de *{valor}*, referente a {descricao}, vence em {vencimento}.\n\n{Se quiser adiantar, o link é este|Para pagar, é por aqui}:\n{link}\n\n{Qualquer dúvida, é só responder aqui.|Se já pagou, pode ignorar.}";
+export const TEXTO_DEPOIS_PADRAO = "{Olá|Oi}, {nome}! O pagamento referente a {descricao} venceu em {vencimento} e {ainda aparece em aberto|continua em aberto aqui}. O valor de hoje é *{valor}*.\n\n{Para acertar, o link é este|Dá para pagar por aqui}:\n{link}\n\n{Se já pagou, me mande o comprovante, por favor.|Já pagou? É só mandar o comprovante aqui.}";
 export const MULTA_PADRAO = 10;
 export const JUROS_PADRAO = 1;
 export const TOLERANCIA_MIN = 120;
@@ -21,7 +25,11 @@ export function lerConfigCobranca(s) {
     horarios: tres(s?.billingTimes, HORARIOS_PADRAO),
     textos: tres(s?.billingTexts, TEXTOS_PADRAO),
     multa: numero(s?.lateFeePercent, MULTA_PADRAO),
-    juros: numero(s?.lateInterestPercent, JUROS_PADRAO)
+    juros: numero(s?.lateInterestPercent, JUROS_PADRAO),
+    diasAntes: numero(s?.billingBeforeDays, DIAS_ANTES_PADRAO),
+    diasDepois: numero(s?.billingAfterDays, DIAS_DEPOIS_PADRAO),
+    textoAntes: typeof s?.billingBeforeText === "string" && s.billingBeforeText ? s.billingBeforeText : TEXTO_ANTES_PADRAO,
+    textoDepois: typeof s?.billingAfterText === "string" && s.billingAfterText ? s.billingAfterText : TEXTO_DEPOIS_PADRAO
   };
 }
 const diasEntre = (de, ate) => Math.round((Date.parse(`${ate}T12:00:00Z`) - Date.parse(`${de.slice(0, 10)}T12:00:00Z`)) / 864e5);

@@ -469,6 +469,7 @@ export const DECISION_TOOLS = [
 const ENVIO = {
   enviar_em: { type: 'string', description: '"agora" ou "AAAA-MM-DD HH:MM", no horário de Manaus' },
   mensagem: { type: 'string', description: 'Texto próprio, se o proprietário pedir. Pode usar {nome}, {valor}, {descricao}, {vencimento} e {link}. Sem ele, vai o texto padrão das Configurações do CRM.' },
+  pix: { type: 'boolean', description: 'true: no lugar do link vão o cartão com QR Code e o código Pix para copiar. Use quando o proprietário pedir por Pix ou o link não funcionar para o cliente' },
 };
 
 export const WRITE_TOOLS = [

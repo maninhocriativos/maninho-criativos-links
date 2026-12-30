@@ -21,6 +21,9 @@ const REPETE = {
 export const SITUACOES_ORCAMENTO = ['new', 'qualified', 'negotiation', 'won', 'lost'];
 const TEXTO_COBRANCA = 'Olá {nome}, tudo bem? Passamos para lembrar sobre o pagamento de *{valor}* referente a {descricao}, com vencimento em {vencimento}.\n\nLink de pagamento: {link}\n\nQualquer dúvida, estamos à disposição!';
 
+// {pix}: o CRM manda o cartao com QR Code e, na mensagem seguinte, so o codigo para copiar. A chave nunca passa por aqui.
+const TEXTO_PIX = 'Olá {nome}, tudo bem? Passamos para lembrar sobre o pagamento de *{valor}* referente a {descricao}, com vencimento em {vencimento}.\n\nPara pagar por Pix, copie o código da próxima mensagem e cole no aplicativo do seu banco, ou leia o QR Code.\n\nDepois, mande o comprovante por aqui.';
+
 const NOME_TIPO = { entrada: 'cobrança', saida: 'despesa' };
 const dataBr = iso => (iso ? iso.split('-').reverse().join('/') : 'a combinar');
 const recusa = (mensagem, codigo = 'campo_invalido') => { throw new McpError(mensagem, codigo); };
@@ -93,9 +96,13 @@ const comCabecalho = t => `${CABECALHO}\n\n${t.replace(/^\s*\*?MENSAGEM AUTOMÁT
 
 async function montarMensagem(env, cobranca, cliente, args) {
   const linha = await crmDb(env).prepare(
-    `SELECT value->>'chargeReminderMessage' AS texto FROM settings WHERE key = 'company' LIMIT 1`
+    `SELECT value->>'chargeReminderMessage' AS texto, value->>'pixKey' AS chave FROM settings WHERE key = 'company' LIMIT 1`
   ).first();
-  const modelo = requireText(args.mensagem, 'mensagem', { max: 2000, required: false }) || linha?.texto || TEXTO_COBRANCA;
+  const escrita = requireText(args.mensagem, 'mensagem', { max: args.pix === true ? 800 : 2000, required: false });
+  if (args.pix !== true && escrita?.includes('{pix}')) recusa('Para cobrar com o Pix, use pix: true');
+  if (args.pix === true && escrita?.includes('{link}')) recusa('Com pix: true o texto não leva {link}: vai o QR Code e o código Pix no lugar');
+  if (args.pix === true && !linha?.chave) recusa('Falta a chave Pix no CRM, em Configurações', 'sem_chave');
+  const modelo = args.pix === true ? `${(escrita || TEXTO_PIX).replaceAll('{pix}', '').trim()}\n\n{pix}` : escrita || linha?.texto || TEXTO_COBRANCA;
   // O texto padrao de cobranca sempre leva o cabecalho; o escrito na hora, so quando e a Manitinha.
   const texto = (args.automatica === true || !veio(args.mensagem) ? comCabecalho(modelo) : modelo)
     .replaceAll('{nome}', () => cliente.name)
@@ -112,8 +119,8 @@ async function montarMensagem(env, cobranca, cliente, args) {
 
 const previaMensagem = m => `WhatsApp:    ${m.phone}
 Envio:       ${m.scheduled_at ? `${new Date(m.scheduled_at).toLocaleString('pt-BR', { timeZone: 'America/Manaus', dateStyle: 'short', timeStyle: 'short' })} (Manaus)` : 'agora, em até um minuto depois do sim'}
---- mensagem que o cliente recebe ---
-${m.message.replaceAll('{link}', '[link de pagamento, criado na hora do envio]').replaceAll('{valor}', () => (m.total ? reais(m.total) : '[valor do dia]'))}`;
+${m.message.includes('{pix}') ? 'Atenção:     Pix direto não dá baixa sozinho; confira o pagamento\n' : ''}--- mensagem que o cliente recebe ---
+${m.message.replaceAll('{pix}', '[cartão com QR Code e, em outra mensagem, o código Pix para copiar]').replaceAll('{link}', '[link de pagamento, criado na hora do envio]').replaceAll('{valor}', () => (m.total ? reais(m.total) : '[valor do dia]'))}`;
 
 function gravarMensagem(env, m, idDaCobranca, idDaMensagem, idDoRecibo = null) {
   const agora = new Date().toISOString();

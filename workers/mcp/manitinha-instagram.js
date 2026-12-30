@@ -4,6 +4,7 @@
 import { McpError, oneOf, requireText } from './_shared.js';
 import { ALBUM } from './album.js';
 import { fotoDoDrive, videoDoDrive } from './manitinha-drive.js';
+import { guardarPost, horaDoPost } from './manitinha-posts.js';
 import { conferirFerramenta } from './permissoes.js';
 import { json } from './manitinha-fotos.js';
 
@@ -191,7 +192,7 @@ async function videoDoWhatsapp(env, pedido, m) {
 /** O que ele mandou na conversa, do album dela ou do Drive dele. So prepara: nada aparece no Instagram antes do "sim". */
 export async function prepararPublicacao(env, d, pedido = {}) {
   const perfil = perfilDe(d.perfil), legenda = requireText(d.legenda, 'legenda', { max: 1500, required: false });
-  const formato = oneOf(d.formato || 'feed', FORMATOS, 'formato');
+  const formato = oneOf(d.formato || 'feed', FORMATOS, 'formato'), hora = horaDoPost(d.publicar_em);
   if ([d.id_da_foto, d.foto_do_album, d.foto_do_drive, d.id_do_video, d.video_do_drive].filter(Boolean).length !== 1) recusa('Informe só um: id_da_foto (foto que ele mandou), foto_do_album (nome em seu_album), foto_do_drive, id_do_video (vídeo que ele mandou) ou video_do_drive (ids da consulta drive)');
   const video = Boolean(d.id_do_video || d.video_do_drive);
   if (video && formato === 'feed') recusa('Vídeo sai em story ou reel. O reel também aparece no feed. Use formato: reel, ou pergunte qual ele quer.');
@@ -237,12 +238,14 @@ export async function prepararPublicacao(env, d, pedido = {}) {
   }
   const onde = { feed: 'Aparece no feed para todo mundo.', story: 'Fica 24 horas no story, para todo mundo.', reel: 'Aparece em Reels e no feed, para todo mundo.' }[formato];
   return {
-    title: `Publicar ${{ feed: 'foto', story: 'story', reel: 'reel' }[formato]} no @${perfil}`, summary: onde,
-    preview: `Perfil: @${perfil}\nOnde: ${{ feed: 'feed', story: 'story, por 24 horas', reel: 'reel, que também aparece no feed' }[formato]}\n${video ? 'Vídeo' : 'Foto'}: ${qual}${formato === 'story' ? '' : `\nLegenda: ${legenda || '(sem legenda)'}`}${nota ? `\nAtenção: ${nota}` : ''}`,
-    payload: { id: crypto.randomUUID(), perfil, legenda, formato, ...midia }, qual,
+    title: `${hora ? 'Agendar' : 'Publicar'} ${{ feed: 'foto', story: 'story', reel: 'reel' }[formato]} no @${perfil}`, summary: onde,
+    preview: `${hora ? `Sai sozinho em: ${hora.dito}\n` : ''}Perfil: @${perfil}\nOnde: ${{ feed: 'feed', story: 'story, por 24 horas', reel: 'reel, que também aparece no feed' }[formato]}\n${video ? 'Vídeo' : 'Foto'}: ${qual}${formato === 'story' ? '' : `\nLegenda: ${legenda || '(sem legenda)'}`}${nota ? `\nAtenção: ${nota}` : ''}`,
+    payload: { id: crypto.randomUUID(), perfil, legenda, formato, ...midia, ...(hora ? { quando: hora.utc, descricao: `${video ? 'Vídeo' : 'Foto'} ${qual}`.slice(0, 200) } : {}) }, qual,
   };
 }
-export async function publicarNoInstagram(env, { id, perfil, legenda, url, chave, formato = 'feed', video }) {
+export async function publicarNoInstagram(env, p) {
+  if (p.quando) return guardarPost(env, p);
+  const { id, perfil, legenda, url, chave, formato = 'feed', video } = p;
   const r = await pedirAoHub(env, 'publicar', perfil, { legenda, url, chave, formato, video }, id, Boolean(video));
   if (r.preparando) return `O vídeo já está no Instagram, sendo preparado. Ainda não apareceu no @${perfil}: aviso quando estiver no ar.`;
   return `${{ feed: 'Foto publicada', story: 'Story publicado', reel: 'Reel publicado' }[formato]} no @${perfil}.${r.link ? ` Link: ${r.link}` : ''}`;

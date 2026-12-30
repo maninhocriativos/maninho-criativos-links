@@ -455,3 +455,23 @@ test('blindagem: o que é só dos dois não sai para cliente nem em mensagem que
   assert.equal(r.isError, true); assert.match(JSON.stringify(r), /só da sua conversa/);
   assert.ok(!(await chamar(dono, 'manitinha_responder', { id: ID, acao: 'responder', texto: 'Sonhei contigo, meu amor', motivo: '' })).isError);
 });
+
+test('ler: os balões dela voltam a ser uma mensagem só, e a leitura alcança mais conversa', async () => {
+  const env = ambiente(); env.CRM_DB.d.exec(`DELETE FROM whatsapp_messages; UPDATE manitinha_pedidos SET do_dono = 1, esforco = 'alto', ultima_ts = 999000`);
+  const grava = env.CRM_DB.d.prepare('INSERT INTO whatsapp_messages (phone, timestamp, id, body, from_me, autor) VALUES (?, ?, ?, ?, ?, ?)');
+  for (let i = 0; i < 60; i++) { const t = 990000 + i * 150; grava.run(FONE, t, `d${i}`, `pergunta ${i}`, 0, null); for (let k = 1; k <= 3; k++) grava.run(FONE, t + 10 + k, `r${i}-${k}`, `resposta ${i} parte ${k}`, 1, '{"jid":"manitinha"}'); }
+  const lido = JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text);
+  assert.equal(lido.mensagens.length, 120); assert.equal(lido.mensagens[0].texto, 'pergunta 0');
+  assert.equal(lido.mensagens[1].texto, 'resposta 0 parte 1\n\nresposta 0 parte 2\n\nresposta 0 parte 3');
+  assert.match(lido.escrita, /você/); assert.match(lido.confira, /ja_resolvi/); assert.match(lido.acesso_ao_google, /para: secretaria/);
+  // Conversa enorme respeita o teto, e fica com a parte mais nova.
+  env.CRM_DB.d.exec("UPDATE whatsapp_messages SET body = body || printf('%.900c', 'x')");
+  const cheio = JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text);
+  assert.ok(JSON.stringify(cheio.mensagens).length < 60000); assert.match(cheio.mensagens.at(-1).texto, /^resposta 59/);
+});
+
+test('responder: o português é revisto antes de sair', async () => {
+  const env = ambiente();
+  await chamar(env, 'manitinha_responder', { id: ID, acao: 'responder', texto: 'Já falo contigo sobre o teu logo.', motivo: '' });
+  assert.equal(env.CRM_DB.d.prepare('SELECT texto FROM manitinha_pedidos').get().texto, 'Já falo com você sobre o seu logo.');
+});

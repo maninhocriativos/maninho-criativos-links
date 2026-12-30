@@ -21,12 +21,12 @@ export async function valorEm(env, cobranca, cliente, dia = manausToday()) {
   return calcularAtraso(cobranca.amount, cobranca.due_date, dia, cliente?.late_fee_percent ?? c.multa, cliente?.late_interest_percent ?? c.juros);
 }
 
-const estado = c => (!c.ligada ? 'DESLIGADA: nenhum lembrete sai' : c.teste ? 'em MODO DE TESTE: os lembretes vão só para o proprietário' : `ligada, às ${c.horarios.join(', ')} do dia do vencimento`);
+const estado = c => (!c.ligada ? 'DESLIGADA: nenhum lembrete sai' : c.teste ? 'em MODO DE TESTE: os lembretes vão só para o proprietário' : `ligada, às ${c.horarios.join(', ')} do dia do vencimento${c.diasAntes ? `, mais um aviso ${c.diasAntes} dia(s) antes` : ''}${c.diasDepois ? ` e um ${c.diasDepois} dia(s) depois, se não pagar` : ''}`);
 
 export async function listarLembretes(env) {
   const db = crmDb(env), hoje = manausToday();
   const ate = new Date(Date.parse(`${hoje}T12:00:00Z`) + 31 * 864e5).toISOString().slice(0, 10);
-  const [config, programados, feitos] = await Promise.all([
+  const [config, programados, feitos, pausadas] = await Promise.all([
     lerConfig(env),
     db.prepare(
       `SELECT t.description, t.amount, t.due_date, c.name FROM transactions t JOIN clients c ON c.id = t.client_id
@@ -35,6 +35,7 @@ export async function listarLembretes(env) {
     db.prepare(
       `SELECT id, client_name, scheduled_at, sent_at, status, error FROM whatsapp_schedule WHERE created_by = 'cobranca' ORDER BY created_at DESC LIMIT 60`
     ).all(),
+    db.prepare("SELECT DISTINCT t.id, t.description, t.client_name, t.amount FROM cobranca_pausas p JOIN transactions t ON t.id = p.transaction_id WHERE p.encerrada_em IS NULL AND t.status IN ('pendente', 'atrasado') LIMIT 30").all().catch(() => ({ results: [] })),
   ]);
   return `## Lembretes de cobrança do CRM
 _Cobrança automática ${estado(config)}. Antes de cada envio o CRM confere se já foi pago._
@@ -46,10 +47,14 @@ ${programados.results.length ? tabela(programados.results, [
     ['Dia', l => dataBr(l.due_date)], ['Horários', () => config.horarios.join(', ')],
   ]) : '_Nenhum: não há cobrança em aberto, neste período, de cliente com a cobrança automática ligada._'}
 
-**Últimos**
+${pausadas.results.length ? `**Pausados: o cliente mandou comprovante e falta conferir se caiu**
+
+${tabela(pausadas.results, [['Cliente', l => l.client_name], ['Cobrança', l => l.description], ['Valor', l => reais(l.amount)], ['id', l => l.id]])}
+
+` : ''}**Últimos**
 
 ${feitos.results.length ? tabela(feitos.results, [
-    ['Cliente', l => l.client_name], ['Lembrete', l => `${l.id.slice(-1)}º`], ['Horário', l => hora(l.sent_at || l.scheduled_at)],
+    ['Cliente', l => l.client_name], ['Lembrete', l => (/-(antes|depois)$/.test(l.id) ? `${l.id.split('-').at(-1)} do vencimento` : `${l.id.slice(-1)}º`)], ['Horário', l => hora(l.sent_at || l.scheduled_at)],
     ['Situação', l => l.status], ['Motivo', l => l.error],
   ]) : '_Nenhum lembrete automático ainda._'}`;
 }
@@ -68,7 +73,7 @@ export async function listarAtrasados(env) {
   const soma = campo => reais(linhas.reduce((s, l) => s + Math.round(l.a[campo] * 100), 0) / 100);
   if (!linhas.length) return `Nenhuma cobrança do CRM está atrasada em ${dataBr(hoje)}.`;
   return `## Cobranças atrasadas do CRM em ${dataBr(hoje)}
-_Multa uma vez e juros por dia, sobre o valor original. Nenhuma mensagem de atraso sai sozinha._
+_Multa uma vez e juros por dia, sobre o valor original. ${config.ligada && config.diasDepois ? `Quem tem a cobrança automática recebe um aviso ${config.diasDepois} dia(s) depois do vencimento, e só.` : 'Nenhuma mensagem de atraso sai sozinha.'}_
 
 **${linhas.length} atrasada(s): original ${soma('original')}, total com multa e juros ${soma('total')}**
 
@@ -106,7 +111,7 @@ export async function prepararAutomatica(env, args) {
   const ver = (coluna, v) => (coluna === 'billing_auto' ? (v ? 'ligada' : 'desligada') : v === null ? 'padrão' : String(v).replace('.', ','));
   return {
     title: `CRM: cobrança automática de ${cliente.name}`.slice(0, 200),
-    summary: mudar.billing_auto === 1 ? 'O CRM passa a criar a próxima mensalidade e a mandar três lembretes de verdade no dia do vencimento.' : 'Muda a cobrança automática só deste cliente.',
+    summary: mudar.billing_auto === 1 ? 'O CRM passa a criar a próxima mensalidade e a mandar lembretes de verdade: antes, no dia e depois do vencimento, se não pagar.' : 'Muda a cobrança automática só deste cliente.',
     preview: `Cliente: ${cliente.name}\n${CAMPOS.filter(([, c]) => c in mudar).map(([, c, r]) => `${r}: ${ver(c, mudar[c])}  (era ${ver(c, cliente[c])})`).join('\n')}\nChave geral: ${estado(config)}`,
     payload: { id, nome: cliente.name, mudar },
   };

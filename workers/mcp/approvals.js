@@ -14,6 +14,7 @@ import {
 } from './crm-escrita.js';
 import { enviarEmail } from './manitinha-email.js';
 import { publicarNoInstagram, responderDirect } from './manitinha-instagram.js';
+import { desmarcarPost, retomarLembretes } from './manitinha-posts.js';
 import { responderComentario } from './manitinha-comentarios.js';
 import { cancelarReuniao, guardarEnsino, marcarReuniao, remarcarReuniao } from './manitinha-extras.js';
 import { mudarAjuste, mudarConversa, mudarPermissao, resolverErro } from './manitinha-sistema.js';
@@ -36,6 +37,7 @@ export const ACOES = [
   { tool: 'crm.conversa.responder', rotulo: 'Responder uma conversa do WhatsApp', area: WHATSAPP },
   { tool: 'crm.recibo.enviar', rotulo: 'Enviar recibo ao cliente', area: WHATSAPP },
   { tool: 'crm.mensagem.cancelar', rotulo: 'Cancelar mensagem programada', area: WHATSAPP },
+  { tool: 'crm.cobranca.retomar', rotulo: 'Voltar com os lembretes quando o dinheiro do comprovante não caiu', area: WHATSAPP },
   { tool: 'crm.cobranca.automatica', rotulo: 'Ligar ou desligar a cobrança automática de um cliente', area: WHATSAPP },
   { tool: 'crm.lembretes', rotulo: 'Ajustar os avisos de vencimento para você', area: WHATSAPP },
   { tool: 'crm.cliente.salvar', rotulo: 'Cadastrar ou alterar cliente', area: CADASTROS },
@@ -52,6 +54,7 @@ export const ACOES = [
   { tool: 'crm.instagram.comentar', rotulo: 'Responder comentário quando você pedir', area: 'Manitinha' },
   { tool: 'crm.manitinha.conversa', rotulo: 'Travar, liberar ou arquivar uma conversa', area: 'Manitinha' },
   { tool: 'crm.anuncios.criar', rotulo: 'Criar campanha de anúncio, sempre pausada', area: 'Manitinha' },
+  { tool: 'crm.instagram.desmarcar', rotulo: 'Desmarcar um post agendado quando você pedir', area: 'Manitinha' },
   { tool: 'crm.anuncios.pausar', rotulo: 'Pausar campanha de anúncio quando você pedir', area: 'Manitinha' },
   { tool: 'crm.anuncios.mudar', rotulo: 'Ativar campanha e mudar orçamento de anúncio', area: 'Manitinha' },
   { tool: 'crm.anuncios.limites', rotulo: 'Mudar quando ela avisa e pausa os anúncios', area: 'Manitinha' },
@@ -431,6 +434,8 @@ export const EXECUTORS = {
   'crm.reuniao.cancelar': cancelarReuniao,
   'crm.email.enviar': enviarEmail,
   'crm.instagram.publicar': publicarNoInstagram,
+  'crm.instagram.desmarcar': desmarcarPost,
+  'crm.cobranca.retomar': retomarLembretes,
   'crm.instagram.responder': responderDirect,
   'crm.instagram.comentar': responderComentario,
   'crm.manitinha.conversa': mudarConversa,

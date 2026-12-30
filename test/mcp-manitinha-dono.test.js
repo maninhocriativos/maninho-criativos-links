@@ -141,6 +141,24 @@ test('cobrar e mandar mensagem só entram na fila depois do sim; cadastro nunca 
   assert.notEqual(JSON.parse(c.acao().payload).id, CLI);
 });
 
+test('cobrar com a chave Pix: vai o cartão no lugar do link, e a chave nunca aparece', async () => {
+  const c = ambiente(); c.pedido(1, T0);
+  c.b.exec("DELETE FROM settings WHERE key = 'company'");
+  const pedir = (dados, acao = 'cobrar_no_whatsapp') => c.usar('preparar', 1, { acao, dados });
+  assert.match((await pedir({ id: lanc(1), pix: true })).texto, /Falta a chave Pix/);
+  guarda(c, 'company', { pixKey: 'chave-secreta', chargeReminderMessage: 'Meu texto {link}' });
+  const nova = { tipo: 'cobranca', descricao: 'Logo', valor: 90, vencimento: '2027-01-10', cliente_id: CLI, enviar_em: 'agora', pix: true };
+  for (const [dados, acao] of [[{ id: lanc(1), pix: true }], [{ id: lanc(1), pix: true, mensagem: 'Oi {nome}, segue o Pix' }], [nova, 'lancar']]) {
+    const r = await pedir(dados, acao); assert.equal(r.erro, false, r.texto);
+    const { preview, payload } = c.acao(), { message } = JSON.parse(payload).mensagem;
+    assert.match(message, /\{pix\}$/); assert.doesNotMatch(message, /\{link\}/);
+    assert.match(preview, /cartão com QR Code/); assert.match(preview, /não dá baixa sozinho/);
+    assert.doesNotMatch(r.texto + preview + payload, /chave-secreta|\{pix\}[^"]*link de pagamento/);
+  }
+  assert.equal((await pedir({ id: lanc(1), pix: true, mensagem: 'Pague em {link}' })).erro, true);
+  assert.equal((await pedir({ id: lanc(1), mensagem: 'Pague {pix}' })).erro, true);
+});
+
 test('cobrança sai com o cabeçalho de mensagem automática, uma vez só; outra mensagem não', async () => {
   const cab = '*MENSAGEM AUTOMÁTICA*\nEnviada pelo agente de atendimento automático do CRM Maninho Criativos.\n\n';
   const c = ambiente(); c.pedido(1, T0);

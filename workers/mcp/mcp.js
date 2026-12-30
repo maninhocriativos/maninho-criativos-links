@@ -93,6 +93,8 @@ function publicTool(tool) {
       idempotentHint: tool.leitura ?? READ_TOOLS.includes(tool),
       openWorldHint: false,
     },
+    // Sem isto, o Claude joga num arquivo todo texto com mais de 50 mil letras.
+    ...(tool.maximoDeLetras ? { _meta: { 'anthropic/maxResultSizeChars': tool.maximoDeLetras } } : {}),
   };
 }
 

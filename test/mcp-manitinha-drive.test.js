@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { arquivosParaMandar, verDrive } from '../workers/mcp/manitinha-drive.js';
+import { arquivosParaMandar, guardarFotosDoDrive, verDrive } from '../workers/mcp/manitinha-drive.js';
 import { prepararPublicacao } from '../workers/mcp/manitinha-instagram.js';
 import { TODAS_LEITURAS } from '../workers/mcp/permissoes.js';
 import { handleRpc } from '../workers/mcp/mcp.js';
@@ -31,6 +31,17 @@ test('ver pasta: só o id sai pela rede, a foto abre e é apagada depois', async
   assert.deepEqual(Object.keys(JSON.parse(env.chamadas[0][1])), ['id']); assert.equal(env.chamadas[0][0], 'https://crm.teste/api/manitinha/drive');
   assert.deepEqual(lido.itens.map(i => [i.id, i.tipo, i.foto]), [['pasta1', 'pasta', undefined], ['foto1', 'foto', 1]]);
   assert.equal(r.anexos.length, 2); assert.deepEqual(env.apagadas, ['manitinha/drive/x-0']); assert.equal(lido.mais_itens, 'P2'); assert.match(lido.ha_mais_fotos, /6/);
+});
+
+test('fotos: abre as novas, lembra quais viu e diz a conta certa', async () => {
+  const foto = (n, x = {}) => ({ id: `foto${n}`, chave: `h${n}`, nome: `${n}.png`, pasta: 'Manitinha', subiu: '2026-12-29T21:00:00Z', arquivo: `manitinha/drive/x-${n}`, ...x });
+  const env = ambiente({ fotos: [foto(1), foto(2), foto(3, { arquivo: undefined })], total: 70, repetidas: 4, por_ver: 60, achadas: 60, pastas: 5, proximo: 16 });
+  env.CRM_DB.d.exec('CREATE TABLE manitinha_fotos_vistas (chave TEXT PRIMARY KEY, arquivo TEXT, descricao TEXT)');
+  const r = await verDrive(env, ID, { pasta: 'Manitinha', fotos: true }), lido = JSON.parse(r.text);
+  assert.deepEqual([lido.total_de_fotos, lido.abertas_agora, lido.ainda_nao_vistas, r.anexos.length], [70, 2, 58, 4]);
+  assert.match(lido.como_ver_mais, /fotos_desde: 1$/); assert.equal(lido.fotos[0].subiu_em, '2026-12-29 17:00'); assert.equal(lido.fotos[2].nao_deu_para_abrir, true);
+  await guardarFotosDoDrive(env.CRM_DB, [{ id: 'foto1', texto: 'De costas no mirante' }, { id: 'foto3', texto: 'inventada' }]);
+  assert.deepEqual(env.CRM_DB.d.prepare('SELECT chave, descricao FROM manitinha_fotos_vistas ORDER BY chave').all().map(x => [x.chave, x.descricao]), [['h1', 'De costas no mirante'], ['h2', null]]);
 });
 
 test('mais de uma pasta: pergunta; erro do Drive e permissão desligada: diz', async () => {

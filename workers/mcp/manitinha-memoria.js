@@ -8,6 +8,8 @@ import { McpError, oneOf, requireText } from './_shared.js';
 import { naoGuardar } from './cerebro.js';
 import { acharConversa } from './crm.js';
 import { conferirFerramenta } from './permissoes.js';
+import { nomeLimpo } from './portugues.js';
+import { guardadoParaBusca } from './manitinha-noite.js';
 import { READ_TOOLS } from './tools-read.js';
 
 export const TIPOS = { combinado: 'Combinado', decisao: 'Decisão', preferencia: 'Preferência', pedido: 'Pedido dele', fato: 'Sobre a pessoa' };
@@ -41,7 +43,7 @@ async function alvo(env, telefone, doDono) {
   if (!telefone) return null;
   const c = await acharConversa(env, telefone);
   if (String(c.phone).includes('@')) throw new McpError('Grupo não tem ficha.', 'campo_invalido');
-  return { phone: c.phone, nome: c.nome || 'sem nome' };
+  return { phone: c.phone, nome: nomeLimpo(c.nome) || 'sem nome' };
 }
 
 /**
@@ -133,10 +135,14 @@ async function buscar(env, pedido, args) {
     db.prepare(`SELECT id, titulo, depende_de, prazo, criado_em, nome, situacao FROM secretaria_itens t WHERE situacao IN ('aberto', 'feito') AND (?1 IS NULL OR phone = ?1) AND (?2 = 1 OR depende_de IS NOT NULL) ORDER BY criado_em DESC LIMIT 1000`).bind(phone, pedido.do_dono ? 1 : 0).all(),
   ]);
   const naFicha = junto => (memorias.results || []).filter(m => bate(m.texto, junto) && dentro(m.mensagem_em || m.criado_em)), nosItens = junto => (itens.results || []).filter(i => bate(i.titulo, junto) && dentro(i.criado_em));
-  let ficha = naFicha(true), pend = nosItens(true);
-  if (palavras.length > 1 && !achadas.length && !ficha.length && !pend.length) {
+  // Resumos: os desta conversa ou, a pedido dele, os da pessoa que ele indicou. Assuntos sao so do dono.
+  const guardado = await guardadoParaBusca(db, phone || pedido.phone, Boolean(pedido.do_dono) && !args.telefone);
+  const noDia = d => dentro(`${d}T12:00:00-04:00`);
+  const nosResumos = junto => guardado.resumos.filter(r => bate(r.texto, junto) && noDia(r.dia)).slice(0, 8), nosAssuntos = junto => guardado.assuntos.filter(a => bate(JSON.stringify(a.linha), junto) && noDia(a.dia)).slice(0, 6);
+  let ficha = naFicha(true), pend = nosItens(true), resumos = nosResumos(true), assuntos = nosAssuntos(true);
+  if (palavras.length > 1 && !achadas.length && !ficha.length && !pend.length && !resumos.length && !assuntos.length) {
     parecido = true;
-    [achadas, ficha, pend] = [await naConversa(false), naFicha(false), nosItens(false)];
+    [achadas, ficha, pend, resumos, assuntos] = [await naConversa(false), naFicha(false), nosItens(false), nosResumos(false), nosAssuntos(false)];
   }
   // O diario dos dois so entra na busca que ele faz, nunca na conversa de cliente.
   const momentos = pedido.do_dono && !args.telefone ? ((await db.prepare("SELECT texto, criado_em FROM manitinha_diario ORDER BY criado_em DESC LIMIT 3000").all()).results || []).filter(d => bate(d.texto, !parecido) && dentro(d.criado_em)).slice(0, 15) : [];
@@ -146,13 +152,15 @@ async function buscar(env, pedido, args) {
   ).bind(phone, desde ?? 0, ate ?? 99999999999).first())?.n || 0 : 0;
   const deQuem = m => (!m.from_me ? (m.phone === pedido.phone && pedido.do_dono ? 'thiago' : 'cliente') : m.autor ? 'manitinha' : 'thiago_ou_equipe');
   const geral = pedido.do_dono && !phone;
-  const nada = !achadas.length && !ficha.length && !pend.length && !momentos.length;
+  const nada = !achadas.length && !ficha.length && !pend.length && !momentos.length && !resumos.length && !assuntos.length;
   return JSON.stringify({
     procurei_por: palavras.join(' + '), ...(nome ? { na_conversa_de: nome } : {}),
     ...(nada ? { resultado: 'Não achei nada sobre isso. Diga que não achou. Não complete de cabeça.' } : {}),
     ...(parecido && !nada ? { cuidado: 'Nada tinha todas as palavras juntas. Isto só tem algumas: confira se é mesmo o assunto.' } : {}),
     ...(naoLidos ? { a_busca_nao_alcanca: `${naoLidos} áudios ou documentos desta conversa ainda não lidos` } : {}),
     ...(geral ? { alcance: 'Áudios antigos ainda não lidos não aparecem na busca.' } : {}),
+    ...(assuntos.length ? { assuntos: assuntos.map(a => a.linha) } : {}),
+    ...(resumos.length ? { [pedido.do_dono && !args.telefone ? 'resumos_dos_dias' : 'atendimentos_anteriores']: resumos.map(r => ({ [r.tipo === 'semana' ? 'semana_de' : 'dia']: r.dia, resumo: r.texto })) } : {}),
     ...(momentos.length ? { diario_de_voces: momentos.map(d => ({ dia: dia(d.criado_em), o_que_viveram: d.texto })) } : {}),
     ficha: ficha.slice(0, 15).map(m => ({ ...linhaDaFicha(m), ...(geral ? { cliente: m.nome || 'sem nome' } : {}) })),
     pendencias: pend.slice(0, 10).map(i => ({ ...linhaDaPendencia({ ...i, depende_de: i.depende_de || 'agenda' }), ...(i.situacao === 'feito' ? { resolvida: true } : {}) })),
@@ -198,7 +206,8 @@ export async function consultarFicha(env, filtros) {
 export const ferramentaDeMemoria = lerId => ({
   name: 'manitinha_buscar_memoria',
   title: 'Procurar no que já foi conversado',
-  description: 'Procura palavras nas conversas (com o texto de áudios, documentos e prints lidos), na ficha e nas pendências, sem depender de acento. Em conversa de cliente, só alcança a própria pessoa. Traz poucos trechos, com data e quem falou. Use quando o combinado não estiver no que você já leu.',
+  maximoDeLetras: 200000,
+  description: 'Procura palavras nas conversas (com o texto de áudios, documentos e prints lidos), nos resumos dos dias, nos assuntos, na ficha e nas pendências, sem depender de acento. Em conversa de cliente, só alcança a própria pessoa. Traz poucos trechos, com data e quem falou. Use quando o combinado não estiver no que você já leu.',
   inputSchema: {
     type: 'object', required: ['id', 'procurar'], additionalProperties: false,
     properties: {
