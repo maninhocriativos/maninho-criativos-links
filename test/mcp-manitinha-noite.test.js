@@ -191,3 +191,12 @@ test('a leitura declara ao Claude que pode passar de 50 mil letras', async () =>
   const { result } = await handleRpc({ id: 1, method: 'tools/list' }, ambiente().env, { subject: 'dono' }, 'manitinha');
   for (const nome of ['ler_pedido', 'ver_conversa', 'buscar_memoria']) assert.equal(result.tools.find(t => t.name === `manitinha_${nome}`)._meta['anthropic/maxResultSizeChars'], 200000);
 });
+
+test('resumo sem perguntas ou sem assuntos volta com o formato; lista mandada como texto vale', async () => {
+  const c = ambiente(); c.pedido(1, { iniciativa: DO_DIA });
+  const base = { acao: 'ficar_quieta', texto: '', motivo: '', resumo_do_dia: 'Fechou o site por R$ 900.' }, p = [{ pergunta: 'Por quanto fechou o site?', resposta: 'R$ 900' }];
+  let r = await c.usar('responder', 1, { ...base, perguntas_do_dia: p }); assert.ok(r.erro); assert.match(r.texto, /assuntos: mande a lista/);
+  r = await c.usar('responder', 1, { ...base, assuntos: [], perguntas_do_dia: [{ q: 'x' }] }); assert.ok(r.erro); assert.match(r.texto, /perguntas_do_dia: mande de 1 a 3/);
+  r = await c.usar('responder', 1, { ...base, assuntos: '[{"titulo":"Site"}]', perguntas_do_dia: JSON.stringify(p) }); assert.equal(r.erro, false, r.texto);
+  const { notas } = c.guardado(1); assert.deepEqual([notas.perguntas_do_dia, notas.assuntos[0].titulo], [p, 'Site']);
+});

@@ -175,6 +175,13 @@ export async function lerDoDono(db, args) {
   return { recibo: recibo.join('\n'), campos: { ...(assuntos.length ? { assuntos } : {}), ...(corrigir ? { corrigir_resumo: corrigir } : {}), nao_consegui: lerPontos(args.nao_consegui, 'nao_consegui'), errei: lerPontos(args.errei, 'errei') } };
 }
 
+/** O aplicativo pode estar com a lista antiga de campos e mandar a lista como texto. */
+export function abrirListas(args) {
+  const abertos = { ...args };
+  for (const k of Object.keys(CAMPOS_DA_NOITE)) if (typeof args[k] === 'string' && /^\s*[[{]/.test(args[k])) abertos[k] = json(args[k]) ?? args[k];
+  return abertos;
+}
+
 /** O que ela entrega no trabalho silencioso. Falta algo: recusa agora, enquanto ela ainda pode refazer. */
 export async function lerEntregaSilenciosa(db, iniciativa, args) {
   if (iniciativa.tipo === 'prova_de_memoria') {
@@ -186,7 +193,10 @@ export async function lerEntregaSilenciosa(db, iniciativa, args) {
   const semana = iniciativa.tipo === 'resumo_da_semana';
   const resumo = semSegredo(requireText(args.resumo_do_dia, 'resumo_do_dia', { max: semana ? 700 : 900 }), 'resumo_do_dia');
   if (semana) return { calada: true, resumo_do_dia: resumo };
+  // Calado, ela perderia a prova e a ficha do assunto sem ninguem notar.
+  if (!Array.isArray(args.assuntos)) invalido('assuntos: mande a lista do que atravessa dias, [{"titulo": "...", "dados": [{"campo": "valor", "valor": "..."}], "falta": "..."}], ou [] se não houve nenhum. Mande tudo de novo, com o resumo.');
   const perguntas = lista(args.perguntas_do_dia, 3).map(q => ({ pergunta: curto(q?.pergunta, 160), resposta: curto(q?.resposta, 60) })).filter(q => q.pergunta.length >= 8 && q.resposta);
+  if (!perguntas.length) invalido('perguntas_do_dia: mande de 1 a 3, no formato [{"pergunta": "...", "resposta": "..."}], com resposta de até 60 letras. Mande tudo de novo, com o resumo.');
   return { calada: true, resumo_do_dia: resumo, perguntas_do_dia: perguntas, ...(await lerDoDono(db, { ...args, corrigir_resumo: null })).campos };
 }
 

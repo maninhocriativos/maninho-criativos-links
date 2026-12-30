@@ -21,7 +21,7 @@ import { directAberto, guardarRespostaDirect, lerDirect } from './manitinha-dire
 import { comentarioAberto, guardarRespostaComentario, lerComentario } from './manitinha-comentarios.js';
 import { acaoPendente, esperandoVoce, ferramentasDoDono, fotosDaPrevia, jaPreparou, previaDoPedido } from './manitinha-dono.js';
 import { gatilhos } from './manitinha-gatilhos.js';
-import { atendimentosAnteriores, CAMPOS_DA_NOITE, COMO_RESPONDER_A_PROVA, conferirPromessa, ehSilenciosa, lerDoDono, lerEntregaSilenciosa, lerSilenciosa, memoriaDoDono } from './manitinha-noite.js';
+import { abrirListas, atendimentosAnteriores, CAMPOS_DA_NOITE, COMO_RESPONDER_A_PROVA, conferirPromessa, ehSilenciosa, lerDoDono, lerEntregaSilenciosa, lerSilenciosa, memoriaDoDono } from './manitinha-noite.js';
 import { conferirSigilo } from './manitinha-blindagem.js';
 import { arquivosParaMandar, guardarFotosDoDrive } from './manitinha-drive.js';
 import { arrumarPortugues, ESCRITA } from './portugues.js';
@@ -441,6 +441,7 @@ async function lerPedido(env, args) {
 async function responder(env, args) {
   const db = banco(env);
   const id = lerId(args.id);
+  args = abrirListas(args);
   if (typeof args.texto === 'string') args = { ...args, texto: arrumarPortugues(args.texto) };
   // Antes de qualquer canal: WhatsApp, Direct e comentario.
   const dele = await db.prepare('SELECT do_dono FROM manitinha_pedidos WHERE id = ?').bind(id).first();
