@@ -221,6 +221,7 @@ Foi feito em Worker próprio de propósito: assim publicar o MCP nunca mexe no s
 
   - **Memória de vários dias e tela Evolução (2026-12-30, publicado; `manitinha-noite.js`, `manitinha-posts.js`).** Migração `0036` do CRM.
     - **Trabalho silencioso:** o CRM abre pedidos `resumo_do_dia`, `resumo_da_semana` e `prova_de_memoria`, que nunca viram mensagem. A leitura do dono traz `resumos_dos_dias` (15), `resumos_das_semanas`, `assuntos`, `o_que_foi_feito` (de `mcp_actions`, não da palavra dela) e `posts_agendados`. Cliente recebe só `atendimentos_anteriores`, do próprio telefone.
+    - Resumo do dia sem `perguntas_do_dia` ou sem `assuntos` é recusado com o formato certo: no primeiro uso real ela os deixou de fora e o servidor aceitou calado. `abrirListas` aceita lista mandada como texto, porque o aplicativo pode estar com a lista antiga de campos.
     - `conferirPromessa` recusa "te lembro" sem registro na mesma resposta. `corrigir_resumo` muda o que ela lembrava e guarda o antigo.
     - `publicar_em` marca o post (até 30 dias); `desmarcar_post` vale na hora. `retomar_lembretes` religa, com o "sim", a cobrança pausada por comprovante.
     - **O limite da leitura é do Claude, não da Cloudflare:** 25 mil tokens por ferramenta, e texto acima de 50 mil letras vai para um arquivo. `maximoDeLetras` (`_meta` `anthropic/maxResultSizeChars`, teto 500 mil) sobe isso, mas não vale para leitura com foto. Por isso a conversa encolhe conforme a memória cresce, em `lerPedido`. Meça com um pedido real antes de aumentar.
