@@ -94,7 +94,11 @@ function publicTool(tool) {
       openWorldHint: false,
     },
     // Sem isto, o Claude joga num arquivo todo texto com mais de 50 mil letras.
-    ...(tool.maximoDeLetras ? { _meta: { 'anthropic/maxResultSizeChars': tool.maximoDeLetras } } : {}),
+    // sempreCarregada poupa a busca de ferramentas, uns 2 segundos por resposta.
+    ...(tool.maximoDeLetras || tool.sempreCarregada ? { _meta: {
+      ...(tool.maximoDeLetras ? { 'anthropic/maxResultSizeChars': tool.maximoDeLetras } : {}),
+      ...(tool.sempreCarregada ? { 'anthropic/alwaysLoad': true } : {}),
+    } } : {}),
   };
 }
 

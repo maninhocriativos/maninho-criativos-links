@@ -182,14 +182,15 @@ test('memoria cheia: os quinze dias cabem, a leitura nao cresce e a conversa de 
   c.env.CRM_DB.banco.prepare('UPDATE manitinha_pedidos SET ultima_ts = ? WHERE id = ?').run(Math.floor(agora / 1000), uuid(1));
   const l = (await c.usar('ler_pedido', 1)).json();
   assert.equal(l.resumos_dos_dias.length, 15); assert.match(l.resumos_dos_dias.at(-1).cortado, /busca/); assert.equal(l.resumos_dos_dias[0].cortado, undefined);
-  assert.ok(l.mensagens.length >= 25, String(l.mensagens.length)); assert.match(l.mensagens.at(-1).texto, /^mensagem 1 /);
+  assert.ok(l.mensagens.length >= 100, String(l.mensagens.length)); assert.match(l.mensagens.at(-1).texto, /^mensagem 1 /);
   const variavel = JSON.stringify(l.mensagens).length + ['resumos_dos_dias', 'assuntos', 'o_que_foi_feito'].reduce((s, k) => s + JSON.stringify(l[k] ?? '').length, 0);
-  assert.ok(variavel < 36000, String(variavel));
+  assert.ok(variavel < 80000, String(variavel));
 });
 
 test('a leitura declara ao Claude que pode passar de 50 mil letras', async () => {
   const { result } = await handleRpc({ id: 1, method: 'tools/list' }, ambiente().env, { subject: 'dono' }, 'manitinha');
   for (const nome of ['ler_pedido', 'ver_conversa', 'buscar_memoria']) assert.equal(result.tools.find(t => t.name === `manitinha_${nome}`)._meta['anthropic/maxResultSizeChars'], 200000);
+  assert.deepEqual(result.tools.filter(t => t._meta?.['anthropic/alwaysLoad']).map(t => t.name).sort(), ['manitinha_ler_pedido', 'manitinha_responder']);
 });
 
 test('resumo sem perguntas ou sem assuntos volta com o formato; lista mandada como texto vale', async () => {

@@ -467,7 +467,7 @@ test('ler: os balões dela voltam a ser uma mensagem só, e a leitura alcança m
   // Conversa enorme respeita o teto, e fica com a parte mais nova.
   env.CRM_DB.d.exec("UPDATE whatsapp_messages SET body = body || printf('%.900c', 'x')");
   const cheio = JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text);
-  assert.ok(JSON.stringify(cheio.mensagens).length < 60000); assert.match(cheio.mensagens.at(-1).texto, /^resposta 59/);
+  assert.ok(JSON.stringify(cheio.mensagens).length < 90000); assert.match(cheio.mensagens.at(-1).texto, /^resposta 59/);
 });
 
 test('responder: o português é revisto antes de sair', async () => {
