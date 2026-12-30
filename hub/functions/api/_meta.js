@@ -272,6 +272,27 @@ export async function listarPublicacoes(env, { igUserId, token, graphVersion, li
   return { itens: dados?.data || [], proxima: dados?.paging?.next ? dados.paging?.cursors?.after || '' : '' };
 }
 
+/**
+ * O arquivo de um reel de outro perfil, pela consulta oficial (Business Discovery). Só existe para perfil profissional, e a Meta
+ * não entrega o vídeo com música licenciada ou de quem desligou o download. Procura nas publicações mais recentes.
+ */
+export async function acharReel(env, { igUserId, token, graphVersion, autor, codigo, paginas = 3 }) {
+  if (!/^[\w.]{1,30}$/.test(autor || '') || !/^[\w-]{5,40}$/.test(codigo || '')) return null;
+  let depois = '';
+  for (let i = 0; i < paginas; i++) {
+    const dados = await chamarGraph(env, {
+      caminho: `/${encodeURIComponent(igUserId)}`, graphVersion, token,
+      params: { fields: `business_discovery.username(${autor}){media${depois && `.after(${depois})`}.limit(50){permalink,media_url,thumbnail_url}}` },
+    });
+    const media = dados?.business_discovery?.media;
+    const achou = media?.data?.find(m => String(m.permalink || '').split('/').includes(codigo));
+    if (achou) return { video: enderecoHttps(achou.media_url), imagem: enderecoHttps(achou.thumbnail_url) };
+    depois = String(media?.paging?.cursors?.after || '');
+    if (!/^[\w=-]+$/.test(depois)) return null;
+  }
+  return null;
+}
+
 /** Primeiro passo: a Meta busca a foto e prepara. Ainda não aparece para ninguém. */
 export async function prepararPublicacao(env, { igUserId, token, graphVersion, url, legenda, formato = 'feed', video = false }) {
   // Story não tem legenda; vídeo no feed é sempre reel (regra da Meta desde 2022).

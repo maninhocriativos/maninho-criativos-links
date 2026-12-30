@@ -10,7 +10,7 @@ import { HttpError } from '../../../functions/api/_utils.js';
 import { enviarResposta } from './_envio.js';
 import { ambienteAtual, configMeta, empresaInterna, origemConfiavel, registrar } from './_hub.js';
 import { contaAutorizada, tokenDaConta } from './_instagram.js';
-import { linkDaPublicacao, listarComentarios, listarPublicacoes, prepararPublicacao, publicarPreparada, responderComentario, situacaoDaPublicacao } from './_meta.js';
+import { acharReel, linkDaPublicacao, listarComentarios, listarPublicacoes, prepararPublicacao, publicarPreparada, responderComentario, situacaoDaPublicacao } from './_meta.js';
 import { apagar, publicar } from './_midia.js';
 import { pausaAtiva } from './_seguranca.js';
 import { atenderAnuncios } from './_vigia.js';
@@ -195,7 +195,8 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
     else {
       const autorizada = await contaAutorizada(env, { companyId: conta.company_id, contaId: conta.id, ambiente });
       const acesso = { igUserId: autorizada.ig_user_id, token: await tokenDaConta(env, autorizada), graphVersion };
-      if (pedido.tipo === 'fotos') resultado = dados.acao === 'comentarios' ? await lerComentarios(env, conta, acesso) : await verFotos(env, acesso, dados);
+      if (dados.acao === 'achar_reel') resultado = await acharReel(env, { ...acesso, autor: dados.autor, codigo: dados.codigo }) || {};
+      else if (pedido.tipo === 'fotos') resultado = dados.acao === 'comentarios' ? await lerComentarios(env, conta, acesso) : await verFotos(env, acesso, dados);
       else if (dados.acao === 'responder_comentario') resultado = await responderNoComentario(env, conta, acesso, dados);
       else resultado = await publicarNoPerfil(env, conta, acesso, dados, { esperar, anterior: vez.anterior, anotar: r => fechar('fazendo', r, null) });
     }

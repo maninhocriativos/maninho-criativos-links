@@ -266,6 +266,12 @@ input:disabled, select:disabled { opacity: .6; cursor: not-allowed; }
 .previa-capa:hover .previa-play { background: rgb(0 0 0 / .3); }
 .previa-play span { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; color: #fff; background: rgb(0 0 0 / .55); }
 .previa-play svg { width: 24px; height: 24px; }
+/* O player oficial, só a área do vídeo: o cabeçalho dele (54px) e o rodapé ficam fora do recorte. */
+.previa-player { cursor: default; aspect-ratio: 4 / 5; }
+.previa-player iframe { position: absolute; top: -54px; left: 0; width: 100%; height: 900px; border: 0; background: #000; }
+.previa-la { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 24px; text-align: center; font-size: .8125rem; line-height: 1.45; color: #fff; background: rgb(0 0 0 / .82); }
+.previa-la b { display: inline-block; padding: 9px 16px; border-radius: 999px; background: rgb(255 255 255 / .18); }
+.previa-capa:hover .previa-la b { background: rgb(255 255 255 / .28); }
 .previa-pe { display: flex; align-items: center; gap: 10px; min-height: 40px; color: inherit; text-decoration: none; }
 .previa-pe > span:first-child { flex: 0 0 auto; display: grid; opacity: .8; }
 .previa-pe .nome { flex: 1; min-width: 0; font-size: .8125rem; font-weight: 600; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

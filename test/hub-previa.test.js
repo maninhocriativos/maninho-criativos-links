@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequestGet as previa } from '../hub/functions/api/midia/previa/[id].js';
-import { normalizarEventos } from '../hub/functions/api/_meta.js';
+import { acharReel, normalizarEventos } from '../hub/functions/api/_meta.js';
 import { publicacaoEm, reconhecer, transmitir } from '../hub/functions/api/_previa.js';
 import { ambienteDeTeste, configurarApp, criarAutorizacao, criarEmpresa, criarSessao, pedido } from './helpers/hub-ambiente.mjs';
 
@@ -22,7 +22,7 @@ test('reconhece foto, video e publicacao, e separa o que saiu do ar do que so fa
   assert.equal(await como(() => resp('<html>entre na sua conta</html>', 'text/html')), 'fora_do_ar');
   const p = await reconhecer(CDN, { busca: rede({ [CDN]: () => resp('<meta property="og:url" content="https://www.instagram.com/maninho/reel/ABC_12-x/">', 'text/html') }) });
   // A página não abriu: o cartão sai só com o endereço.
-  assert.deepEqual(p, { tipo: 'publicacao', reel: true, abrir: 'https://www.instagram.com/reel/ABC_12-x/', imagem: '', video: '', autor: '', legenda: '', proporcao: 0 });
+  assert.deepEqual(p, { tipo: 'publicacao', reel: true, abrir: 'https://www.instagram.com/reel/ABC_12-x/', imagem: '', video: '', autor: '', legenda: '', proporcao: 0, quadro: '' });
 });
 
 test('endereco da publicacao: direto, por desvio e escapado; story nao se incorpora', async () => {
@@ -36,9 +36,27 @@ test('endereco da publicacao: direto, por desvio e escapado; story nao se incorp
 test('cartao da publicacao: capa, video, autor e legenda; endereco de fora da Meta nao entra', async () => {
   const url = 'https://www.instagram.com/reel/ABCDE1/', html = video => `<meta property="og:video" content="${video}" /><meta property="og:video:width" content="720"/><meta property="og:video:height" content="1280"/><meta property="og:title" content="Ana on Instagram: &quot;Olá &#x1f600; &amp; tchau&quot;"/><meta property="og:image" content="https://scontent.cdninstagram.com/a.jpg?a=1&amp;b=2"/><meta property="og:url" content="https://www.instagram.com/ana.s/reel/ABCDE1/"/>`;
   const f = rede({ [url]: () => resp(html('https://scontent.cdninstagram.com/v.mp4'), 'text/html') });
-  assert.deepEqual(await reconhecer(url, { busca: f }), { tipo: 'publicacao', reel: true, abrir: url, imagem: 'https://scontent.cdninstagram.com/a.jpg?a=1&b=2', video: 'https://scontent.cdninstagram.com/v.mp4', autor: 'ana.s', legenda: 'Olá 😀 & tchau', proporcao: 720 / 1280 });
+  assert.deepEqual(await reconhecer(url, { busca: f }), { tipo: 'publicacao', reel: true, abrir: url, imagem: 'https://scontent.cdninstagram.com/a.jpg?a=1&b=2', video: 'https://scontent.cdninstagram.com/v.mp4', autor: 'ana.s', legenda: 'Olá 😀 & tchau', proporcao: 720 / 1280, quadro: '' });
+  // O player oficial só entra quando o Instagram deixa aquele vídeo tocar fora dele.
+  const player = async corpo => (await reconhecer(url, { busca: rede({ [url]: () => resp('', 'text/html'), [`${url}embed/`]: () => resp(corpo, 'text/html') }) })).quadro;
+  assert.equal(await player('<div class="EmbeddedMedia">'), `${url}embed/`);
+  assert.equal(await player('<div class="EmbeddedMedia"><div class="WatchOnInstagram">'), ''); assert.equal(await player('<html>entre</html>'), '');
   assert.match(f.vistos[0].init.headers['User-Agent'], /ManinhoHub/);
   assert.equal((await reconhecer(url, { busca: rede({ [url]: () => resp(html('https://site.com/v.mp4'), 'text/html') }) })).video, '');
+});
+
+test('arquivo do reel pela consulta oficial: procura nas paginas, e so com nome e codigo validos', async () => {
+  const env = ambienteDeTeste(), vistos = [];
+  env.FETCH = async url => {
+    const f = new URL(url).searchParams.get('fields'); vistos.push(f);
+    const data = f.includes('.after(QUJD)') ? [{ permalink: 'https://www.instagram.com/reel/ABCDE1/', media_url: 'https://scontent.cdninstagram.com/v.mp4', thumbnail_url: 'https://scontent.cdninstagram.com/a.jpg' }] : [{ permalink: 'https://www.instagram.com/reel/OUTRO1/' }];
+    return Response.json({ business_discovery: { media: { data, paging: { cursors: { after: 'QUJD' } } } } });
+  };
+  const achar = (autor, codigo) => acharReel(env, { igUserId: '1', token: 't', autor, codigo });
+  assert.deepEqual(await achar('ana.s', 'ABCDE1'), { video: 'https://scontent.cdninstagram.com/v.mp4', imagem: 'https://scontent.cdninstagram.com/a.jpg' });
+  assert.equal(vistos.length, 2); assert.match(vistos[0], /^business_discovery\.username\(ana\.s\)\{media\.limit\(50\)/);
+  assert.equal(await achar('ana){id}', 'ABCDE1'), null); assert.equal(vistos.length, 2);
+  assert.equal(await achar('ana', 'NAOTEM'), null); assert.equal(vistos.length, 5);
 });
 
 test('nunca sai da Meta, nem por desvio', async () => {

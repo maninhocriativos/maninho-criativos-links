@@ -47,15 +47,27 @@ export function detalhesDaPagina(html) {
   };
 }
 
-/** Sem os detalhes o cartão ainda sai, só com o endereço. Sem se identificar, o Instagram recusa a visita. */
-async function completar(publicacao, busca = fetch) {
-  let detalhes = {};
+/** Sem se identificar, o Instagram recusa a visita. */
+async function pagina(url, limite, busca) {
   try {
-    const r = await busca(publicacao.abrir, { redirect: 'manual', headers: { Accept: 'text/html', 'User-Agent': 'Mozilla/5.0 (compatible; ManinhoHub/1.0)' }, signal: AbortSignal.timeout(8000) });
-    if (r.ok) detalhes = detalhesDaPagina(new TextDecoder().decode(await comeco(r, 100_000)));
-    else await r.body?.cancel().catch(() => {});
-  } catch { /* só o endereço */ }
-  return { ...publicacao, imagem: '', video: '', autor: '', legenda: '', proporcao: 0, ...detalhes };
+    const r = await busca(url, { redirect: 'manual', headers: { Accept: 'text/html', 'User-Agent': 'Mozilla/5.0 (compatible; ManinhoHub/1.0)' }, signal: AbortSignal.timeout(8000) });
+    if (r.ok) return new TextDecoder().decode(await comeco(r, limite));
+    await r.body?.cancel().catch(() => {});
+  } catch { /* segue sem a página */ }
+  return '';
+}
+
+/**
+ * Sem os detalhes o cartão ainda sai, só com o endereço. `quadro` é o player oficial, e só vem quando o Instagram deixa
+ * aquele vídeo tocar fora dele: nos que não deixa, a página do player já traz a marca WatchOnInstagram.
+ */
+async function completar(publicacao, busca = fetch) {
+  const embed = `${publicacao.abrir}embed/`;
+  const [html, player] = await Promise.all([pagina(publicacao.abrir, 100_000, busca), publicacao.reel ? pagina(embed, LE_DA_PAGINA, busca) : '']);
+  return {
+    ...publicacao, imagem: '', video: '', autor: '', legenda: '', proporcao: 0, ...(html ? detalhesDaPagina(html) : {}),
+    quadro: player.includes('EmbeddedMedia') && !player.includes('WatchOnInstagram') ? embed : '',
+  };
 }
 
 /** A publicação cujo endereço está neste texto, já com os detalhes. */

@@ -1096,6 +1096,10 @@ function previaDoInstagram(mensagem) {
     const nome = dados.autor ? `@${dados.autor}` : dados.reel ? 'Reel' : 'Publicação';
     const detalhe = dados.autor ? (dados.reel ? 'Reel' : 'Publicação') : 'Abrir no Instagram';
     const resto = [pe(nome, detalhe, dados.abrir), legenda(titulo || dados.legenda)];
+    // Sem o arquivo, mas o Instagram deixa tocar: o player oficial entra no nosso cartão.
+    if (dados.quadro && !dados.video) {
+      return por(el('div', { class: 'previa-capa previa-player' }, [el('iframe', { src: dados.quadro, title: 'Vídeo do Instagram', loading: 'lazy', scrolling: 'no', allow: 'autoplay; encrypted-media; fullscreen', allowfullscreen: true, sandbox: 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox' })]), ...resto);
+    }
     if (!dados.imagem && !dados.video) return por(...resto);
     const formato = `aspect-ratio: ${dados.proporcao || (dados.reel ? 9 / 16 : 4 / 5)}`;
     const temVideo = Boolean(dados.video);
@@ -1105,7 +1109,8 @@ function previaDoInstagram(mensagem) {
       'aria-label': temVideo ? 'Tocar o vídeo' : dados.reel ? 'Assistir no Instagram' : 'Ampliar a imagem',
     }, [
       dados.imagem ? el('img', { src: porAqui(dados.imagem), alt: '', decoding: 'async' }) : null,
-      temVideo || dados.reel ? el('span', { class: 'previa-play', 'aria-hidden': 'true' }, [el('span', { html: GLIFOS.tocar })]) : null,
+      temVideo ? el('span', { class: 'previa-play', 'aria-hidden': 'true' }, [el('span', { html: GLIFOS.tocar })]) : null,
+      !temVideo && dados.reel ? el('span', { class: 'previa-la' }, ['O Instagram não deixa este vídeo tocar fora dele.', el('b', { texto: 'Assistir no Instagram' })]) : null,
     ]);
     capa.querySelector('img')?.addEventListener('error', evento => evento.target.remove());
     if (temVideo) capa.addEventListener('click', () => {
