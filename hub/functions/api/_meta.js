@@ -175,13 +175,13 @@ export async function listarContasAtribuidas(env, { token, graphVersion, limite 
   return contas;
 }
 
-/** Inscreve a conta no campo messages. Verificado individualmente por conta. */
-export async function assinarMensagens(env, { igUserId, token, graphVersion }) {
+/** Inscreve a conta no campo messages. Verificado individualmente por conta. A Manitinha recebe também o aviso de quem a marca (_mencoes.js). */
+export async function assinarMensagens(env, { igUserId, token, graphVersion, username = '' }) {
   const dados = await chamarGraph(env, {
     metodo: 'POST',
     caminho: `/${encodeURIComponent(igUserId)}/subscribed_apps`,
     graphVersion, token,
-    params: { subscribed_fields: 'messages' },
+    params: { subscribed_fields: String(username).toLowerCase() === 'manitinhaa' ? 'messages,mentions' : 'messages' },
   });
   return dados?.success === true;
 }

@@ -173,11 +173,13 @@ test('comentário: sempre cliente, sem ferramenta do dono, e nada de preço, con
 });
 
 test('comentário da Maninho no post da Manitinha: ela sabe que é da casa, e segue sem nada do dono', async () => {
-  const ler = async (autor, perfil) => {
+  const ler = async (autor, perfil, comentario_id = 'C9') => {
     const env = { DB: { prepare: () => ({ bind: () => ({ first: async () => ({ autor, texto: 'Vai decolar', publicacao_legenda: '', publicacao_link: '', comentado_em: '2026-12-31 22:15:16', respondido: 0 }) }) }) },
       CRM_DB: { prepare: () => { const q = { bind: () => q, first: async () => ({}), all: async () => ({ results: [] }) }; return q; } } };
-    return JSON.parse((await lerComentario(env, { perfil, comentario_id: 'C9', canal: { pedidos: 'manitinha_comentarios', comentarios: 'hub_comentarios', conversa: 'Direct', onde: String, de: a => '@' + a } }, {})).text);
+    return JSON.parse((await lerComentario(env, { perfil, comentario_id, canal: { pedidos: 'manitinha_comentarios', comentarios: 'hub_comentarios', conversa: 'Direct', onde: String, de: a => '@' + a } }, {})).text);
   };
+  const legenda = await ler('tthisilva', 'manitinhaa', 'm_7'); assert.match(legenda.quem_e, /te marcou na legenda/); assert.match(legenda.canal, /Post do Thiago/);
+  const alguem = await ler('desconhecido', 'manitinhaa', 'm_7_9'); assert.match(alguem.quem_e, /não chame a pessoa de Thiago/); assert.equal(alguem.comentario.de, 'sem nome');
   const casa = await ler('maninhocriativos', 'manitinhaa'); assert.match(casa.quem_e, /Thiago, o seu dono e criador/); assert.equal(casa.quem_escreve, 'cliente');
   assert.match((await ler('tthisilva', 'manitinhaa')).quem_e, /@tthisilva é o perfil dele.*no seu post/); assert.match((await ler('tthisilva', 'maninhocriativos')).quem_e, /num post da Maninho/);
   assert.equal((await ler('tthisilva_', 'manitinhaa')).quem_e, undefined); assert.equal((await ler('ana', 'manitinhaa')).quem_e, undefined); assert.equal((await ler('maninhocriativos', 'maninhocriativos')).quem_e, undefined);

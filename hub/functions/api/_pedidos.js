@@ -13,6 +13,7 @@ import { ACOES_DA_PAGINA, relatorioDaPagina } from './_facebook-mais.js';
 import { ambienteAtual, configMeta, empresaInterna, origemConfiavel, registrar } from './_hub.js';
 import { contaAutorizada, tokenDaConta } from './_instagram.js';
 import { aceitarCollab, acharReel, linkDaPublicacao, listarComentarios, listarPublicacoes, listarStories, prepararPublicacao, publicarPreparada, responderComentario, rotuloDeIa, situacaoDaPublicacao } from './_meta.js';
+import { ehMencao, ligarMencoes, responderMencao } from './_mencoes.js';
 import { apagar, publicar, tipoReal } from './_midia.js';
 import { pausaAtiva } from './_seguranca.js';
 import { atenderAnuncios } from './_vigia.js';
@@ -115,7 +116,7 @@ async function responderNoComentario(env, conta, acesso, dados) {
   if (c.respondido && !dados.de_novo) throw new HttpError(409, 'Este comentário já foi respondido.');
   const texto = String(dados.texto || '').trim();
   if (!texto || texto.length > 1000) throw new HttpError(400, 'A resposta precisa ter de 1 a 1.000 letras.');
-  const id = await responderComentario(env, { ...acesso, comentarioId: c.id, texto });
+  const id = ehMencao(c.id) ? await responderMencao(env, { ...acesso, id: c.id, texto }) : await responderComentario(env, { ...acesso, comentarioId: c.id, texto });
   await env.DB.prepare('UPDATE hub_comentarios SET respondido = 1 WHERE id = ?').bind(c.id).run();
   return { resposta_id: id };
 }
@@ -275,6 +276,7 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
       // Ensaio vem com tipo 'fotos': o CRM só acompanha e avisa o dono sobre o que é 'publicar'.
       if (pedido.tipo === 'fotos' && dados.acao === 'ensaiar') resultado = await publicarNoPerfil(env, conta, acesso, dados, { esperar, ambiente, anterior: dados.preparada ? { preparada: String(dados.preparada) } : null, anotar: async () => {} });
       else if (dados.acao === 'achar_reel') resultado = await acharReel(env, { ...acesso, autor: dados.autor, codigo: dados.codigo }) || {};
+      else if (pedido.tipo === 'fotos' && dados.acao === 'ligar_marcacoes') resultado = await ligarMencoes(env, conta, acesso);
       else if (pedido.tipo === 'fotos') resultado = dados.acao === 'comentarios' ? await lerComentarios(env, conta, acesso) : await verFotos(env, acesso, dados);
       else if (dados.acao === 'responder_comentario') resultado = await responderNoComentario(env, conta, acesso, dados);
       else resultado = await publicarNoPerfil(env, conta, acesso, dados, { esperar, ambiente, anterior: vez.anterior, desde: Date.parse(`${pedido.criado_em.replace(' ', 'T')}Z`), anotar: r => fechar('fazendo', r, null) });

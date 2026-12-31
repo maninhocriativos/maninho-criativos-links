@@ -278,6 +278,24 @@ test('eco antigo demais nao se cola numa mensagem recente', async () => {
   assert.equal(saidas.n, 2, 'fora da janela de reconciliação, o eco é mensagem nova');
 });
 
+test('marcacao: so post do dono, so para a Manitinha, uma vez; falha de rede pede reenvio', async () => {
+  const { env, empresaA } = await cenario(); const chamadas = []; let cai = false;
+  await criarAutorizacao(env, { companyId: empresaA, portfolio: 'portfolio-M', token: 'token-M', contas: [{ id: '300', username: 'Manitinhaa', status: 'ativo' }] });
+  env.FETCH = async url => {
+    const u = new URL(url), f = u.searchParams.get('fields'); chamadas.push(f); if (cai) throw new Error('rede');
+    if (f.includes('mentioned_comment')) return new Response(JSON.stringify({ mentioned_comment: { id: '90001', text: 'olha @manitinhaa' } }));
+    return new Response(JSON.stringify({ mentioned_media: { id: '1', username: f.includes('70002') ? 'estranho' : 'tthisilva', caption: 'Dia bom com manitinhaa' } }));
+  };
+  const avisar = (conta, value) => postar(env, { object: 'instagram', entry: [{ id: conta, time: 1, changes: [{ field: 'mentions', value }] }] });
+  const linhas = async () => (await env.DB.prepare('SELECT id, autor, texto, respondido FROM hub_comentarios ORDER BY id').all()).results.map(r => ({ ...r }));
+  await avisar('100', { media_id: '70001' }); assert.equal(chamadas.length, 0);
+  await avisar('300', { media_id: '70001' }); await avisar('300', { media_id: '70001' }); await avisar('300', { media_id: '70002' }); await avisar('300', { media_id: 'x){id}' });
+  assert.deepEqual(await linhas(), [{ id: 'm_70001', autor: 'tthisilva', texto: 'Dia bom com manitinhaa', respondido: 0 }]); assert.equal(chamadas.length, 2);
+  await avisar('300', { media_id: '70001', comment_id: '90001' }); assert.deepEqual((await linhas())[1], { id: 'm_70001_90001', autor: 'desconhecido', texto: 'olha @manitinhaa', respondido: 0 });
+  cai = true; assert.equal((await avisar('300', { media_id: '70003' })).status, 500); cai = false; assert.equal((await avisar('300', { media_id: '70003' })).status, 200); assert.equal((await linhas()).length, 3);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM hub_conversations').first()).n, 0);
+});
+
 test('conta desconhecida e ignorada sem quebrar o lote', async () => {
   const { env, empresaA } = await cenario();
   const resposta = await postar(env, {

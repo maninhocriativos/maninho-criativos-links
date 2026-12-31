@@ -14,6 +14,7 @@ import { igualSeguro } from '../../_cripto.js';
 import { guardaTexto, hashDoTexto, publicarEvento } from '../../_eventos.js';
 import { apagar, ingerirPendentes } from '../../_midia.js';
 import { atualizarPerfis } from '../../_perfis.js';
+import { normalizarMencoes, receberMencao } from '../../_mencoes.js';
 import { assinaturaConfere, normalizarEventos } from '../../_meta.js';
 
 const LIMITE_BYTES = 1_048_576; // 1 MiB: lote da Meta não passa disso.
@@ -260,6 +261,8 @@ export async function onRequestPost(contexto) {
       }
     }
   }
+
+  for (const mencao of normalizarMencoes(payload)) if (!(await receberMencao(env, mencao))) falhas += 1;
 
   if (gravados || desconhecidos) {
     await registrar(env, {

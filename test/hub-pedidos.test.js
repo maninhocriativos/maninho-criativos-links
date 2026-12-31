@@ -243,6 +243,19 @@ test('responder comentário: uma vez, só do próprio perfil, e falta de permiss
   assert.match((await s.ver(id)).erro, /instagram_manage_comments/);
 });
 
+test('marcação: comenta no post do dono pelo endereço certo, e ligar o aviso nunca deixa o Direct de fora', async () => {
+  let campos = ['messages', 'mentions'];
+  const c = await cenario(x => (/subscribed_apps/.test(x.caminho) ? (x.metodo === 'POST' ? { success: true } : { data: [{ subscribed_fields: campos }] }) : { id: 'R9' }), true);
+  const conta = (await c.env.DB.prepare("SELECT id FROM hub_ig_accounts WHERE username = 'manitinhaa'").first()).id;
+  for (const id of ['m_70001', 'm_70001_90001']) await c.env.DB.prepare("INSERT INTO hub_comentarios (id, ig_account_id, publicacao_id, autor, texto, comentado_em) VALUES (?, ?, '70001', 'tthisilva', 'x', datetime('now'))").bind(id, conta).run();
+  for (const comentario_id of ['m_70001', 'm_70001', 'm_70001_90001']) await executarPedido(c.env, await c.pedir('publicar', 'manitinhaa', { acao: 'responder_comentario', comentario_id, texto: 'Oi!' }), { esperar });
+  assert.deepEqual(c.chamadas.map(x => [x.metodo, x.caminho, x.corpo]), [['POST', '/102/mentions', { media_id: '70001', message: 'Oi!' }], ['POST', '/102/mentions', { media_id: '70001', comment_id: '90001', message: 'Oi!' }]]);
+  c.chamadas.length = 0; const ligar = async perfil => { const id = await c.pedir('fotos', perfil, { acao: 'ligar_marcacoes' }); await executarPedido(c.env, id, { esperar }); return c.ver(id); };
+  assert.deepEqual(JSON.parse((await ligar('manitinhaa')).resultado).campos, campos);
+  campos = ['mentions']; await ligar('manitinhaa'); assert.deepEqual(c.chamadas.filter(x => x.metodo === 'POST').map(x => x.params.subscribed_fields), ['messages,mentions', 'messages,mentions', 'messages']);
+  assert.equal((await ligar('maninhocriativos')).situacao, 'erro');
+});
+
 test('rótulo de IA: vai em reel com collab e em story, também no post agendado antes da regra; foto só se pedir', async () => {
   const meta = c => (c.params.fields === 'is_ai_generated' ? { is_ai_generated: true } : c.caminho === '/102/collaboration_invites' ? { success: true } : publicacao()(c));
   const criado = async (dados) => {

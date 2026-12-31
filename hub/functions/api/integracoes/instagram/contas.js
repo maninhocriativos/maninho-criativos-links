@@ -153,7 +153,7 @@ export async function onRequestPut({ request, env }) {
       }
       let ok = false;
       try {
-        ok = await assinarMensagens(env, { igUserId: conta.ig_user_id, token, graphVersion: config.graph_version });
+        ok = await assinarMensagens(env, { igUserId: conta.ig_user_id, token, graphVersion: config.graph_version, username: conta.username });
       } catch (erro) {
         if (erro?.status === 409) await marcarReconexao(env, { autorizacaoId: conta.autorizacao_id, motivo: 'autorização revogada' });
         await env.DB.prepare(`UPDATE hub_ig_accounts SET ultimo_erro = ? WHERE id = ?`)
