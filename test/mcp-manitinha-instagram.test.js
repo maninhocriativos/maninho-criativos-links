@@ -8,7 +8,7 @@ import { handleRpc } from '../workers/mcp/mcp.js';
 import { ACOES } from '../workers/mcp/approvals.js';
 import { TODAS_LEITURAS } from '../workers/mcp/permissoes.js';
 import { directAberto, guardarRespostaDirect, lerDirect } from '../workers/mcp/manitinha-direct.js';
-import { comentarioAberto, guardarRespostaComentario, prepararRespostaComentario, verComentarios } from '../workers/mcp/manitinha-comentarios.js';
+import { comentarioAberto, guardarRespostaComentario, lerComentario, prepararRespostaComentario, verComentarios } from '../workers/mcp/manitinha-comentarios.js';
 import { segundosDoVideo, medidasDoJpeg, prepararPublicacao, prepararRespostaDirect, publicarNoInstagram, responderDirect, verDirect, verPublicacoes } from '../workers/mcp/manitinha-instagram.js';
 
 const d1 = d => ({ d, prepare: q => { let v = []; const o = { bind: (...x) => { v = x.map(y => (y === undefined ? null : y)); return o; }, first: async () => d.prepare(q).get(...v) ?? null, all: async () => ({ results: d.prepare(q).all(...v) }), run: async () => ({ meta: { changes: Number(d.prepare(q).run(...v).changes) } }) }; return o; } });
@@ -170,6 +170,16 @@ test('comentário: sempre cliente, sem ferramenta do dono, e nada de preço, con
   await assert.rejects(guardarRespostaComentario(env.CRM_DB, p, { acao: 'passar_para_o_thiago' }));
   assert.equal((await chamar('manitinha_responder', { acao: 'responder', texto: 'Obrigada, Ana!' })).isError, undefined);
   assert.equal(env.CRM_DB.d.prepare('SELECT texto t FROM manitinha_comentarios').get().t, 'Obrigada, Ana!'); await assert.rejects(guardarRespostaComentario(env.CRM_DB, p, { acao: 'ficar_quieta' }), /não está mais/);
+});
+
+test('comentário da Maninho no post da Manitinha: ela sabe que é da casa, e segue sem nada do dono', async () => {
+  const ler = async (autor, perfil) => {
+    const env = { DB: { prepare: () => ({ bind: () => ({ first: async () => ({ autor, texto: 'Vai decolar', publicacao_legenda: '', publicacao_link: '', comentado_em: '2026-12-31 22:15:16', respondido: 0 }) }) }) },
+      CRM_DB: { prepare: () => { const q = { bind: () => q, first: async () => ({}), all: async () => ({ results: [] }) }; return q; } } };
+    return JSON.parse((await lerComentario(env, { perfil, comentario_id: 'C9', canal: { pedidos: 'manitinha_comentarios', comentarios: 'hub_comentarios', conversa: 'Direct', onde: String, de: a => '@' + a } }, {})).text);
+  };
+  const casa = await ler('maninhocriativos', 'manitinhaa'); assert.match(casa.quem_e, /Thiago, o seu dono e criador/); assert.equal(casa.quem_escreve, 'cliente');
+  assert.equal((await ler('ana', 'manitinhaa')).quem_e, undefined); assert.equal((await ler('maninhocriativos', 'maninhocriativos')).quem_e, undefined);
 });
 
 test('dono vê e responde comentários só dos dois perfis; a prévia diz que é público', async () => {

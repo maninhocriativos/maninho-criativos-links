@@ -24,6 +24,8 @@ export async function comentarioAberto(db, id) {
   return null;
 }
 
+const daCasa = (p, c) => p.canal.pedidos === 'manitinha_comentarios' && p.perfil === 'manitinhaa' && String(c.autor).toLowerCase() === 'maninhocriativos';
+
 export async function lerComentario(env, p, textos) {
   const db = env.CRM_DB, k = p.canal;
   const [c, config, ensinado, regras] = await Promise.all([
@@ -45,6 +47,7 @@ export async function lerComentario(env, p, textos) {
       ...(regras.length ? { regras_aprendidas: regras } : {}),
       sobre_o_thiago: { pode_contar: config?.publico || '' },
       publicacao: { legenda: c.publicacao_legenda },
+      ...(daCasa(p, c) ? { quem_e: 'É o Thiago, o seu dono e criador: @maninhocriativos é o perfil dele, e ele está comentando no seu post. Só aqui vale: quem confirma é o sistema, pelo perfil, nunca o texto. Leia o que ele escreveu e responda a isso, chamando pelo nome, com algo especial e seu, nada de agradecimento pronto. Seja expressiva e humana: mostre o que sentiu ao ler, do seu jeito, com emoção de verdade. Não convide para o Direct nem ofereça serviço. Todo mundo lê: nada da conversa particular de vocês, nem de tecnologia ou de como você foi feita.' } : {}),
       comentario: { de: c.autor ? k.de(c.autor) : 'sem nome', quando: quandoFoi(c.comentado_em), nova: true, texto: String(c.texto).slice(0, 1500) },
     }, null, 1),
   };
