@@ -7,7 +7,7 @@ import { executarPedido } from '../hub/functions/api/_pedidos.js';
 import { ambienteDeTeste, configurarApp, criarAutorizacao, criarEmpresa } from './helpers/hub-ambiente.mjs';
 
 const esperar = async () => {};
-async function cenario(meta) {
+async function cenario(meta, dupla = false) {
   const env = ambienteDeTeste();
   const chamadas = [];
   env.FETCH = async (url, opcoes = {}) => {
@@ -19,8 +19,8 @@ async function cenario(meta) {
   await configurarApp(env);
   const interna = (await env.DB.prepare("SELECT id FROM hub_companies WHERE slug = 'maninho-criativos'").first()).id;
   const cliente = await criarEmpresa(env, 'Cliente Externo', 'cliente-externo');
-  const a = await criarAutorizacao(env, { companyId: interna, portfolio: 'p', token: 'token-maninho', contas: [{ id: '100', username: 'maninhocriativos' }, { id: '101', username: 'thiagosilvaaut' }] });
-  await criarAutorizacao(env, { companyId: cliente, portfolio: 'q', token: 'token-cliente', contas: [{ id: '200', username: 'manitinhaa' }] });
+  const a = await criarAutorizacao(env, { companyId: interna, portfolio: 'p', token: 'token-maninho', contas: [{ id: '100', username: 'maninhocriativos' }, { id: '101', username: 'thiagosilvaaut' }, ...(dupla ? [{ id: '102', username: 'manitinhaa' }] : [])] });
+  await criarAutorizacao(env, { companyId: cliente, portfolio: 'q', token: 'token-cliente', contas: [{ id: '200', username: dupla ? 'perfil.do.cliente' : 'manitinhaa' }] });
   const conversa = async (conta, horas = 1) => (await env.DB.prepare("INSERT INTO hub_conversations (ig_account_id, company_id, participante_id, ultima_entrada_em) VALUES (?, ?, ?, datetime('now', ?)) RETURNING id").bind(conta, interna, `pessoa-${conta}`, `-${horas} hours`).first()).id;
   let n = 0;
   const pedir = async (tipo, perfil, dados, idade = 0) => {
@@ -129,6 +129,29 @@ test('story sai sem legenda e reel com ela; feed não aceita vídeo nem reel ace
   const antes = c.chamadas.length;
   for (const dados of [{ chave: VIDEO, video: true }, { url: DO_ALBUM, formato: 'reel' }, { url: DO_ALBUM, formato: 'outro' }, { url: 'https://mau.exemplo/v.mp4', video: true, formato: 'reel' }]) assert.equal(await executarPedido(c.env, await c.pedir('publicar', 'maninhocriativos', dados), { esperar }), 'erro');
   assert.equal(c.chamadas.length, antes);
+});
+
+test('collab: convida o outro perfil dela, aceita pelo token dele e conta como ficou', async () => {
+  const aceite = x => c => (c.caminho === '/102/collaboration_invites' ? x : publicacao()(c));
+  const c = await cenario(aceite({ success: true }), true);
+  const id = await c.pedir('publicar', 'maninhocriativos', { chave: VIDEO, video: true, legenda: 'x', formato: 'reel', collab: true });
+  assert.equal(await executarPedido(c.env, id, { esperar }), 'feito'); await executarPedido(c.env, id, { esperar });
+  assert.deepEqual(c.chamadas[0].corpo.collaborators, ['manitinhaa']);
+  const convites = c.chamadas.filter(x => x.caminho === '/102/collaboration_invites');
+  assert.equal(convites.length, 1); assert.deepEqual(convites[0].corpo, { media_id: 'F9', accept: true });
+  const r = JSON.parse((await c.ver(id)).resultado); assert.equal(r.collab, 'aceito'); assert.equal(r.collab_com, 'manitinhaa'); assert.ok(r.link);
+  // Aceite recusado: o post saiu, entao nunca vira erro nem repete a publicacao.
+  const d = await cenario(aceite({ status: 400, corpo: { error: { message: 'x' } } }), true), id2 = await d.pedir('publicar', 'maninhocriativos', { url: DO_ALBUM, collab: true });
+  assert.equal(await executarPedido(d.env, id2, { esperar }), 'feito'); assert.equal(JSON.parse((await d.ver(id2)).resultado).collab, 'pendente');
+  assert.equal(d.chamadas.filter(x => x.caminho.endsWith('media_publish')).length, 1);
+});
+
+test('collab: story, ou o outro perfil fora da empresa interna, não publica nada', async () => {
+  const c = await cenario(publicacao(), true), semOutro = await cenario(publicacao());
+  assert.equal(await executarPedido(c.env, await c.pedir('publicar', 'maninhocriativos', { url: DO_ALBUM, formato: 'story', collab: true }), { esperar }), 'erro');
+  const id = await semOutro.pedir('publicar', 'maninhocriativos', { url: DO_ALBUM, collab: true });
+  assert.equal(await executarPedido(semOutro.env, id, { esperar }), 'erro'); assert.match((await semOutro.ver(id)).erro, /@manitinhaa não está conectado/);
+  assert.equal(c.chamadas.length + semOutro.chamadas.length, 0);
 });
 
 test('vídeo em preparo: a segunda chamada continua de onde parou e publica uma vez', async () => {

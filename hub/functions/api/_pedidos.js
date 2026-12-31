@@ -10,7 +10,7 @@ import { HttpError } from '../../../functions/api/_utils.js';
 import { enviarResposta } from './_envio.js';
 import { ambienteAtual, configMeta, empresaInterna, origemConfiavel, registrar } from './_hub.js';
 import { contaAutorizada, tokenDaConta } from './_instagram.js';
-import { acharReel, linkDaPublicacao, listarComentarios, listarPublicacoes, prepararPublicacao, publicarPreparada, responderComentario, situacaoDaPublicacao } from './_meta.js';
+import { aceitarCollab, acharReel, linkDaPublicacao, listarComentarios, listarPublicacoes, prepararPublicacao, publicarPreparada, responderComentario, situacaoDaPublicacao } from './_meta.js';
 import { apagar, publicar } from './_midia.js';
 import { pausaAtiva } from './_seguranca.js';
 import { atenderAnuncios } from './_vigia.js';
@@ -110,11 +110,31 @@ async function semPausa(env, conta) {
   if (pausa) throw new HttpError(409, pausa.motivo);
 }
 
+/** O outro perfil dela, já com o token dele. Sem ele não há collab, e nada é publicado. */
+async function parceiroDoCollab(env, conta, { ambiente, graphVersion }) {
+  const perfil = PERFIS.find(p => p !== conta.username.toLowerCase());
+  const outra = await perfilDoPedido(env, perfil, ambiente);
+  await semPausa(env, outra);
+  const autorizada = await contaAutorizada(env, { companyId: outra.company_id, contaId: outra.id, ambiente });
+  return { perfil, igUserId: autorizada.ig_user_id, token: await tokenDaConta(env, autorizada), graphVersion };
+}
+
+/** O post já está no ar: falha aqui nunca vira erro da publicação, só deixa o convite para aceitar no aplicativo. */
+async function aceitarConvite(env, parceiro, publicacaoId, esperar) {
+  for (let vez = 1; publicacaoId && vez <= 3; vez++) {
+    await esperar(2000);
+    try { if (await aceitarCollab(env, { ...parceiro, publicacaoId })) return 'aceito'; } catch { /* o convite pode demorar a chegar */ }
+  }
+  return 'pendente';
+}
+
 /** `anterior` é o que uma chamada passada já deixou preparado. Devolve { preparada } quando o vídeo ainda não ficou pronto. */
-async function publicarNoPerfil(env, conta, acesso, dados, { esperar, anterior, anotar }) {
+async function publicarNoPerfil(env, conta, acesso, dados, { esperar, anterior, anotar, ambiente }) {
   const formato = Object.hasOwn(FORMATOS, dados.formato || 'feed') ? dados.formato || 'feed' : '', video = dados.video === true;
   if (!formato || (formato === 'feed' && video) || (formato === 'reel' && !video)) throw new HttpError(400, 'Formato de publicação inválido.');
+  if (dados.collab && formato === 'story') throw new HttpError(400, 'O Instagram não aceita collab em story.');
   await semPausa(env, conta);
+  const parceiro = dados.collab ? await parceiroDoCollab(env, conta, { ambiente, graphVersion: acesso.graphVersion }) : null;
   let preparada = anterior?.preparada;
   if (!preparada) {
     let url = String(dados.url || '');
@@ -125,14 +145,14 @@ async function publicarNoPerfil(env, conta, acesso, dados, { esperar, anterior, 
       if (!origem) throw new HttpError(503, 'A origem HTTPS do Hub não está configurada.');
       url = (await publicar(env, { chave: dados.chave, mime: video ? 'video/mp4' : 'image/jpeg', companyId: conta.company_id, origem })).url;
     } else if (video || !FOTO_DO_ALBUM.test(url)) throw new HttpError(403, 'Endereço de foto não permitido.');
-    preparada = await prepararPublicacao(env, { ...acesso, url, formato, video, legenda: String(dados.legenda || '').slice(0, 2200) });
+    preparada = await prepararPublicacao(env, { ...acesso, url, formato, video, legenda: String(dados.legenda || '').slice(0, 2200), colaboradores: parceiro ? [parceiro.perfil] : [] });
     await anotar({ preparada });
   }
   const voltas = video ? 4 : 8;
   for (let volta = 1; ; volta++) {
     const situacao = await situacaoDaPublicacao(env, { ...acesso, preparada });
     if (situacao === 'FINISHED') break;
-    if (situacao === 'PUBLISHED') return { publicacao_id: '', link: '' };
+    if (situacao === 'PUBLISHED') return { publicacao_id: '', link: '', ...(parceiro ? { collab: 'pendente', collab_com: parceiro.perfil } : {}) };
     if (situacao === 'ERROR' || situacao === 'EXPIRED') throw new HttpError(422, `O Instagram não aceitou ${video ? 'este vídeo: confira se é MP4 e se a duração serve' : 'esta foto'}.`);
     if (volta >= voltas) {
       if (video) return { aguardando: true, preparada };
@@ -145,7 +165,8 @@ async function publicarNoPerfil(env, conta, acesso, dados, { esperar, anterior, 
   try { id = await publicarPreparada(env, { ...acesso, preparada }); }
   // Só este passo põe no ar: sem resposta, não dá para saber.
   catch (erro) { if (semResposta(erro)) erro.incerto = true; throw erro; }
-  return { publicacao_id: id, link: id ? await linkDaPublicacao(env, { ...acesso, id }).catch(() => '') : '' };
+  const link = id ? await linkDaPublicacao(env, { ...acesso, id }).catch(() => '') : '';
+  return { publicacao_id: id, link, ...(parceiro ? { collab: await aceitarConvite(env, parceiro, id, esperar), collab_com: parceiro.perfil } : {}) };
 }
 
 const lerJson = t => { try { return JSON.parse(t || '{}'); } catch { return {}; } };
@@ -198,7 +219,7 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
       if (dados.acao === 'achar_reel') resultado = await acharReel(env, { ...acesso, autor: dados.autor, codigo: dados.codigo }) || {};
       else if (pedido.tipo === 'fotos') resultado = dados.acao === 'comentarios' ? await lerComentarios(env, conta, acesso) : await verFotos(env, acesso, dados);
       else if (dados.acao === 'responder_comentario') resultado = await responderNoComentario(env, conta, acesso, dados);
-      else resultado = await publicarNoPerfil(env, conta, acesso, dados, { esperar, anterior: vez.anterior, anotar: r => fechar('fazendo', r, null) });
+      else resultado = await publicarNoPerfil(env, conta, acesso, dados, { esperar, ambiente, anterior: vez.anterior, anotar: r => fechar('fazendo', r, null) });
     }
     if (resultado.aguardando) { await fechar('fazendo', resultado, null); return 'fazendo'; }
     await fechar('feito', resultado, null);

@@ -142,6 +142,18 @@ test('story e reel: cada formato só aceita o que o Instagram aceita, e só víd
   await assert.rejects(prepararPublicacao(env, { perfil: 'manitinhaa', formato: 'story', id_do_video: 'VIDEO1' }, { id: ID }), /90 segundos/);
 });
 
+test('collab: aparece na prévia, vai no pedido e a resposta diz se o convite foi aceito; story não', async () => {
+  const env = ambiente(); globalThis.fetch = async () => new Response('{}');
+  const p = await prepararPublicacao(env, { perfil: 'manitinhaa', formato: 'reel', id_do_video: 'VIDEO1', legenda: 'Oi', collab: true }, { id: ID });
+  assert.match(p.title, /collab com @maninhocriativos/); assert.match(p.preview, /Collab com: @maninhocriativos/); assert.equal(p.payload.collab, true);
+  await assert.rejects(prepararPublicacao(env, { perfil: 'manitinhaa', formato: 'story', id_da_foto: 'FOTO1', collab: true }, { id: ID }), /collab em story/);
+  for (const [i, [collab, dito]] of [['aceito', /já aceito: aparece nos dois/], ['pendente', /falta aceitar no aplicativo/]].entries()) {
+    globalThis.fetch = async () => { env.DB.d.prepare("UPDATE hub_pedidos SET situacao = 'feito', resultado = ? WHERE situacao = 'a_fazer'").run(JSON.stringify({ link: 'https://l', collab, collab_com: 'maninhocriativos' })); return new Response('{}'); };
+    assert.match(await publicarNoInstagram(env, { ...p.payload, id: `c${i}` }), dito);
+  }
+  assert.equal(JSON.parse(env.DB.d.prepare("SELECT dados FROM hub_pedidos WHERE id = 'c0'").get().dados).collab, true);
+});
+
 test('vídeo em preparo não vira erro nem "publicado"', async () => {
   const env = ambiente(); globalThis.fetch = async () => { env.DB.d.exec("UPDATE hub_pedidos SET situacao = 'fazendo'"); return new Response('{}'); };
   assert.match(await publicarNoInstagram(env, { id: 'v', perfil: 'manitinhaa', formato: 'reel', video: true, chave: 'k' }), /sendo preparado. Ainda não apareceu/);

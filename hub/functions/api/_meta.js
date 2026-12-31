@@ -294,11 +294,13 @@ export async function acharReel(env, { igUserId, token, graphVersion, autor, cod
 }
 
 /** Primeiro passo: a Meta busca a foto e prepara. Ainda não aparece para ninguém. */
-export async function prepararPublicacao(env, { igUserId, token, graphVersion, url, legenda, formato = 'feed', video = false }) {
+export async function prepararPublicacao(env, { igUserId, token, graphVersion, url, legenda, formato = 'feed', video = false, colaboradores = [] }) {
   // Story não tem legenda; vídeo no feed é sempre reel (regra da Meta desde 2022).
   const corpo = formato === 'story' ? { media_type: 'STORIES', ...(video ? { video_url: url } : { image_url: url }) }
     : formato === 'reel' ? { media_type: 'REELS', video_url: url, caption: legenda, share_to_feed: true }
       : { image_url: url, caption: legenda };
+  // Collab: só feed e reel. O outro perfil recebe um convite, aceito em aceitarCollab.
+  if (colaboradores.length && formato !== 'story') corpo.collaborators = colaboradores;
   const dados = await chamarGraph(env, {
     metodo: 'POST', caminho: `/${encodeURIComponent(igUserId)}/media`, graphVersion, token,
     corpo,
@@ -319,6 +321,15 @@ export async function publicarPreparada(env, { igUserId, preparada, token, graph
     corpo: { creation_id: preparada },
   });
   return String(dados?.id || '');
+}
+
+/** O perfil convidado aceita o collab. O token é o dele, não o de quem publicou. */
+export async function aceitarCollab(env, { igUserId, publicacaoId, token, graphVersion }) {
+  const dados = await chamarGraph(env, {
+    metodo: 'POST', caminho: `/${encodeURIComponent(igUserId)}/collaboration_invites`, graphVersion, token,
+    corpo: { media_id: publicacaoId, accept: true },
+  });
+  return dados?.success === true;
 }
 
 export async function linkDaPublicacao(env, { id, token, graphVersion }) {
