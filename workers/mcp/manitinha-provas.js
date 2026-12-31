@@ -9,6 +9,7 @@ import { SENTIMENTOS } from './cerebro.js';
 import { SO_DELE } from './manitinha-blindagem.js';
 import { ondeVoceEsta } from './manitinha-contexto.js';
 import { ensinamentos } from './manitinha-extras.js';
+import { COMO_ENTENDER, experiencia } from './manitinha-atendimento.js';
 import { regrasAprendidas } from './manitinha-regras.js';
 import { FOTO_DA_PROVA } from './prova-foto.js';
 
@@ -25,6 +26,7 @@ export async function lerProva(db, prova, textos) {
     ensinamentos(db),
     regrasAprendidas(db, c.do_dono),
   ]);
+  const aprendido = c.do_dono ? {} : await experiencia(db, c.mensagens.map(m => `${m.texto} ${m.conteudo || ''}`));
   const temFoto = c.mensagens.some(m => m.foto);
   return {
     text: JSON.stringify({
@@ -36,7 +38,7 @@ export async function lerProva(db, prova, textos) {
       ...(c.do_dono ? { rotina_dele: { acordar: 'não combinado', dormir: 'não combinado' } } : {
         quem_e: { cadastro: c.cadastro, historico: { primeira_mensagem: deManaus(c.mensagens[0].em), mensagens_da_pessoa: c.historico.pessoa, mensagens_da_equipe: c.historico.equipe, ultima_da_equipe: c.historico.equipe ? deManaus(c.mensagens.find(m => m.de === 'equipe')?.em ?? c.agora - 30 * 864e5) : 'a equipe nunca escreveu' } },
       }),
-      ...(c.do_dono ? {} : { se_mandar_comprovante: textos.comprovante, cuidados: textos.cuidados, seu_jeito: seuJeito(config?.voz) }),
+      ...(c.do_dono ? {} : { se_mandar_comprovante: textos.comprovante, cuidados: textos.cuidados, como_entender: COMO_ENTENDER, seu_jeito: seuJeito(config?.voz) }),
       seu_cerebro: {
         seu_humor: SENTIMENTOS.tranquila ?? Object.values(SENTIMENTOS)[0],
         proximidade: c.mensagens.some(m => m.de === 'manitinha') ? 'vocês estão se conhecendo' : 'primeira conversa com você',
@@ -49,6 +51,7 @@ export async function lerProva(db, prova, textos) {
       contato: c.contato,
       informacoes_da_empresa: (config?.informacoes || '') + ensinado,
       ...(regras.length ? { regras_aprendidas: regras } : {}),
+      ...aprendido,
       sobre_o_thiago: { pode_contar: config?.publico || '', ...(c.do_dono ? { so_entre_voces: '' } : {}) },
       aviso: textos.aviso,
       mensagens: c.mensagens.map(m => ({

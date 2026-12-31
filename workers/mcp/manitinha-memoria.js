@@ -21,7 +21,7 @@ const dia = iso => (/^\d{4}-\d\d-\d\d$/.test(iso) ? iso : new Date(Date.parse(is
 const br = d => d.split('-').reverse().join('/');
 export const semAcento = t => String(t || '').normalize('NFC').replace(/[\u00c0-\u017f]/g, l => l.normalize('NFD')[0]).toLowerCase();
 const linhaDaFicha = l => ({ id: l.id, tipo: l.tipo, fato: l.texto, quem_disse: QUEM[l.quem] || QUEM.conclusao, desde: dia(l.mensagem_em || l.criado_em), ...(l.trocada_em ? { ja_mudou_em: dia(l.trocada_em) } : {}) });
-const linhaDaPendencia = p => ({ id: p.id, o_que: p.titulo, depende_de: p.depende_de, ...(p.prazo ? { prazo: p.prazo } : {}), desde: dia(p.criado_em), ...(p.nome ? { cliente: p.nome } : {}) });
+const linhaDaPendencia = p => ({ ...(p.respondida ? { equipe_ja_escreveu_depois: true } : {}), id: p.id, o_que: p.titulo, depende_de: p.depende_de, ...(p.prazo ? { prazo: p.prazo } : {}), desde: dia(p.criado_em), ...(p.nome ? { cliente: p.nome } : {}) });
 
 export const fichaDe = async (db, phone) => ((await db.prepare(
   "SELECT id, tipo, texto, quem, criado_em, mensagem_em FROM manitinha_memorias WHERE phone = ? AND trocada_em IS NULL ORDER BY quem = 'thiago' DESC, criado_em DESC LIMIT 120"
@@ -29,7 +29,7 @@ export const fichaDe = async (db, phone) => ((await db.prepare(
 
 /** Do cliente do pedido; para o dono, todas. */
 export const pendenciasDe = async (db, phone) => ((await db.prepare(
-  `SELECT id, titulo, depende_de, prazo, criado_em, ${phone ? 'NULL AS nome' : 'nome'} FROM secretaria_itens WHERE situacao = 'aberto' AND depende_de IS NOT NULL AND (?1 IS NULL OR phone = ?1) ORDER BY prazo IS NULL, prazo, criado_em LIMIT 40`
+  `SELECT id, titulo, depende_de, prazo, criado_em, ${phone ? 'NULL AS nome' : 'nome'}, EXISTS (SELECT 1 FROM whatsapp_messages m WHERE m.phone = secretaria_itens.phone AND m.from_me = 1 AND m.autor IS NULL AND m.body <> '' AND m.timestamp > CAST(strftime('%s', secretaria_itens.criado_em) AS INTEGER)) AS respondida FROM secretaria_itens WHERE situacao = 'aberto' AND depende_de IS NOT NULL AND (?1 IS NULL OR phone = ?1) ORDER BY prazo IS NULL, prazo, criado_em LIMIT 40`
 ).bind(phone).all()).results || []).map(linhaDaPendencia);
 
 // ── o que ela anota junto da resposta ──
@@ -222,10 +222,12 @@ export const ferramentaDeMemoria = lerId => ({
   leitura: true,
   handler: async (env, a) => {
     if (!env.CRM_DB) throw new McpError('O banco do CRM não está ligado', 'sem_banco');
-    const pedido = await env.CRM_DB.prepare("SELECT phone, do_dono FROM manitinha_pedidos WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL").bind(lerId(a.id)).first();
+    const pedido = await env.CRM_DB.prepare("SELECT phone, do_dono, iniciativa FROM manitinha_pedidos WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL").bind(lerId(a.id)).first();
     // Numa prova nao ha conversa para procurar.
     if (!pedido && (await provaAberta(env.CRM_DB, lerId(a.id)))) return { text: 'Nada encontrado com essas palavras.' };
     if (!pedido) throw new McpError('Este pedido não está mais aberto. Encerre.', 'pedido_fechado');
+    // Com a conversa de um desconhecido em maos, ela nao alcanca a memoria do dono.
+    if (pedido.do_dono && String(pedido.iniciativa || '').includes('"aprender_com_cliente"')) throw new McpError('Neste trabalho use só a conversa que está na leitura.', 'trabalho_interno');
     return buscar(env, pedido, a);
   },
 });

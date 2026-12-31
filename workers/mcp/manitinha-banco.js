@@ -10,7 +10,7 @@ const CONVERSA = ['whatsapp_messages', 'whatsapp_chats', 'whatsapp_grupos', 'wha
 export const TABELAS_DO_DONO = [
   'categories', 'clients', 'invoices', 'receipts', 'transactions', 'payment_links', 'payment_alerts', 'cobranca_pausas', 'whatsapp_schedule',
   'reunioes', 'secretaria_itens', 'manitinha_assuntos', 'manitinha_aprendizados', 'manitinha_conversas', 'manitinha_diario', 'manitinha_emails',
-  'manitinha_evolucao', 'manitinha_fotos_vistas', 'manitinha_gravadas', 'manitinha_posts', 'manitinha_regras', 'manitinha_vigias', ...CONVERSA,
+  'manitinha_evolucao', 'manitinha_fotos_vistas', 'manitinha_gravadas', 'manitinha_atendimento', 'manitinha_posts', 'manitinha_regras', 'manitinha_vigias', ...CONVERSA,
 ];
 const DICAS = [
   'É SQLite: não existem information_schema, ILIKE, string_agg, NOW() nem INTERVAL.',
@@ -19,6 +19,7 @@ const DICAS = [
   "Hora de Manaus: datetime(timestamp, 'unixepoch', '-4 hours'). Nas outras tabelas a data está em UTC, menos due_date e competence_date.",
   'O nome da pessoa está em whatsapp_chats (apelido, name) e em clients. O telefone de clients pode ter um nono dígito a mais: compare os últimos 8 com substr(phone, -8).',
   'Para achar palavra: body LIKE \'%palavra%\'. Some e conte com SQL em vez de listar tudo. Até 200 linhas por vez.',
+  'manitinha_atendimento é o que você aprendeu sozinha com os clientes (quando, licao, vezes). É separado do que o Thiago ensinou.',
   'Valores em reais. transactions.type é entrada ou saida; status é pendente, atrasado, pago ou cancelado.',
 ];
 const CELULA = 2000, TOTAL = 60000;

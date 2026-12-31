@@ -32,7 +32,7 @@ const recusa = (m, codigo = 'campo_invalido') => { throw new McpError(m, codigo)
 const semAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 /** Nome de cliente ou de quem conversou na ultima revisao nao entra em regra. */
-async function temNome(db, regra) {
+export async function temNome(db, regra) {
   const { results } = await db.prepare("SELECT name AS nome FROM clients WHERE name LIKE '% %' UNION SELECT name FROM whatsapp_chats WHERE name LIKE '% %' LIMIT 5000").all();
   const t = semAcento(regra);
   if ((results || []).some(r => semAcento(r.nome).length > 5 && t.includes(semAcento(r.nome)))) return true;

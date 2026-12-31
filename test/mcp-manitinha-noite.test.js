@@ -94,7 +94,7 @@ test('resumo do dia: le so aquele dia, com audio, e entrega sem mandar mensagem'
   // Aqui nada se prepara, consulta ou passa adiante.
   for (const [nome, args] of [['preparar', { acao: 'criar_vigia', dados: {} }], ['consultar', { consulta: 'clientes' }], ['decidir', { decisao: 'confirmar' }]]) assert.match((await c.usar(nome, 1, args)).texto, /trabalho interno/);
   assert.match((await c.usar('responder', 1, { acao: 'ficar_quieta', texto: '', motivo: 'x' })).texto, /resumo_do_dia/);
-  assert.equal((await c.usar('responder', 1, { acao: 'responder', texto: 'OI THI', motivo: '', resumo_do_dia: 'Pediu campanha de R$ 15 por dia em Manaus.', perguntas_do_dia: [{ pergunta: 'Qual o valor por dia da campanha?', resposta: 'R$ 15' }], assuntos: [{ titulo: 'Campanha', dados: [{ campo: 'valor por dia', valor: 'R$ 15' }], falta: 'a foto' }], errei: [{ titulo: 'Trocou o nome' }] })).erro, false);
+  assert.equal((await c.usar('responder', 1, { acao: 'responder', texto: 'OI THI', motivo: '', resumo_do_dia: 'Pediu campanha de R$ 15 por dia em Manaus.', perguntas_do_dia: [{ pergunta: 'Qual o valor por dia da campanha?', resposta: 'R$ 15' }], assuntos: [{ titulo: 'Campanha', dados: [{ campo: 'valor por dia', valor: 'R$ 15' }], falta: 'a foto' }], errei: [{ titulo: 'Trocou o nome', licao: 'Copio o nome da ficha' }] })).erro, false);
   const g = c.guardado(1);
   assert.deepEqual([g.texto, g.notas.calada, g.notas.resumo_do_dia, g.notas.perguntas_do_dia.length, g.notas.assuntos[0].falta, g.notas.errei[0].titulo], ['(sem resposta)', true, 'Pediu campanha de R$ 15 por dia em Manaus.', 1, 'a foto', 'Trocou o nome']);
   assert.doesNotMatch(JSON.stringify(g), /OI THI/);

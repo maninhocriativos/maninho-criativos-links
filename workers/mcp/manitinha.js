@@ -17,6 +17,7 @@ import { anexosDe, ehFoto, ehVideo, faltamFotos, fotoDaMensagem, FOTOS_DESDE, gu
 import { falasNovas, lerGravar, memoriaGravada, ORIENTACAO, pediuParaGravar } from './manitinha-gravar.js';
 import { CAMPOS_DE_MEMORIA, ferramentaDeMemoria, fichaDe, lerMemoria, pendenciasDe } from './manitinha-memoria.js';
 import { lerProva, PARTE_CRIATIVA, provaAberta, responderProva } from './manitinha-provas.js';
+import { APRENDER, CAMPO_DE_ATENDIMENTO, COMO_ENTENDER, conferirNome, experiencia, lerAtendimento, lerLicoes } from './manitinha-atendimento.js';
 import { regrasAprendidas } from './manitinha-regras.js';
 import { directAberto, guardarRespostaDirect, lerDirect } from './manitinha-direct.js';
 import { comentarioAberto, guardarRespostaComentario, lerComentario } from './manitinha-comentarios.js';
@@ -46,7 +47,7 @@ const FORMATO_CLIENTE = 'De 1 a 3 mensagens curtas, separadas por linha em branc
 const FORMATO_DONO = 'Conversa: de 1 a 3 mensagens curtas, separadas por linha em branco, com uma ou duas frases cada, começando pela resposta. Só detalhe se ele pedir. Várias informações: lista, com título em *negrito* e um item por linha começando com •. Pontuação completa, sem travessão. "O que tenho hoje", "meu dia" e parecidos: manitinha_consultar com meu_dia, e mande o texto que voltar com as mesmas seções, sem virar parágrafo.';
 
 // Pedido do dono em 2026-12-30: ela repetia assunto ja encerrado e prometia o que nao tinha registrado.
-const CONFIRA = 'Antes de responder: 1) Veja em memoria_gravada, mensagens, resumos_dos_dias, assuntos, o_que_foi_feito, pendencias e gatilhos_de_memoria se ele já falou disso. Vale sempre o mais novo. Se ele se refere a algo que não está aí, procure com manitinha_buscar_memoria antes de dizer que não sabe ou de perguntar de novo. Sem registro, não invente: diga que não achou. 2) Se ele corrigiu você ou disse que algo era teste, mentira ou já foi resolvido, registre agora: ja_resolvi com o telefone, ficha com substitui, esquecer, resolver ou concluir. Só diga que anotou, tirou da lista ou não vai mais cobrar se fez isso nesta resposta. 3) Confira nomes, valores, datas e quantidades com o que a ferramenta trouxe. 4) Não diga que não consegue antes de olhar a lista de manitinha_preparar e manitinha_consultar. Se não der mesmo, conte e registre em nao_consegui. Se ele apontar um erro seu, registre em errei. 5) Campanha, post ou projeto que dura dias: mantenha em assuntos, com o que ficou decidido e o que falta. 6) "O que você lembra disso?": procure, mostre por data em lista curta e pergunte se algo está errado; corrija com corrigir_resumo, assuntos ou ficha.';
+const CONFIRA = 'Antes de responder: 1) Veja em memoria_gravada, mensagens, resumos_dos_dias, assuntos, o_que_foi_feito, pendencias e gatilhos_de_memoria se ele já falou disso. Vale sempre o mais novo. Se ele se refere a algo que não está aí, procure com manitinha_buscar_memoria antes de dizer que não sabe ou de perguntar de novo. Sem registro, não invente: diga que não achou. 2) Se ele corrigiu você ou disse que algo era teste, mentira ou já foi resolvido, registre agora: ja_resolvi com o telefone, ficha com substitui, esquecer, resolver ou concluir. Antes de cobrar o Thiago por um cliente, abra a conversa com manitinha_ver_conversa: pendência com equipe_ja_escreveu_depois provavelmente já foi respondida; se foi, conclua em vez de cobrar. Só diga que anotou, tirou da lista ou não vai mais cobrar se fez isso nesta resposta. 3) Confira nomes, valores, datas e quantidades com o que a ferramenta trouxe. 4) Não diga que não consegue antes de olhar a lista de manitinha_preparar e manitinha_consultar. Se não der mesmo, conte e registre em nao_consegui. Se ele apontar um erro seu, registre em errei, com a lição. 5) Campanha, post ou projeto que dura dias: mantenha em assuntos, com o que ficou decidido e o que falta. 6) "O que você lembra disso?": procure, mostre por data em lista curta e pergunte se algo está errado; corrija com corrigir_resumo, assuntos ou ficha.';
 
 const SE_COMPROVANTE = 'Se uma mensagem nova for comprovante de pagamento para a Maninho: use passar_para_o_thiago e preencha comprovante com o que está escrito nele. No texto, agradeça e diga que o Thiago confere. Nunca diga que o pagamento foi confirmado.';
 
@@ -234,6 +235,7 @@ async function quemE(db, pedido) {
   return {
     // Dois cadastros com o mesmo final: e cliente, mas nao da para dizer qual.
     cadastro: c ? { nome: String(c.name).slice(0, 120), etapa: etiquetaDe(c.etiqueta)?.rotulo || 'sem etapa marcada', cliente_desde: String(c.registered_at || '').slice(0, 10) } : achados.length ? 'já é cliente, mas confirme o nome' : 'não está no cadastro de clientes',
+    ...(historico?.equipe ? { ja_conhecida: 'Já conversa com a equipe. Não é contato novo: não pergunte quem é nem recomece do zero, siga do assunto em que ela está.' } : {}),
     historico: {
       primeira_mensagem: historico?.desde ? deManaus(historico.desde) : null,
       mensagens_da_pessoa: historico?.dela || 0,
@@ -283,6 +285,10 @@ function emLinhas(leitura) {
   return `{\n${campos.join(',\n')}\n}`;
 }
 
+// Marca que o CRM poe quando ela falhou: a pessoa ficou sem resposta, e o Thiago nao foi consultado sobre nada.
+const FALHOU = 'Não consegui responder:';
+const jaAvisado = c => c?.esperando_dono === 1 && !String(c.motivo || '').startsWith(FALHOU);
+
 async function lerPedido(env, args) {
   const db = banco(env);
   const id = lerId(args.id);
@@ -301,6 +307,7 @@ async function lerPedido(env, args) {
     return { text: JSON.stringify({ situacao: pedido.texto && pedido.situacao === 'aguardando_texto' ? 'texto já recebido' : SITUACOES[pedido.situacao], orientacao: 'Nada a fazer. Encerre.' }) };
   }
   const silenciosa = pedido.do_dono && ehSilenciosa(pedido.iniciativa) ? json(pedido.iniciativa) : null;
+  if (silenciosa?.tipo === APRENDER) return lerAtendimento(env, silenciosa);
   if (silenciosa && silenciosa.tipo !== 'prova_de_memoria') return lerSilenciosa(env, pedido, silenciosa);
   const iniciativa = pedido.do_dono ? json(pedido.iniciativa) : null;
   // Tudo que nao depende de outra consulta vai junto: em fila, cada ida ao banco somava no tempo de resposta.
@@ -411,6 +418,9 @@ async function lerPedido(env, args) {
     desdeTs: blocos[0]?.ts ?? pedido.ultima_ts, jaVe: (cerebro.diario_de_voces || []).map(d => d.o_que_viveram),
   }).catch(e => { console.error('[gatilhos]', e?.message); return {}; });
 
+  // So na conversa de cliente. A do dono tem a memoria dele, e uma nao entra na outra.
+  const aprendido = pedido.do_dono ? {} : await experiencia(db, mensagens.slice(-10).map(m => `${m.body} ${leituras.get(m.id)?.estado === 'pronta' ? leituras.get(m.id).texto : ''}`));
+
   return {
     text: emLinhas({
       situacao: 'aguardando_texto',
@@ -428,11 +438,12 @@ async function lerPedido(env, args) {
       ...(silenciosa ? { trabalho: silenciosa.tipo, o_que_fazer: COMO_RESPONDER_A_PROVA } : {}),
       ...(iniciativa?.tipo === 'comprovante' ? { como_levar_o_comprovante: LEVAR_COMPROVANTE[iniciativa.confere === true] } : {}),
       ...(!pedido.do_dono ? { se_mandar_comprovante: SE_COMPROVANTE } : {}),
-      ...(!pedido.do_dono ? { cuidados: CUIDADOS, seu_jeito: seuJeito(config?.voz) } : {}),
+      ...(!pedido.do_dono ? { cuidados: CUIDADOS, como_entender: COMO_ENTENDER, seu_jeito: seuJeito(config?.voz) } : {}),
       ...(pedido.do_dono ? { rotina_dele: { acordar: config?.acordar || 'não combinado', dormir: config?.dormir || 'não combinado' } } : {}),
       ...(quem ? { quem_e: quem } : {}),
       // Passar para o dono nao encerra a conversa: ela continua atendendo.
-      ...(!pedido.do_dono && conversa?.esperando_dono === 1 ? { ja_passou_para_o_thiago: { motivo: conversa.motivo || '', orientacao: 'O Thiago já foi avisado disto e ainda não respondeu. Continue atendendo com a ação responder: tire dúvidas e junte o que falta. Não repita que vai confirmar com ele. Só passe de novo se surgir um assunto diferente que dependa dele.' } } : {}),
+      ...(!pedido.do_dono && conversa?.esperando_dono === 1 && !jaAvisado(conversa) ? { ficou_sem_resposta: 'Uma mensagem anterior desta pessoa ficou sem resposta por falha do sistema. Veja o que ela pediu e responda também, com um pedido curto de desculpas pela demora.' } : {}),
+      ...(!pedido.do_dono && jaAvisado(conversa) ? { ja_passou_para_o_thiago: { motivo: conversa.motivo || '', orientacao: 'O Thiago já foi avisado disto e ainda não respondeu. Continue atendendo com a ação responder: tire dúvidas e junte o que falta. Não repita que vai confirmar com ele. Só passe de novo se surgir um assunto diferente que dependa dele.' } } : {}),
       ...(!pedido.do_dono && Date.parse(conversa?.reativada_em || '') > Date.now() - 3600000 ? { o_thiago_liberou: 'O Thiago pediu que você responda esta conversa agora. Não use ficar_quieta.' } : {}),
       ...(temPix ? { pode_mandar_pix: 'Se a pessoa disser que não conseguiu pagar, que o link deu erro ou não abre, mandar print do erro, ou pedir Pix: resolva na hora, sem pedir para tentar de novo. Use passar_para_o_thiago com mandar_pix. O sistema manda o cartão com QR Code e o código para copiar.' } : {}),
       ...guardado,
@@ -451,6 +462,7 @@ async function lerPedido(env, args) {
       contato: /\d{6,}/.test(nome.replace(/[\s()+-]/g, '')) ? '' : nome.slice(0, 80),
       informacoes_da_empresa: (config?.informacoes || '') + ensinado,
       ...(regras.length ? { regras_aprendidas: regras } : {}),
+      ...aprendido,
       // O que ele contou so para ela nunca acompanha a conversa de outra pessoa.
       sobre_o_thiago: { pode_contar: config?.publico || '', ...(pedido.do_dono ? { so_entre_voces: config?.privado || '' } : {}) },
       ...faltamFotos(fotos),
@@ -491,13 +503,14 @@ async function responder(env, args) {
   const doDono = Boolean(pedido?.do_dono);
   // Trabalho interno: guarda e fecha. O texto dela, se vier, e jogado fora: daqui nunca sai mensagem.
   if (doDono && ehSilenciosa(pedido.iniciativa)) {
-    const entrega = await lerEntregaSilenciosa(db, json(pedido.iniciativa), args);
+    const tarefa = json(pedido.iniciativa), licoes = tarefa.tipo === APRENDER ? await lerLicoes(db, tarefa, args) : null;
+    const entrega = licoes ? licoes.notas : await lerEntregaSilenciosa(db, tarefa, args);
     const { meta } = await db.prepare(
       `UPDATE manitinha_pedidos SET acao = 'passar_para_o_thiago', texto = '(sem resposta)', motivo = 'Memória', anotacoes = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
         WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL`).bind(JSON.stringify(entrega), id).run();
     if (!meta?.changes) throw new McpError('Este pedido não está mais aguardando texto. Encerre sem tentar de novo.', 'pedido_fechado');
     await avisarCrm(env, id);
-    return { text: 'Guardado. Encerre.' };
+    return { text: `Guardado.${licoes?.fora.length ? ` Ficaram de fora ${licoes.fora.length}: ${[...new Set(licoes.fora)].join(' ')}` : ''} Encerre.` };
   }
   if (doDono && (pessoal || (calada && !pedido.iniciativa))) throw new McpError('Campo inválido: quem escreveu foi o Thiago, responda a ele', 'campo_invalido');
   const doInstagram = [...new Set((Array.isArray(args.fotos_do_instagram) ? args.fotos_do_instagram : []).map(String))].slice(0, 3);
@@ -525,9 +538,10 @@ async function responder(env, args) {
   // Com a marca pix, o CRM troca a chave pelo cartao com QR Code e o copia e cola; a chave fica de reserva.
   // Uma frase e a chave sozinha na mensagem seguinte, para a pessoa copiar sem nada junto.
   const frase = escrito === VOU_CONFIRMAR || escrito.length > 130 || /\n/.test(escrito) ? VAI_PIX : escrito;
+  if (pedido && !doDono && !calada) await conferirNome(db, pedido.phone, `${args.texto || ''} ${args.fala || ''}`);
   if (pedido && !calada) conferirPromessa(args, {
     doDono, preparou: Boolean(previa) || (doDono && (await jaPreparou(env, id))),
-    espera: !doDono && (await db.prepare('SELECT esperando_dono FROM manitinha_conversas WHERE phone = ?').bind(pedido.phone).first())?.esperando_dono === 1,
+    espera: !doDono && jaAvisado(await db.prepare('SELECT esperando_dono, motivo FROM manitinha_conversas WHERE phone = ?').bind(pedido.phone).first()),
   });
   const gravada = doDono && !calada ? await lerGravar(db, args, { pediu: !pedido.iniciativa && pediuParaGravar(await falasNovas(db, pedido)), preparou: Boolean(previa) }) : null;
   const doDespertar = await lerDespertar(db, pedido, args, { calada });
@@ -621,6 +635,7 @@ export const MANITINHA_TOOLS = [
         ...CAMPO_DESPERTAR,
         ...CAMPOS_DE_MEMORIA,
         ...CAMPOS_DA_NOITE,
+        ...CAMPO_DE_ATENDIMENTO,
         fotos_lidas: {
           type: 'array', maxItems: 24, description: 'O que cada foto ou print que você viu mostra, para você lembrar depois. Copie o texto importante. Nunca senha, código, cartão ou documento',
           items: { type: 'object', required: ['id_da_foto', 'texto'], additionalProperties: false, properties: { id_da_foto: { type: 'string', description: 'Copiado da mensagem' }, texto: { type: 'string', maxLength: 800 } } },

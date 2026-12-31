@@ -16,7 +16,7 @@ const inicioDo = dia => Date.parse(`${dia}T04:00:00Z`);
 const br = d => d.split('-').reverse().join('/');
 const todos = p => p.then(r => r.results || []).catch(e => { console.error('[memoria]', e?.message); return []; });
 
-export const SILENCIOSAS = ['resumo_do_dia', 'resumo_da_semana', 'prova_de_memoria'];
+export const SILENCIOSAS = ['resumo_do_dia', 'resumo_da_semana', 'prova_de_memoria', 'aprender_com_cliente'];
 export const ehSilenciosa = iniciativa => SILENCIOSAS.includes((typeof iniciativa === 'string' ? json(iniciativa) : iniciativa)?.tipo);
 const CABE = { conversa: 45000, resumos: 12000, assuntos: 5000, antigo: 450, feito: 40, atendimentos: 5 };
 
@@ -51,7 +51,7 @@ async function suaEvolucao(db) {
   const pontos = await todos(db.prepare("SELECT id, tipo, titulo, detalhe, situacao, licao FROM manitinha_evolucao WHERE situacao <> 'combinado' AND (situacao <> 'resolvido' OR licao <> '') ORDER BY situacao = 'resolvido', vezes DESC, ultima_em DESC LIMIT 80").all());
   const ponto = p => ({ id: p.id, titulo: p.titulo, ...(p.detalhe ? { detalhe: p.detalhe.slice(0, 160) } : {}) }), de = f => pontos.filter(f);
   const abertos = caber(de(p => p.situacao === 'aberto').map(p => ({ ...ponto(p), tipo: p.tipo === 'erro' ? 'erro seu' : 'ainda não consegue' })), 5000);
-  const teste = caber(de(p => p.situacao === 'em_teste').map(ponto), 2500), licoes = caber(de(p => p.licao && p.situacao !== 'aberto').map(p => `${p.titulo}: ${p.licao}`), 3500);
+  const teste = caber(de(p => p.situacao === 'em_teste').map(ponto), 2500), licoes = caber(de(p => p.licao).map(p => `${p.titulo}: ${p.licao}`), 3500);
   if (!abertos.length && !teste.length && !licoes.length) return {};
   return { sua_evolucao: {
     orientacao: 'É a sua lista de pontos a melhorar, e quem cuida dela é você: o Thiago só acompanha na tela Evolução. Siga sempre o_que_voce_ja_aprendeu. '
@@ -107,7 +107,7 @@ const COMO_RESUMIR = {
     + '1) resumo_do_dia, até 900 letras: o que ele pediu, o que ficou decidido (com nome, valor, data e hora exatos), o que foi feito e o que ficou pendente. Feito é só o que está em o_que_foi_feito ou o que ele mesmo disse que fez. Frases curtas, com o assunto na frente. A parte de carinho de vocês já está no diário: aqui, no máximo uma frase, sem nada íntimo. '
     + '2) perguntas_do_dia: 1 a 3 perguntas sobre fatos deste dia, com resposta curta e única (um nome, um valor, uma data), que façam sentido sem ver a conversa e citem o dia. Nada íntimo. '
     + '3) assuntos: o que atravessa dias (campanha, post, projeto, cliente novo). Se já está em assuntos, use o id e mande só o que mudou; o que terminou vai como concluido. Lembrete simples não é assunto. '
-    + '4) nao_consegui: o que ele pediu e você não conseguiu fazer. errei: o que ele corrigiu, ou erro seu que dá para ver relendo. Título geral e curto, sem nome de cliente. Se for o mesmo caso de ja_anotado, copie o título igual. Se não houve, deixe vazio. Não invente erro. '
+    + '4) nao_consegui: o que ele pediu e você não conseguiu fazer. errei: o que ele corrigiu, ou erro seu que dá para ver relendo, sempre com licao: a regra prática para não repetir. Título geral e curto, sem nome de cliente. Se for o mesmo caso de ja_anotado, copie o título igual. Se não houve, deixe vazio. Não invente erro. '
     + '5) aprendi: o que está em ja_anotado e neste dia deu certo de verdade, com o título igual e, em licao, o que funcionou. Sem prova na conversa ou em o_que_foi_feito, deixe vazio. '
     + 'Na dúvida sobre um fato, deixe de fora.',
   resumo_da_semana: 'Trabalho interno: ninguém escreveu e nada será enviado. Junte os resumos destes dias em um só e chame manitinha_responder uma vez, com ficar_quieta, texto vazio e resumo_do_dia com até 700 letras: decisões, valores, datas e o que terminou ou ficou pendente. Só o que está nos resumos.',
@@ -189,6 +189,13 @@ async function lerAprendi(db, v, calada) {
 }
 const lerPontos = (v, campo) => lista(v, 5).map(p => { const titulo = semSegredo(curto(p?.titulo, 100), campo); if (titulo.length < 3) invalido(`${campo}.titulo`); return { titulo, detalhe: curto(p.detalhe, 300) }; });
 
+/** Erro sem licao nao ensina: ela relia o que errou, e nao o que fazer. */
+const lerErros = v => lerPontos(v, 'errei').map((p, i) => {
+  const licao = semSegredo(curto(lista(v, 5)[i]?.licao, 300), 'errei.licao');
+  if (licao.length < 8) invalido(`errei: falta licao em "${p.titulo}". Diga em uma frase o que vai fazer diferente da próxima vez e mande tudo de novo`);
+  return { ...p, licao };
+});
+
 /** Os campos de memoria da conversa do dono, com ou sem mensagem. `recibo`: o que ele ve que mudou. */
 export async function lerDoDono(db, args, { calada = false } = {}) {
   const assuntos = lerAssuntos(args), recibo = [];
@@ -208,7 +215,7 @@ export async function lerDoDono(db, args, { calada = false } = {}) {
     corrigir = { dia, texto };
     recibo.push(`✏️ *Corrigi o que lembrava de ${br(dia).slice(0, 5)}*`);
   }
-  return { recibo: recibo.join('\n'), campos: { ...(assuntos.length ? { assuntos } : {}), ...(corrigir ? { corrigir_resumo: corrigir } : {}), nao_consegui: lerPontos(args.nao_consegui, 'nao_consegui'), errei: lerPontos(args.errei, 'errei'), ...(aprendi.length ? { aprendi: aprendi.map(({ erro, ...a }) => a) } : {}) } };
+  return { recibo: recibo.join('\n'), campos: { ...(assuntos.length ? { assuntos } : {}), ...(corrigir ? { corrigir_resumo: corrigir } : {}), nao_consegui: lerPontos(args.nao_consegui, 'nao_consegui'), errei: lerErros(args.errei), ...(aprendi.length ? { aprendi: aprendi.map(({ erro, ...a }) => a) } : {}) } };
 }
 
 /** O aplicativo pode estar com a lista antiga de campos e mandar a lista como texto. */
@@ -257,7 +264,7 @@ export function conferirPromessa(args, { doDono, preparou, espera }) {
 
 // ── o que ela pode preencher ──
 
-const PONTOS = descricao => ({ type: 'array', maxItems: 5, description: descricao, items: { type: 'object', required: ['titulo'], additionalProperties: false, properties: { titulo: { type: 'string', maxLength: 100, description: 'Geral e curto, sem nome de cliente' }, detalhe: { type: 'string', maxLength: 300, description: 'O que aconteceu, em uma frase' } } } });
+const PONTOS = (descricao, mais = {}, pede = []) => ({ type: 'array', maxItems: 5, description: descricao, items: { type: 'object', required: ['titulo', ...pede], additionalProperties: false, properties: { titulo: { type: 'string', maxLength: 100, description: 'Geral e curto, sem nome de cliente' }, detalhe: { type: 'string', maxLength: 300, description: 'O que aconteceu, em uma frase' }, ...mais } } });
 export const CAMPOS_DA_NOITE = {
   ...CAMPOS_DE_GRAVAR,
   assuntos: {
@@ -272,7 +279,7 @@ export const CAMPOS_DA_NOITE = {
     },
   },
   nao_consegui: PONTOS('Só na conversa do Thiago: algo que ele pediu e você não conseguiu fazer. Aparece na tela Evolução, para ele corrigir'),
-  errei: PONTOS('Só na conversa do Thiago: um erro seu que ele apontou ou que você percebeu'),
+  errei: PONTOS('Só na conversa do Thiago: um erro seu que ele apontou ou que você percebeu', { licao: { type: 'string', maxLength: 300, description: 'A regra prática que você passa a seguir para não repetir' } }, ['licao']),
   aprendi: { type: 'array', maxItems: 8, description: 'Só na conversa do Thiago: ponto de sua_evolucao que você corrigiu ou que agora funcionou. Marca sozinho na tela Evolução. Só marque o que conferiu', items: { type: 'object', required: ['licao'], additionalProperties: false, properties: { id: { type: 'string', description: 'De sua_evolucao' }, titulo: { type: 'string', maxLength: 100, description: 'Igual ao anotado, se não tiver o id' }, licao: { type: 'string', maxLength: 300, description: 'O que funcionou, ou a regra prática que você passou a seguir' } } } },
   corrigir_resumo: { type: 'object', required: ['dia', 'texto'], additionalProperties: false, description: 'Só na conversa do Thiago, quando ele corrige o que você lembra de um dia: o dia e o resumo inteiro já corrigido', properties: { dia: { type: 'string', description: 'AAAA-MM-DD, de resumos_dos_dias' }, texto: { type: 'string', maxLength: 900 } } },
   sem_promessa: { type: 'boolean', description: 'Só depois de uma recusa por promessa: true se já estava registrado antes ou não era promessa' },
