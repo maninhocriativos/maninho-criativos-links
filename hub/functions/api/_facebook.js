@@ -12,6 +12,7 @@ import { pausaAtiva } from './_seguranca.js';
 
 export const PAGINAS = ['maninhocriativos', 'manitinhaa'];
 export const FORMATOS_FB = ['feed', 'story', 'reel', 'capa', 'perfil'];
+const MAX_VIDEO = 90 * 1024 * 1024;
 const CAMPOS_DO_WEBHOOK = 'messages,message_echoes';
 const FOTO_DO_ALBUM = /^https:\/\/crm\.maninhocriativos\.com\.br\/manitinha\/[a-z0-9-]+\.jpg$/;
 const PREFIXO = 'hub-midia/instagram/'; // pasta de passagem que já existe; a limpeza dela é do CRM
@@ -94,14 +95,39 @@ async function fotoEscondida(env, p, url) {
   return String(r.id);
 }
 
-/** O Facebook busca o vídeo no nosso endereço temporário. */
-async function mandarVideo(env, p, videoId, url) {
+/**
+ * O vídeo vai daqui para o Facebook, nunca por endereço para ele buscar: a Cloudflare põe no robots.txt do domínio um bloqueio
+ * ao robô da Meta (meta-externalagent), e em 2026-12-31 o Facebook recusou dois vídeos por isso.
+ */
+async function videoGuardado(env, dados) {
+  if (!String(dados.chave || '').startsWith(PREFIXO)) throw new HttpError(403, 'Arquivo fora da pasta de publicação.');
+  const arquivo = await env.MIDIA.get(dados.chave);
+  if (!arquivo) throw new HttpError(404, 'O vídeo não está mais guardado. Nada foi publicado.');
+  if (arquivo.size > MAX_VIDEO) throw new HttpError(413, 'O vídeo passa de 90 MB. Mande um menor. Nada foi publicado.');
+  return arquivo.arrayBuffer();
+}
+async function mandarVideo(env, p, videoId, dados) {
+  const corpo = await videoGuardado(env, dados);
   let r;
   try {
-    r = await (env.FETCH || fetch)(`https://rupload.facebook.com/video-upload/${versaoGraph(p.graphVersion)}/${encodeURIComponent(videoId)}`, { method: 'POST', headers: { Authorization: `OAuth ${p.token}`, file_url: url } });
+    r = await (env.FETCH || fetch)(`https://rupload.facebook.com/video-upload/${versaoGraph(p.graphVersion)}/${encodeURIComponent(videoId)}`, { method: 'POST', headers: { Authorization: `OAuth ${p.token}`, offset: '0', file_size: String(corpo.byteLength), 'Content-Type': 'application/octet-stream' }, body: corpo });
   } catch { throw new HttpError(502, 'O Facebook não respondeu ao receber o vídeo. Nada foi publicado.'); }
   const lido = await r.json().catch(() => null);
   if (!r.ok || lido?.success !== true) throw new HttpError(422, `O Facebook não aceitou o vídeo: ${limparParaLog(lido?.error?.message || lido?.debug_info?.message || r.status)}. Nada foi publicado.`);
+}
+
+/** Vídeo no feed: o arquivo inteiro num pedido só. */
+async function videoNoFeed(env, p, dados, campos) {
+  const forma = new FormData();
+  for (const [k, v] of Object.entries(campos)) forma.set(k, String(v));
+  forma.set('source', new Blob([await videoGuardado(env, dados)], { type: 'video/mp4' }), 'video.mp4');
+  let r;
+  try {
+    r = await (env.FETCH || fetch)(`https://graph-video.facebook.com/${versaoGraph(p.graphVersion)}/${p.paginaId}/videos`, { method: 'POST', headers: { Authorization: `Bearer ${p.token}` }, body: forma });
+  } catch { throw Object.assign(new HttpError(502, 'O Facebook não respondeu ao receber o vídeo.'), { incerto: true }); }
+  const lido = await r.json().catch(() => null);
+  if (!r.ok || !lido?.id) throw new HttpError(422, `O Facebook não aceitou o vídeo: ${limparParaLog(lido?.error?.message || r.status)}.`);
+  return String(lido.id);
 }
 
 /**
@@ -127,15 +153,14 @@ export async function publicarNaPagina(env, perfil, dados, { esperar, anterior, 
     const rota = `/${p.paginaId}/${formato === 'reel' ? 'video_reels' : 'video_stories'}`;
     let videoId = anterior?.enviada ? String(anterior.preparada) : '', postId = anterior?.enviada ? String(anterior.post_id || '') : '';
     if (!videoId && formato === 'feed') {
-      // O Facebook busca o arquivo depois de responder: ele só pode ser apagado quando o vídeo ficar pronto.
-      videoId = String((await noAr(`/${p.paginaId}/videos`, { file_url: await enderecoDoArquivo(env, p, dados), description: texto }))?.id || '');
-      if (!videoId) throw new HttpError(422, 'O Facebook não confirmou a publicação do vídeo.');
+      await anotar({ publicando: true });
+      videoId = await videoNoFeed(env, p, dados, { description: texto });
       await anotar({ preparada: videoId, enviada: true });
     } else if (!videoId) {
       const inicio = await naPagina(env, p, 'POST', rota, { upload_phase: 'start' });
       videoId = String(inicio?.video_id || '');
       if (!videoId) throw new HttpError(502, 'O Facebook não abriu o envio do vídeo. Nada foi publicado.');
-      await mandarVideo(env, p, videoId, await enderecoDoArquivo(env, p, dados));
+      await mandarVideo(env, p, videoId, dados);
       const fim = await noAr(rota, { video_id: videoId, upload_phase: 'finish', ...(formato === 'reel' ? { video_state: 'PUBLISHED', description: texto } : {}), ...(ia ? { is_ai_generated: true } : {}) });
       if (fim?.success !== true) throw new HttpError(422, 'O Facebook não confirmou a publicação do vídeo.');
       postId = String(fim.post_id || '');
@@ -161,6 +186,14 @@ export async function publicarNaPagina(env, perfil, dados, { esperar, anterior, 
 export async function ensaiarPagina(env, perfil, dados) {
   const p = await acessoDaPagina(env, perfil), { app_id: appId } = await configMeta(env), { valor: segredo } = await segredoDoApp(env);
   const { data } = await chamarGraph(env, { caminho: '/debug_token', token: `${appId}|${segredo}`, graphVersion: p.graphVersion, params: { input_token: p.token } });
+  if (dados.video) {
+    // Reel: abre e manda, sem concluir, então nunca vai ao ar. Feed: nasce escondido e é apagado.
+    const video = String((await naPagina(env, p, 'POST', `/${p.paginaId}/video_reels`, { upload_phase: 'start' }))?.video_id || '');
+    await mandarVideo(env, p, video, dados);
+    const escondido = await videoNoFeed(env, p, dados, { published: false }), sumiu = [];
+    for (const id of [video, escondido]) sumiu.push(await naPagina(env, p, 'DELETE', `/${id}`).then(r => r?.success === true, () => false));
+    return { pagina: p.nome, reel_aceito: true, feed_aceito: true, apagados: sumiu, ids: [video, escondido] };
+  }
   const foto = await fotoEscondida(env, p, await enderecoDoArquivo(env, p, dados));
   const apagada = await naPagina(env, p, 'DELETE', `/${foto}`).then(r => r?.success === true, () => false);
   return { pagina: p.nome, permissoes: data?.scopes || [], foto_aceita: true, foto_apagada: apagada, ...(apagada ? {} : { foto_id: foto }) };

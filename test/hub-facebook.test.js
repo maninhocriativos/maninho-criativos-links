@@ -15,7 +15,7 @@ async function cenario(meta = () => null) {
   const env = ambienteDeTeste({ extra: { ADMIN_EMAIL: DONO } }), chamadas = [], r2 = new Map();
   env.MIDIA = { get: async k => (r2.has(k) ? { arrayBuffer: async () => r2.get(k), body: r2.get(k), size: r2.get(k).byteLength } : null), put: async (k, v) => { r2.set(k, v); }, delete: async k => { r2.delete(k); } };
   env.FETCH = async (url, o = {}) => {
-    const u = new URL(url), c = { host: u.host, metodo: o.method || 'GET', caminho: u.pathname.replace(/^\/v[\d.]+/, ''), params: Object.fromEntries(u.searchParams), corpo: o.body ? JSON.parse(o.body) : null, auth: o.headers?.Authorization || '', headers: o.headers };
+    const u = new URL(url), c = { host: u.host, metodo: o.method || 'GET', caminho: u.pathname.replace(/^\/v[\d.]+/, ''), params: Object.fromEntries(u.searchParams), corpo: typeof o.body === 'string' ? JSON.parse(o.body) : o.body ?? null, auth: o.headers?.Authorization || '', headers: o.headers };
     chamadas.push(c);
     const r = meta(c, chamadas);
     if (r instanceof Response) return r;
@@ -187,4 +187,17 @@ test('comentários da Página: guarda só os dos outros, uma vez, some o apagado
   assert.equal((await responder()).r.resposta_id, 'c9'); assert.match((await responder()).erro, /já foi respondido/); assert.equal((await responder({ de_novo: true })).situacao, 'feito');
   lista = lista.filter(x => x.id !== '900_1_2'); await c.fazer('fotos', 'maninhocriativos', { acao: 'comentarios' });
   assert.deepEqual(await ver(), [['900_1_1', 'Bia', 1], ['900_1_4', 'Bia', 1]]);
+});
+
+test('vídeo: vai o arquivo, nunca um endereço para o Facebook buscar; o ensaio não conclui nem deixa nada', async () => {
+  const c = await cenario(x => (x.host === 'rupload.facebook.com' ? { success: true } : x.corpo?.upload_phase === 'start' ? { video_id: 'v1' } : x.corpo?.upload_phase === 'finish' ? { success: true, post_id: 'pp' } : x.params.fields === 'status' ? { status: { video_status: 'ready' } } : /\/videos$/.test(x.caminho) ? { id: 'v2' } : null));
+  const v = { video: true, chave: 'hub-midia/instagram/v.mp4' }, por = () => c.r2.set(v.chave, JPG);
+  por(); await c.fazer('publicar', 'maninhocriativos', { ...v, formato: 'reel', legenda: 'v' });
+  const envio = c.chamadas.find(x => x.host === 'rupload.facebook.com');
+  assert.equal(envio.corpo.byteLength, 6); assert.equal(envio.headers.file_size, '6'); assert.equal(envio.headers.offset, '0'); assert.equal(envio.headers.file_url, undefined);
+  por(); await c.fazer('publicar', 'maninhocriativos', { ...v, formato: 'feed', legenda: 'Oi' });
+  const feed = c.chamadas.find(x => /\/videos$/.test(x.caminho)); assert.equal(feed.auth, 'Bearer tk-900'); assert.equal(feed.corpo.get('description'), 'Oi'); assert.equal(feed.corpo.get('source').size, 6); assert.equal(feed.corpo.get('file_url'), null);
+  c.r2.clear(); assert.match((await c.fazer('publicar', 'maninhocriativos', { ...v, formato: 'reel' })).erro, /não está mais guardado/);
+  por(); c.chamadas.length = 0; const e = await c.fazer('fotos', 'maninhocriativos', { acao: 'ensaiar', ...v });
+  assert.equal(e.situacao, 'feito', e.erro); assert.deepEqual(e.r.apagados, [true, true]); assert.ok(!c.chamadas.some(x => x.corpo?.upload_phase === 'finish')); assert.equal(c.chamadas.find(x => /\/videos$/.test(x.caminho)).corpo.get('published'), 'false');
 });
