@@ -4,6 +4,7 @@
 // Quem pede e grava e o CRM (functions/api/_lib/memoria.ts). Tudo preso ao telefone do pedido: a memoria do dono nunca
 // entra em conversa de cliente. As tabelas vem da migracao 0036 do CRM; sem elas, a leitura sai do mesmo jeito.
 
+import { naPagina } from './manitinha-posts.js';
 import { CAMPOS_DE_GRAVAR } from './manitinha-gravar.js';
 import { lerConheci, RELER, sobreEle } from './manitinha-nos-dois.js';
 import { McpError, oneOf, requireText } from './_shared.js';
@@ -80,7 +81,7 @@ export async function memoriaDoDono(env, phone, agora = Date.now()) {
     ...(semanas.length ? { resumos_das_semanas: semanas.map(r => ({ semana_de: r.dia, resumo: r.texto })) } : {}),
     ...(abertos.length ? { assuntos: abertos } : {}),
     o_que_foi_feito: feito.length ? { orientacao: 'Registro do sistema, últimos 7 dias, do mais novo ao mais antigo. Ação que não está aqui não foi feita: não diga que fez. Mais antigo, procure.', lista: feito } : 'Nenhuma ação registrada nos últimos 7 dias.',
-    ...(posts.length ? { posts_agendados: posts.map(p => ({ id: p.id, sai_em: local(Date.parse(p.quando)), perfil: `@${p.perfil}`, formato: p.formato, o_que: p.descricao })) } : {}),
+    ...(posts.length ? { posts_agendados: posts.map(p => ({ id: p.id, sai_em: local(Date.parse(p.quando)), perfil: naPagina(p.perfil), formato: p.formato, o_que: p.descricao })) } : {}),
     ...evolucao,
   };
 }

@@ -26,6 +26,7 @@ export const LEITURAS = [
   { tool: 'ler.instagram.direct', rotulo: 'Ver o Direct do Instagram', area: CRM, ferramentas: [] },
   { tool: 'ler.instagram.fotos', rotulo: 'Ver as publicações do Instagram', area: CRM, ferramentas: [] },
   { tool: 'ler.instagram.comentarios', rotulo: 'Ver os comentários do Instagram', area: CRM, ferramentas: [] },
+  { tool: 'ler.facebook', rotulo: 'Ver a Página do Facebook e o Messenger', area: CRM, ferramentas: [] },
   { tool: 'ler.anuncios', rotulo: 'Ver as suas campanhas de anúncio', area: CRM, ferramentas: [] },
   { tool: 'ler.google.drive', rotulo: 'Ver o seu Google Drive (só a Manitinha, a seu pedido)', area: CRM, ferramentas: [] },
   { tool: 'ler.crm.consulta', rotulo: 'Fazer pesquisas livres nos dados', area: CRM, ferramentas: ['crm_esquema_banco', 'crm_consultar_banco'] },

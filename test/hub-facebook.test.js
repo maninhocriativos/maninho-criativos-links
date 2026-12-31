@@ -1,0 +1,167 @@
+// Página do Facebook e Messenger. As respostas da Meta são simuladas; nada sai para a rede.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { onRequestPost as webhook } from '../hub/functions/api/webhooks/meta/facebook.js';
+import { onRequestGet as caixa, onRequestPost as ligar } from '../hub/functions/api/facebook/conversas.js';
+import { onRequestGet as mensagens, onRequestPost as responder } from '../hub/functions/api/facebook/conversas/[id]/mensagens.js';
+import { onRequestPost as mandarMidia } from '../hub/functions/api/facebook/conversas/[id]/midia.js';
+import { onRequestGet as midia } from '../hub/functions/api/facebook/midia/[id].js';
+import { executarPedido } from '../hub/functions/api/_pedidos.js';
+import { ambienteDeTeste, assinar, configurarApp, criarAutorizacao, criarSessao, pedido } from './helpers/hub-ambiente.mjs';
+
+const DONO = 'dono@teste.com', SEGREDO = 'segredo-de-teste-abcdef', JPG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0]).buffer;
+async function cenario(meta = () => null) {
+  const env = ambienteDeTeste({ extra: { ADMIN_EMAIL: DONO } }), chamadas = [], r2 = new Map();
+  env.MIDIA = { get: async k => (r2.has(k) ? { arrayBuffer: async () => r2.get(k), body: r2.get(k), size: r2.get(k).byteLength } : null), put: async (k, v) => { r2.set(k, v); }, delete: async k => { r2.delete(k); } };
+  env.FETCH = async (url, o = {}) => {
+    const u = new URL(url), c = { host: u.host, metodo: o.method || 'GET', caminho: u.pathname.replace(/^\/v[\d.]+/, ''), params: Object.fromEntries(u.searchParams), corpo: o.body ? JSON.parse(o.body) : null, auth: o.headers?.Authorization || '', headers: o.headers };
+    chamadas.push(c);
+    const r = meta(c, chamadas);
+    if (r instanceof Response) return r;
+    if (r) return new Response(JSON.stringify(r.corpo ?? r), { status: r.status || 200 });
+    if (c.caminho === '/me/accounts') return new Response(JSON.stringify({ data: [
+      { id: '900', name: 'Maninho Criativos', link: 'https://www.facebook.com/m', access_token: 'tk-900', instagram_business_account: { username: 'maninhocriativos' } },
+      { id: '901', name: 'Manitinha', access_token: 'tk-901', instagram_business_account: { username: 'ManitinhaA' } },
+      { id: '999', name: 'Outra', access_token: 'tk-999', instagram_business_account: { username: 'outra' } }] }));
+    return new Response(JSON.stringify({ success: true }));
+  };
+  await configurarApp(env);
+  const interna = (await env.DB.prepare("SELECT id FROM hub_companies WHERE slug = 'maninho-criativos'").first()).id;
+  await criarAutorizacao(env, { companyId: interna, portfolio: 'usuario-do-sistema', token: 'chave-do-sistema' });
+  await env.DB.prepare("UPDATE hub_authorizations SET app_slug = 'anuncios'").run();
+  const sessao = await criarSessao(env, { email: DONO, papelPlataforma: 'plataforma', empresaAtiva: interna });
+  const chamar = async (rota, metodo = 'GET', corpo, params = {}, s = sessao) => { const r = await rota({ request: pedido('/x', { metodo, corpo, sessao: s }), env, params }); return { status: r.status, dados: await r.json() }; };
+  let n = 0;
+  const fazer = async (tipo, perfil, dados) => {
+    const id = `00000000-0000-4000-9000-${String(++n).padStart(12, '0')}`;
+    await env.DB.prepare('INSERT INTO hub_pedidos (id, tipo, perfil, dados) VALUES (?, ?, ?, ?)').bind(id, tipo, `facebook/${perfil}`, JSON.stringify(dados)).run();
+    const situacao = await executarPedido(env, id, { esperar: async () => {} }), p = await env.DB.prepare('SELECT * FROM hub_pedidos WHERE id = ?').bind(id).first();
+    return { id, situacao, erro: p.erro, r: JSON.parse(p.resultado || 'null') };
+  };
+  const chegar = async (messaging, { assinatura, pagina = '900' } = {}) => {
+    const corpo = JSON.stringify({ object: 'page', entry: [{ id: pagina, messaging }] });
+    return webhook({ request: new Request('https://hub.teste/w', { method: 'POST', body: corpo, headers: { 'X-Hub-Signature-256': assinatura ?? await assinar(SEGREDO, corpo) } }), env });
+  };
+  return { env, chamadas, r2, chamar, fazer, chegar, interna, sessao };
+}
+const msg = (message, { de = 'p1', para = '900', quando = Date.now() } = {}) => ({ sender: { id: de }, recipient: { id: para }, timestamp: quando, message });
+
+test('ligar: só as duas Páginas, com o token de cada uma, e o motivo aparece quando a Meta recusa', async () => {
+  let recusar = false;
+  const c = await cenario(x => (recusar && x.caminho === '/901/subscribed_apps' ? { status: 400, corpo: { error: { message: 'sem pages_messaging' } } } : null));
+  let r = await c.chamar(ligar, 'POST', {});
+  assert.deepEqual(r.dados.paginas.map(p => [p.perfil, p.recebendo]), [['maninhocriativos', true], ['manitinhaa', true]]);
+  const app = c.chamadas.find(x => x.caminho === '/1234567890/subscriptions');
+  assert.equal(app.corpo.object, 'page'); assert.equal(app.corpo.callback_url, 'https://hub.teste/api/webhooks/meta/facebook');
+  assert.deepEqual(c.chamadas.filter(x => /subscribed_apps/.test(x.caminho)).map(x => [x.caminho, x.auth]), [['/900/subscribed_apps', 'Bearer tk-900'], ['/901/subscribed_apps', 'Bearer tk-901']]);
+  recusar = true;
+  r = await c.chamar(ligar, 'POST', {});
+  assert.match(r.dados.paginas[1].erro, /pages_messaging/); assert.equal(r.dados.paginas[0].recebendo, true);
+  const banco = JSON.stringify((await c.env.DB.prepare('SELECT * FROM hub_fb_paginas').all()).results) + JSON.stringify((await c.env.DB.prepare('SELECT * FROM hub_audit').all()).results) + JSON.stringify(r.dados);
+  assert.doesNotMatch(banco, /tk-9|chave-do-sistema/, 'token nunca sai nem é guardado');
+});
+
+test('webhook: assinatura primeiro, repetido não dobra, foto é baixada e o nome é buscado', async () => {
+  const c = await cenario(x => (x.host === 'cdn.fb' ? new Response(JPG, { headers: { 'content-type': 'image/jpeg' } }) : x.caminho === '/p1' ? { first_name: 'Ana', last_name: 'Lima' } : null));
+  await c.chamar(ligar, 'POST', {});
+  assert.equal((await c.chegar([msg({ mid: 'a', text: 'x' })], { assinatura: 'sha256=00' })).status, 401);
+  const lote = [msg({ mid: 'm1', text: 'Oi, tudo bem?' }), msg({ mid: 'm2', text: 'olha', attachments: [{ type: 'image', payload: { url: 'https://cdn.fb/1.jpg' } }, { type: 'image', payload: { url: 'https://cdn.fb/2.jpg' } }] }), msg({ mid: 'z', text: 'de fora' }, { para: '555' }), { sender: { id: 'p1' }, recipient: { id: '900' }, read: { watermark: 1 } }];
+  for (let i = 0; i < 2; i++) assert.equal((await c.chegar(lote)).status, 200);
+  const { dados } = await c.chamar(caixa);
+  assert.equal(dados.conversas.length, 1);
+  const [conversa] = dados.conversas;
+  assert.equal(conversa.participante, 'Ana Lima'); assert.equal(conversa.nao_lidas, 3); assert.equal(conversa.conta.nome, 'Maninho Criativos'); assert.equal(conversa.pode_responder, true);
+  const lidas = (await c.chamar(mensagens, 'GET', undefined, { id: conversa.id })).dados.mensagens;
+  assert.deepEqual(lidas.map(m => [m.texto, m.midia_tipo, m.midia_status, m.tipo]), [['Oi, tudo bem?', '', '', 'texto'], ['olha', 'imagem', 'guardada', 'imagem'], ['', 'imagem', 'guardada', 'imagem']]);
+  assert.equal((await c.chamar(caixa)).dados.conversas[0].nao_lidas, 0);
+  const arquivo = await midia({ request: pedido('/x', { sessao: c.sessao }), env: c.env, params: { id: String(lidas[1].id) } });
+  assert.equal(arquivo.status, 200); assert.equal(arquivo.headers.get('Content-Type'), 'image/jpeg');
+  assert.equal((await midia({ request: pedido('/x'), env: c.env, params: { id: String(lidas[1].id) } })).status, 401);
+});
+
+test('responder: sai uma vez pela Página que recebeu, o eco não duplica e fora de 24 horas não sai', async () => {
+  let n = 0;
+  const c = await cenario(x => (/\/messages$/.test(x.caminho) ? { message_id: `out${++n}` } : null));
+  await c.chamar(ligar, 'POST', {});
+  await c.chegar([msg({ mid: 'm1', text: 'Oi' }, { para: '901' })]);
+  const id = (await c.chamar(caixa)).dados.conversas[0].id, envios = () => c.chamadas.filter(x => /\/messages$/.test(x.caminho));
+  assert.equal((await c.chamar(responder, 'POST', { texto: 'Olá!' }, { id })).status, 200);
+  assert.deepEqual([envios()[0].caminho, envios()[0].auth, envios()[0].corpo], ['/901/messages', 'Bearer tk-901', { recipient: { id: 'p1' }, messaging_type: 'RESPONSE', message: { text: 'Olá!' } }]);
+  await c.chegar([{ ...msg({ mid: 'out1', text: 'Olá!', is_echo: true }), sender: { id: '901' }, recipient: { id: 'p1' } }]);
+  assert.equal((await c.chamar(mensagens, 'GET', undefined, { id })).dados.mensagens.length, 2);
+  // Pelo conector: Página errada não envia; foto leva o texto depois.
+  assert.match((await c.fazer('direct', 'maninhocriativos', { conversa_id: id, texto: 'x' })).erro, /não encontrada/);
+  c.r2.set('hub-midia/instagram/f.jpg', JPG);
+  assert.equal((await c.fazer('direct', 'manitinhaa', { conversa_id: id, texto: 'Olha', chave: 'hub-midia/instagram/f.jpg' })).situacao, 'feito');
+  assert.deepEqual(envios().slice(1).map(x => x.corpo.message.attachment?.type ?? x.corpo.message.text), ['image', 'Olha']);
+  assert.match((await c.fazer('direct', 'manitinhaa', { conversa_id: id, texto: 'x', falar: true })).erro, /não ficou pronto/);
+  // Pela tela, com arquivo.
+  const envio = new Request('https://hub.teste/x', { method: 'POST', body: JPG, headers: { ...Object.fromEntries(pedido('/x', { metodo: 'POST', corpo: {}, sessao: c.sessao }).headers), 'content-type': 'image/jpeg', 'content-length': '6' } });
+  assert.equal((await mandarMidia({ request: envio, env: c.env, params: { id: String(id) } })).status, 200);
+  await c.env.DB.prepare("UPDATE hub_fb_conversas SET ultima_entrada_em = datetime('now', '-25 hours')").run();
+  const antes = envios().length;
+  assert.equal((await c.chamar(responder, 'POST', { texto: 'tarde' }, { id })).status, 409);
+  assert.equal(envios().length, antes);
+  assert.equal((await c.chamar(responder, 'POST', { texto: 'x' }, { id: 77 })).status, 404);
+});
+
+test('publicar: cada formato no caminho certo, e capa e perfil não passam pelo feed', async () => {
+  const c = await cenario(x => (x.host === 'rupload.facebook.com' ? { success: true } : x.corpo?.upload_phase === 'start' ? { video_id: 'v1' } : x.corpo?.upload_phase === 'finish' ? { success: true, post_id: 'pp' } : x.params.fields === 'status' ? { corpo: { status: { video_status: 'ready' } } }
+    : /\/photos$/.test(x.caminho) ? { id: 'f1', post_id: '900_1' } : /\/(feed|videos|photo_stories)$/.test(x.caminho) ? { id: '900_2', post_id: '900_3' } : x.params.fields === 'permalink_url' ? { permalink_url: '/900/posts/1' } : null));
+  const feitas = () => c.chamadas.filter(x => x.metodo === 'POST').map(x => x.caminho), limpar = () => { c.chamadas.length = 0; };
+  const foto = 'https://crm.maninhocriativos.com.br/manitinha/praia-1.jpg';
+  const casos = [
+    [{ formato: 'feed', legenda: 'Só texto' }, ['/900/feed']], [{ formato: 'feed', legenda: 'Oi', url: foto }, ['/900/photos']], [{ formato: 'story', url: foto }, ['/900/photos', '/900/photo_stories']],
+    [{ formato: 'capa', url: foto }, ['/900/photos', '/900']], [{ formato: 'perfil', url: foto }, ['/900/picture']],
+    [{ formato: 'feed', video: true, chave: 'hub-midia/instagram/v.mp4', legenda: 'v' }, ['/900/videos']],
+    [{ formato: 'reel', video: true, chave: 'hub-midia/instagram/v.mp4', legenda: 'v' }, ['/900/video_reels', '/video-upload/v27.0/v1', '/900/video_reels']],
+    [{ formato: 'story', video: true, chave: 'hub-midia/instagram/v.mp4' }, ['/900/video_stories', '/video-upload/v27.0/v1', '/900/video_stories']],
+  ];
+  for (const [dados, caminhos] of casos) {
+    limpar(); c.r2.set('hub-midia/instagram/v.mp4', JPG);
+    const f = await c.fazer('publicar', 'maninhocriativos', dados);
+    assert.equal(f.situacao, 'feito', f.erro);
+    assert.deepEqual(feitas().map(x => x.replace(/v\d+\.\d+/, 'v27.0')), caminhos, JSON.stringify(dados));
+    if (dados.formato === 'capa') assert.equal(c.chamadas.find(x => x.caminho === '/900/photos').corpo.published, false);
+    if (dados.formato === 'reel') { const fim = c.chamadas.find(x => x.corpo?.upload_phase === 'finish'); assert.equal(fim.corpo.is_ai_generated, true); assert.equal(fim.corpo.description, 'v'); }
+  }
+  for (const [perfil, dados] of [['maninhocriativos', { formato: 'reel', url: foto }], ['maninhocriativos', { formato: 'capa' }], ['maninhocriativos', { formato: 'feed' }], ['maninhocriativos', { url: 'https://mal.com/a.jpg' }], ['maninhocriativos', { chave: 'outra/a.jpg' }], ['outra', { legenda: 'x' }]]) {
+    limpar(); assert.equal((await c.fazer('publicar', perfil, dados)).situacao, 'erro', JSON.stringify(dados)); assert.deepEqual(feitas(), []);
+  }
+});
+
+test('publicar nunca sai duas vezes: sem resposta fica incerto, e vídeo aceito só é acompanhado', async () => {
+  let cair = true, pronto = false;
+  const c = await cenario(x => {
+    if (x.caminho === '/900/feed' && cair) throw new Error('rede');
+    return x.host === 'rupload.facebook.com' ? { success: true } : x.corpo?.upload_phase === 'start' ? { video_id: 'v1' } : x.params.fields === 'status' ? { corpo: { status: { video_status: pronto ? 'ready' : 'processing' } } } : null;
+  });
+  const f = await c.fazer('publicar', 'maninhocriativos', { legenda: 'oi' });
+  assert.equal(f.situacao, 'incerto');
+  assert.equal(await executarPedido(c.env, f.id, { esperar: async () => {} }), null);
+  c.r2.set('hub-midia/instagram/v.mp4', JPG);
+  const v = await c.fazer('publicar', 'maninhocriativos', { formato: 'reel', video: true, chave: 'hub-midia/instagram/v.mp4' });
+  assert.equal(v.situacao, 'fazendo'); assert.equal(v.r.enviada, true);
+  pronto = true;
+  await c.env.DB.prepare("UPDATE hub_pedidos SET atualizado_em = datetime('now', '-1 minutes') WHERE id = ?").bind(v.id).run();
+  assert.equal(await executarPedido(c.env, v.id, { esperar: async () => {} }), 'feito');
+  assert.equal(c.chamadas.filter(x => x.corpo?.upload_phase === 'finish').length, 1);
+});
+
+test('ver a Página e responder comentário', async () => {
+  const c = await cenario(x => (x.caminho === '/900/posts' ? { data: [{ id: '900_1', message: 'Post', reactions: { summary: { total_count: 4 } }, comments: { summary: { total_count: 1 }, data: [{ id: '900_1_7', message: 'Lindo', from: { id: '5', name: 'Bia' } }] } }] } : x.params.fields?.startsWith('followers') ? { followers_count: 10 } : /comments$/.test(x.caminho) ? { id: 'c9' } : null));
+  const v = await c.fazer('fotos', 'maninhocriativos', {});
+  assert.equal(v.r.seguidores, 10); assert.equal(v.r.publicacoes[0].comentarios[0].comentario_id, '900_1_7');
+  assert.equal((await c.fazer('publicar', 'maninhocriativos', { acao: 'responder_comentario', comentario_id: '900_1_7', texto: 'Obrigada!' })).r.resposta_id, 'c9');
+  assert.equal((await c.fazer('publicar', 'maninhocriativos', { acao: 'responder_comentario', comentario_id: '../me', texto: 'x' })).situacao, 'erro');
+});
+
+test('sem chave a tela diz o que falta, e quem não é o dono não entra', async () => {
+  const c = await cenario();
+  await c.env.DB.prepare("UPDATE hub_authorizations SET status = 'revogado'").run();
+  const r = await c.chamar(ligar, 'POST', {});
+  assert.equal(r.status, 409); assert.match(r.dados.error, /Trocar a chave/);
+  const outro = await criarSessao(c.env, { email: 'x@teste.com', papelPlataforma: 'plataforma', empresaAtiva: c.interna });
+  assert.equal((await c.chamar(caixa, 'GET', undefined, {}, outro)).status, 403);
+});

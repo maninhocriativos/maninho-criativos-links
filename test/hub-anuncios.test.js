@@ -105,7 +105,9 @@ test('chave do usuário do sistema: só entra com permissão de anúncios, cifra
   assert.equal((await chamar(tela, c)).dados.autorizado, false);
   for (let i = 0; i < 2; i += 1) {
     c.env.enfileirar(debug(['ads_read', 'ads_management']), { teste: u => u.includes('/me/assigned_ad_accounts'), corpo: { data: CONTAS } });
-    assert.deepEqual((await chamar(ligar, c, 'POST', { chave: CHAVE })).dados, { guardada: true, contas: 2 });
+    const { facebook, ...resto } = (await chamar(ligar, c, 'POST', { chave: CHAVE })).dados;
+    assert.deepEqual(resto, { guardada: true, contas: 2 });
+    assert.ok(facebook.erro, 'sem alcançar as Páginas a chave entra do mesmo jeito, e o motivo volta');
   }
   const { dados } = await chamar(tela, c);
   assert.deepEqual(dados.escolher.map(x => x.id), ['111222', '999888']);

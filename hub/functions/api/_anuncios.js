@@ -88,7 +88,7 @@ export async function contasLigadas(env, companyId, ambiente) {
   return results || [];
 }
 
-const abrirToken = (env, a) => decifrar(env, { cifra: a.token_cifra, iv: a.token_iv, versao_chave: a.token_versao_chave, aad: a.token_aad }, contextoDoToken(a));
+export const abrirToken = (env, a) => decifrar(env, { cifra: a.token_cifra, iv: a.token_iv, versao_chave: a.token_versao_chave, aad: a.token_aad }, contextoDoToken(a));
 
 /** Liga pelo número: confere com a Meta em cada autorização de anúncios DESTA empresa. */
 export async function contaPeloNumero(env, { id, companyId, ambiente, graphVersion }) {

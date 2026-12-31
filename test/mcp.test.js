@@ -293,7 +293,7 @@ test('cada ferramenta de escrita tem um executor correspondente', () => {
     assert.equal(typeof EXECUTORS[executor], 'function', `sem executor para ${executor}`);
   }
   // Estas so existem na porta da Manitinha.
-  const daManitinha = ['crm.anuncios.criar', 'crm.anuncios.pausar', 'crm.anuncios.mudar', 'crm.anuncios.limites', 'crm.anuncios.editar', 'crm.anuncios.publico', 'crm.manitinha.aprender', 'crm.manitinha.regra', 'crm.reuniao.marcar', 'crm.reuniao.remarcar', 'crm.reuniao.cancelar', 'crm.email.enviar', 'crm.instagram.publicar', 'crm.instagram.desmarcar', 'crm.cobranca.retomar', 'crm.instagram.comentar', 'crm.instagram.responder', 'crm.manitinha.conversa', 'crm.manitinha.vigia', 'crm.sistema.ajustar', 'crm.sistema.permissao', 'crm.erro.resolver'];
+  const daManitinha = ['crm.facebook.publicar', 'crm.facebook.responder', 'crm.facebook.comentar', 'crm.anuncios.criar', 'crm.anuncios.pausar', 'crm.anuncios.mudar', 'crm.anuncios.limites', 'crm.anuncios.editar', 'crm.anuncios.publico', 'crm.manitinha.aprender', 'crm.manitinha.regra', 'crm.reuniao.marcar', 'crm.reuniao.remarcar', 'crm.reuniao.cancelar', 'crm.email.enviar', 'crm.instagram.publicar', 'crm.instagram.desmarcar', 'crm.cobranca.retomar', 'crm.instagram.comentar', 'crm.instagram.responder', 'crm.manitinha.conversa', 'crm.manitinha.vigia', 'crm.sistema.ajustar', 'crm.sistema.permissao', 'crm.erro.resolver'];
   assert.deepEqual(Object.keys(EXECUTORS).sort(), [...new Set(Object.values(ferramentasDeEscrita)), ...daManitinha].sort());
 });
 

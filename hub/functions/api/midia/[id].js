@@ -6,7 +6,7 @@
 
 import { errorResponse, integer, json } from '../../../../functions/api/_utils.js';
 import { ambienteAtual, ehProprietario, empresaInterna, exigirSessao } from '../_hub.js';
-import { ABRE_NA_TELA, extensaoPorMime, ler } from '../_midia.js';
+import { servirArquivo } from '../_midia.js';
 
 export async function onRequestGet({ request, env, params }) {
   try {
@@ -31,40 +31,6 @@ export async function onRequestGet({ request, env, params }) {
     if (!linha || !podeVer) {
       return json({ error: 'Arquivo não encontrado' }, 404);
     }
-    if (linha.midia_status !== 'guardada' || !linha.midia_chave) {
-      return json({ error: 'Arquivo ainda não disponível', estado: linha.midia_status || 'ausente' }, 409);
-    }
-
-    const faixa = request.headers.get('Range');
-    const objeto = await ler(env, linha.midia_chave);
-    const mime = linha.midia_mime || objeto.httpMetadata?.contentType || 'application/octet-stream';
-
-    const abre = ABRE_NA_TELA.test(mime), nome = linha.midia_nome || `arquivo-${mensagemId}.${extensaoPorMime(mime)}`;
-    const cabecalhos = {
-      'Content-Type': abre ? mime : 'application/octet-stream',
-      'Content-Security-Policy': "default-src 'none'; sandbox",
-      // Mídia de conversa não entra em cache compartilhado.
-      'Cache-Control': 'private, max-age=600',
-      'Accept-Ranges': 'bytes',
-      // O arquivo é exibido, nunca executado.
-      'Content-Disposition': abre ? 'inline' : `attachment; filename*=UTF-8''${encodeURIComponent(nome).replace(/['()*]/g, '_')}`,
-      'X-Content-Type-Options': 'nosniff',
-    };
-
-    if (faixa) {
-      const encontrado = faixa.match(/bytes=(\d*)-(\d*)/);
-      const total = objeto.size;
-      const inicio = encontrado?.[1] ? Number(encontrado[1]) : 0;
-      const fim = encontrado?.[2] ? Number(encontrado[2]) : total - 1;
-      if (inicio < total && fim >= inicio) {
-        const parcial = await env.MIDIA.get(linha.midia_chave, { range: { offset: inicio, length: fim - inicio + 1 } });
-        return new Response(parcial.body, {
-          status: 206,
-          headers: { ...cabecalhos, 'Content-Range': `bytes ${inicio}-${fim}/${total}`, 'Content-Length': String(fim - inicio + 1) },
-        });
-      }
-    }
-
-    return new Response(objeto.body, { headers: { ...cabecalhos, 'Content-Length': String(objeto.size) } });
+    return await servirArquivo(request, env, linha, mensagemId);
   } catch (erro) { return errorResponse(erro); }
 }

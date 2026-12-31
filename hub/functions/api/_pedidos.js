@@ -8,6 +8,7 @@
 
 import { HttpError } from '../../../functions/api/_utils.js';
 import { enviarAnexo, enviarResposta, validarTexto } from './_envio.js';
+import { comentarNaPagina, pedidoDoMessenger, publicarNaPagina, verPagina } from './_facebook.js';
 import { ambienteAtual, configMeta, empresaInterna, origemConfiavel, registrar } from './_hub.js';
 import { contaAutorizada, tokenDaConta } from './_instagram.js';
 import { aceitarCollab, acharReel, linkDaPublicacao, listarComentarios, listarPublicacoes, prepararPublicacao, publicarPreparada, responderComentario, rotuloDeIa, situacaoDaPublicacao } from './_meta.js';
@@ -207,13 +208,13 @@ async function reservar(env, id) {
   const parado = await env.DB.prepare(
     `UPDATE hub_pedidos SET atualizado_em = datetime('now') WHERE id = ? AND situacao = 'fazendo' AND tipo = 'publicar'
         AND ((resultado ->> 'aguardando' = 1 AND atualizado_em <= datetime('now', '-30 seconds')) OR atualizado_em <= datetime('now', ?))
-      RETURNING resultado, criado_em <= datetime('now', ?) AS velho`
+      RETURNING perfil, resultado, criado_em <= datetime('now', ?) AS velho`
   ).bind(id, `-${SEM_NOTICIA_MIN} minutes`, `-${PREPARO_MIN} minutes`).first();
   if (!parado) return null;
-  const anterior = lerJson(parado.resultado);
-  if (anterior.publicando) return { fim: ['incerto', 'O Instagram não confirmou a publicação.'] };
+  const anterior = lerJson(parado.resultado), rede = String(parado.perfil).startsWith('facebook/') ? 'O Facebook' : 'O Instagram';
+  if (anterior.publicando) return { fim: ['incerto', `${rede} não confirmou a publicação.`] };
   if (!anterior.preparada) return { fim: ['erro', 'O envio parou no meio. Nada foi publicado.'] };
-  if (parado.velho) return { fim: ['erro', 'O Instagram demorou demais para preparar. Nada foi publicado.'] };
+  if (parado.velho) return { fim: anterior.enviada ? ['incerto', `${rede} aceitou o vídeo, mas não disse se já está no ar.`] : ['erro', `${rede} demorou demais para preparar. Nada foi publicado.`] };
   return { anterior };
 }
 
@@ -234,6 +235,14 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
     dados = JSON.parse(pedido.dados);
     // Anúncios não são de um perfil: usam a conta ligada da empresa interna, e têm registro próprio.
     if (pedido.tipo === 'fotos' && pedido.perfil === 'anuncios') { await fechar('feito', await atenderAnuncios(env, dados), null); return 'feito'; }
+    if (pedido.perfil.startsWith('facebook/')) {
+      const pagina = pedido.perfil.slice(9);
+      const r = pedido.tipo === 'direct' ? await pedidoDoMessenger(env, pagina, dados) : pedido.tipo === 'fotos' ? await verPagina(env, pagina, dados)
+        : dados.acao === 'responder_comentario' ? await comentarNaPagina(env, pagina, dados) : await publicarNaPagina(env, pagina, dados, { esperar, anterior: vez.anterior, anotar: x => fechar('fazendo', x, null) });
+      situacao = r.aguardando ? 'fazendo' : 'feito';
+      await fechar(situacao, r, null);
+      if (r.aguardando) return situacao;
+    } else {
     pessoa = pedido.tipo === 'direct' && dados.quem === 'equipe';
     const ambiente = ambienteAtual(env), { graph_version: graphVersion } = await configMeta(env);
     conta = await perfilDoPedido(env, pedido.perfil, ambiente, pessoa);
@@ -251,6 +260,7 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
     }
     if (resultado.aguardando) { await fechar('fazendo', resultado, null); return 'fazendo'; }
     await fechar('feito', resultado, null);
+    }
   } catch (erro) {
     situacao = erro?.incerto || ((pedido.tipo === 'direct' || dados.acao === 'responder_comentario') && semResposta(erro)) ? 'incerto' : 'erro';
     await fechar(situacao, null, erro instanceof HttpError ? explicar(erro.message, dados.acao) : 'Erro inesperado no Hub');
@@ -258,6 +268,6 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
   }
   // Já foi (ou não vai mais): o arquivo não precisa ficar guardado.
   if (dados.chave && String(dados.chave).startsWith(PREFIXO_FOTO) && situacao !== 'incerto' && dados.acao !== 'ensaiar') await apagar(env, dados.chave);
-  if (pedido.tipo !== 'fotos') await registrar(env, { ator: pessoa ? 'crm' : 'manitinha', acao: pedido.tipo === 'direct' ? 'responder_direct' : dados.acao === 'responder_comentario' ? 'responder_comentario' : `publicar_${FORMATOS[dados.formato || 'feed'] || 'foto'}`, companyId: conta?.company_id ?? null, alvo: pedido.perfil, resultado: situacao === 'feito' ? 'ok' : 'erro' });
+  if (pedido.tipo !== 'fotos') await registrar(env, { ator: pessoa ? 'crm' : 'manitinha', acao: pedido.tipo === 'direct' ? (pedido.perfil.startsWith('facebook/') ? 'responder_messenger' : 'responder_direct') : dados.acao === 'responder_comentario' ? 'responder_comentario' : `publicar_${FORMATOS[dados.formato || 'feed'] || dados.formato}`, companyId: conta?.company_id ?? null, alvo: pedido.perfil, resultado: situacao === 'feito' ? 'ok' : 'erro' });
   return situacao;
 }

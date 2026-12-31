@@ -30,11 +30,12 @@ export async function pedirAoHub(env, tipo, perfil, dados, id = crypto.randomUUI
     const { meta } = await env.DB.prepare("UPDATE hub_pedidos SET situacao = 'erro', erro = 'O Hub não respondeu' WHERE id = ? AND situacao = 'a_fazer'").bind(id).run();
     if (meta?.changes) recusa('O Hub não respondeu. Nada foi feito.', 'hub_fora');
   }
-  if (r?.situacao === 'erro') recusa(`${perfil === 'anuncios' ? 'Não foi feito' : 'O Instagram não fez'}: ${r.erro}`, 'instagram_recusou');
-  return recusa(perfil === 'anuncios' ? 'A Meta não confirmou. Consulte anuncios para ver como ficou antes de tentar de novo.' : 'O Instagram não confirmou. Peça para ele olhar o perfil antes de tentar de novo.', 'incerto');
+  const rede = perfil.startsWith('facebook/') ? 'O Facebook' : 'O Instagram';
+  if (r?.situacao === 'erro') recusa(`${perfil === 'anuncios' ? 'Não foi feito' : `${rede} não fez`}: ${r.erro}`, 'instagram_recusou');
+  return recusa(perfil === 'anuncios' ? 'A Meta não confirmou. Consulte anuncios para ver como ficou antes de tentar de novo.' : `${rede} não confirmou. Peça para ele olhar ${perfil.startsWith('facebook/') ? 'a Página' : 'o perfil'} antes de tentar de novo.`, 'incerto');
 }
 
-function base64(dados) {
+export function base64(dados) {
   const b = new Uint8Array(dados);
   let s = '';
   for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
@@ -108,7 +109,7 @@ export async function verDirect(env, filtros) {
 }
 
 /** Foto para mandar no Direct: do album dela, do Drive dele ou uma que ele mandou aqui. Qualquer medida serve. */
-async function fotoDoDirect(env, d, pedido) {
+export async function fotoDoDirect(env, d, pedido) {
   let dados, qual, extra = {};
   if (d.foto_do_album) {
     if (!Object.hasOwn(ALBUM, d.foto_do_album)) recusa('foto_do_album deve ser um nome de seu_album');
@@ -128,7 +129,7 @@ async function fotoDoDirect(env, d, pedido) {
     dados = await arquivo.arrayBuffer(); qual = `a que você me mandou em ${quandoFoi(new Date(m.timestamp * 1000).toISOString().slice(0, 19))}`;
   }
   if (!medidasDoJpeg(dados)) recusa('Só dá para mandar foto JPG. Peça para ele mandar como foto, não como arquivo.');
-  if (dados.byteLength > 8e6) recusa('A foto passa de 8 MB, o limite do Instagram.');
+  if (dados.byteLength > 8e6) recusa('A foto passa de 8 MB.');
   const chave = `hub-midia/instagram/${crypto.randomUUID()}.jpg`;
   await env.HUB_MIDIA.put(chave, dados, { httpMetadata: { contentType: 'image/jpeg' } });
   return { chave, qual, extra };
@@ -152,7 +153,8 @@ export async function prepararRespostaDirect(env, d, pedido = {}) {
     payload: { id: crypto.randomUUID(), perfil: c.perfil, conversa_id: c.id, texto, ...(falar ? { falar: true } : {}), ...(foto ? { chave: foto.chave, ...foto.extra } : {}) },
   };
 }
-export async function responderDirect(env, p) {
+/** `onde` e o Direct ou o Messenger: o caminho do audio e do envio e o mesmo, as leituras nao se misturam. */
+export async function responderDirect(env, p, onde = 'Direct') {
   const dados = { conversa_id: p.conversa_id, texto: p.texto, ...(p.falar ? { falar: true } : {}), ...(p.chave ? { chave: p.chave } : {}) };
   if (p.falar) {
     // Quem tem a voz e o CRM: ele le esta linha, gera o audio e anota onde ficou. So depois o Hub envia.
@@ -161,9 +163,9 @@ export async function responderDirect(env, p) {
   }
   const r = await pedirAoHub(env, 'direct', p.perfil, dados, p.id);
   // O que ela falou fica escrito, para ela lembrar depois. Falhar aqui nao desfaz o envio.
-  if (p.falar && r.mensagem_id) await env.CRM_DB.prepare("INSERT OR IGNORE INTO instagram_leituras (conversa, id, timestamp, estado, texto, criado_em) VALUES (?, ?, unixepoch(), 'pronta', ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))").bind(p.conversa_id, String(r.mensagem_id), p.texto).run().catch(() => {});
-  if (r.texto_falhou) return 'A foto foi no Direct, mas o texto que ia junto não saiu. Mande só o texto de novo.';
-  return p.falar ? 'Áudio enviado no Direct.' : p.chave ? 'Foto enviada no Direct.' : 'Resposta enviada no Direct.';
+  if (p.falar && r.mensagem_id && onde === 'Direct') await env.CRM_DB.prepare("INSERT OR IGNORE INTO instagram_leituras (conversa, id, timestamp, estado, texto, criado_em) VALUES (?, ?, unixepoch(), 'pronta', ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))").bind(p.conversa_id, String(r.mensagem_id), p.texto).run().catch(() => {});
+  if (r.texto_falhou) return `A foto foi no ${onde}, mas o texto que ia junto não saiu. Mande só o texto de novo.`;
+  return `${p.falar ? 'Áudio enviado' : p.chave ? 'Foto enviada' : 'Resposta enviada'} no ${onde}.`;
 }
 
 /** Largura e altura de um JPEG, ou null. */
@@ -231,6 +233,31 @@ async function videoDoWhatsapp(env, pedido, m) {
   return arquivo.arrayBuffer();
 }
 
+/** So a conversa dele: o que um cliente mandou nunca vai para o perfil por aqui. */
+async function mensagemDoDono(env, id, video) {
+  const m = await env.CRM_DB.prepare('SELECT m.id, m.phone, m.timestamp FROM whatsapp_messages m WHERE m.id = ? AND m.from_me = 0 AND EXISTS (SELECT 1 FROM manitinha_pedidos p WHERE p.phone = m.phone AND p.do_dono = 1) LIMIT 1').bind(String(id)).first();
+  if (!m) recusa(`Só dá para publicar ${video ? 'vídeo' : 'foto'} que o Thiago mandou nesta conversa.`);
+  return { ...m, qual: `${video ? 'o' : 'a'} que você me mandou em ${quandoFoi(new Date(m.timestamp * 1000).toISOString().slice(0, 19))}` };
+}
+
+/** Video dele, do WhatsApp ou do Drive, ja na pasta de passagem. `conferir` recusa a duracao ou a devolve por escrito. */
+export async function arquivoDeVideo(env, d, pedido, conferir) {
+  let qual, midia;
+  if (d.video_do_drive) {
+    const f = await videoDoDrive(env, pedido.id, d.video_do_drive), dura = conferir(f.segundos);
+    midia = { chave: f.chave, video: true, ...(f.cabe_no_whatsapp ? { drive: String(d.video_do_drive) } : {}) };
+    qual = `do seu Drive: ${f.nome} (${dura})${f.cabe_no_whatsapp ? ', o que vai aqui embaixo' : '. É grande para mandar aqui: confira no Drive antes'}`;
+  } else {
+    const m = await mensagemDoDono(env, d.id_do_video, true), dados = await videoDoWhatsapp(env, pedido.id, m), segundos = segundosDoVideo(dados);
+    if (segundos === null) recusa('O arquivo não é um vídeo MP4 ou MOV. Peça para ele mandar de novo como vídeo.');
+    qual = `${m.qual} (${conferir(segundos)})`;
+    midia = { chave: `hub-midia/instagram/${crypto.randomUUID()}.mp4`, video: true };
+    await env.HUB_MIDIA.put(midia.chave, dados, { httpMetadata: { contentType: 'video/mp4' } });
+  }
+  const visto = await oQueAparece(env.CRM_DB, d.id_do_video || d.video_do_drive);
+  return { midia, qual: qual + (visto ? `\nO que aparece: ${visto}` : '\nAinda não assisti a este vídeo: confira se é o certo') };
+}
+
 /** O que ele mandou na conversa, do album dela ou do Drive dele. So prepara: nada aparece no Instagram antes do "sim". */
 export async function prepararPublicacao(env, d, pedido = {}) {
   const perfil = perfilDe(d.perfil), legenda = requireText(d.legenda, 'legenda', { max: 1500, required: false });
@@ -243,12 +270,12 @@ export async function prepararPublicacao(env, d, pedido = {}) {
   const com = d.collab === true ? PERFIS.find(p => p !== perfil) : '';
   if (com && formato === 'story') recusa('O Instagram não aceita collab em story, só no feed e no reel. Diga isso a ele e pergunte se quer reel ou feed, ou o story em cada perfil.');
   let nota = '';
-  const guardar = async (dados, ext = 'jpg') => {
-    const chave = `hub-midia/instagram/${crypto.randomUUID()}.${ext}`;
-    await env.HUB_MIDIA.put(chave, dados, { httpMetadata: { contentType: ext === 'mp4' ? 'video/mp4' : 'image/jpeg' } });
+  const guardarFoto = async dados => {
+    nota = conferirFoto(dados, formato) || '';
+    const chave = `hub-midia/instagram/${crypto.randomUUID()}.jpg`;
+    await env.HUB_MIDIA.put(chave, dados, { httpMetadata: { contentType: 'image/jpeg' } });
     return chave;
   };
-  const guardarFoto = async dados => { nota = conferirFoto(dados, formato) || ''; return guardar(dados); };
   if ((d.foto_do_drive || d.video_do_drive) && !env.SECRETARIA) recusa(`Nesta conversa você não vê o Drive dele. Peça para ele repetir o pedido dizendo que ${video ? 'o vídeo' : 'a foto'} está no Drive.`, 'sem_drive');
   let qual, midia;
   if (d.foto_do_album) {
@@ -261,28 +288,11 @@ export async function prepararPublicacao(env, d, pedido = {}) {
     const f = await fotoDoDrive(env, pedido.id, d.foto_do_drive);
     // `drive`: a foto vai junto com a previa, para ele ver o que esta aprovando.
     midia = { chave: await guardarFoto(f.dados), drive: String(d.foto_do_drive) }; qual = `do seu Drive, a que vai aqui embaixo: ${f.nome}`;
-  } else if (d.video_do_drive) {
-    const f = await videoDoDrive(env, pedido.id, d.video_do_drive), dura = conferirDuracao(formato, f.segundos);
-    midia = { chave: f.chave, video: true, ...(f.cabe_no_whatsapp ? { drive: String(d.video_do_drive) } : {}) };
-    qual = `do seu Drive: ${f.nome} (${dura})${f.cabe_no_whatsapp ? ', o que vai aqui embaixo' : '. É grande para mandar aqui: confira no Drive antes'}`;
-  } else {
-    // So a conversa dele: o que um cliente mandou nunca vai para o perfil por aqui.
-    const m = await env.CRM_DB.prepare('SELECT m.id, m.phone, m.timestamp FROM whatsapp_messages m WHERE m.id = ? AND m.from_me = 0 AND EXISTS (SELECT 1 FROM manitinha_pedidos p WHERE p.phone = m.phone AND p.do_dono = 1) LIMIT 1').bind(String(d.id_da_foto || d.id_do_video)).first();
-    if (!m) recusa(`Só dá para publicar ${video ? 'vídeo' : 'foto'} que o Thiago mandou nesta conversa.`);
-    qual = `${video ? 'o' : 'a'} que você me mandou em ${quandoFoi(new Date(m.timestamp * 1000).toISOString().slice(0, 19))}`;
-    if (video) {
-      const dados = await videoDoWhatsapp(env, pedido.id, m), segundos = segundosDoVideo(dados);
-      if (segundos === null) recusa('O arquivo não é um vídeo MP4 ou MOV. Peça para ele mandar de novo como vídeo.');
-      qual += ` (${conferirDuracao(formato, segundos)})`; midia = { chave: await guardar(dados, 'mp4'), video: true };
-    } else {
-      const arquivo = await env.CRM_ARQUIVOS?.get(chaveNoCrm(m));
-      if (!arquivo) recusa('A foto não está guardada. Peça para ele mandar de novo.', 'foto_fora');
-      midia = { chave: await guardarFoto(await arquivo.arrayBuffer()) };
-    }
-  }
-  if (video) {
-    const visto = await oQueAparece(env.CRM_DB, d.id_do_video || d.video_do_drive);
-    qual += visto ? `\nO que aparece: ${visto}` : '\nAinda não assisti a este vídeo: confira se é o certo';
+  } else if (video) ({ qual, midia } = await arquivoDeVideo(env, d, pedido, segundos => conferirDuracao(formato, segundos)));
+  else {
+    const m = await mensagemDoDono(env, d.id_da_foto, false), arquivo = await env.CRM_ARQUIVOS?.get(chaveNoCrm(m));
+    if (!arquivo) recusa('A foto não está guardada. Peça para ele mandar de novo.', 'foto_fora');
+    qual = m.qual; midia = { chave: await guardarFoto(await arquivo.arrayBuffer()) };
   }
   // Rótulo de IA: vídeo leva sempre, salvo se ele disser que não foi feito com IA; foto, só se ele disser que foi.
   const ia = video ? d.feito_com_ia !== false : d.feito_com_ia === true;

@@ -14,6 +14,7 @@ import {
 } from './crm-escrita.js';
 import { enviarEmail } from './manitinha-email.js';
 import { publicarNoInstagram, responderDirect } from './manitinha-instagram.js';
+import { publicarNoFacebook, responderComentarioFacebook, responderMessenger } from './manitinha-facebook.js';
 import { desmarcarPost, retomarLembretes } from './manitinha-posts.js';
 import { responderComentario } from './manitinha-comentarios.js';
 import { cancelarReuniao, guardarEnsino, marcarReuniao, remarcarReuniao } from './manitinha-extras.js';
@@ -52,6 +53,9 @@ export const ACOES = [
   { tool: 'crm.instagram.publicar', rotulo: 'Publicar no Instagram: foto, story e reel', area: 'Manitinha' },
   { tool: 'crm.instagram.responder', rotulo: 'Responder no Direct quando você pedir', area: 'Manitinha' },
   { tool: 'crm.instagram.comentar', rotulo: 'Responder comentário quando você pedir', area: 'Manitinha' },
+  { tool: 'crm.facebook.publicar', rotulo: 'Publicar no Facebook e trocar a capa e a foto da Página', area: 'Manitinha' },
+  { tool: 'crm.facebook.responder', rotulo: 'Responder no Messenger quando você pedir', area: 'Manitinha' },
+  { tool: 'crm.facebook.comentar', rotulo: 'Responder comentário do Facebook quando você pedir', area: 'Manitinha' },
   { tool: 'crm.manitinha.conversa', rotulo: 'Travar, liberar ou arquivar uma conversa', area: 'Manitinha' },
   { tool: 'crm.anuncios.criar', rotulo: 'Criar campanha de anúncio, sempre pausada', area: 'Manitinha' },
   { tool: 'crm.instagram.desmarcar', rotulo: 'Desmarcar um post agendado quando você pedir', area: 'Manitinha' },
@@ -441,6 +445,9 @@ export const EXECUTORS = {
   'crm.reuniao.cancelar': cancelarReuniao,
   'crm.email.enviar': enviarEmail,
   'crm.instagram.publicar': publicarNoInstagram,
+  'crm.facebook.publicar': publicarNoFacebook,
+  'crm.facebook.responder': responderMessenger,
+  'crm.facebook.comentar': responderComentarioFacebook,
   'crm.instagram.desmarcar': desmarcarPost,
   'crm.cobranca.retomar': retomarLembretes,
   'crm.instagram.responder': responderDirect,

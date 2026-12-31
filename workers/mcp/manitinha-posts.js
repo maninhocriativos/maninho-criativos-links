@@ -9,6 +9,9 @@ const MIN = 60e3;
 const local = ms => new Date(ms - 240 * MIN).toISOString().slice(0, 16);
 const dizer = ms => `${new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Manaus', weekday: 'long', day: '2-digit', month: '2-digit' })}, às ${local(ms).slice(11)}`;
 
+/** 'facebook/x' e a Pagina ligada ao perfil x; sem isso, e o Instagram. */
+export const naPagina = perfil => (String(perfil).startsWith('facebook/') ? `na Página ${{ maninhocriativos: 'Maninho Criativos', manitinhaa: 'Manitinha' }[perfil.slice(9)] || perfil.slice(9)}` : `no @${perfil}`);
+
 /** Vazio: publica na hora. */
 export function horaDoPost(valor, agora = Date.now()) {
   if (valor === undefined || valor === null || valor === '') return null;
@@ -23,13 +26,13 @@ export async function guardarPost(env, { id, perfil, formato, quando, descricao,
   if (Date.parse(quando) <= Date.now()) throw new Error('A hora marcada já passou. Nada foi agendado: prepare de novo com outra hora ou sem ela.');
   await crmDb(env).prepare('INSERT INTO manitinha_posts (id, perfil, formato, descricao, dados, quando, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(id, perfil, formato, descricao || '', JSON.stringify({ legenda, url, chave, formato, video, collab, ia }), quando, new Date().toISOString()).run();
-  return `Agendado para ${dizer(Date.parse(quando))}, no @${perfil}. O sistema publica sozinho e avisa quando estiver no ar.`;
+  return `Agendado para ${dizer(Date.parse(quando))}, ${naPagina(perfil)}. O sistema publica sozinho e avisa quando estiver no ar.`;
 }
 
 export async function prepararDesmarcar(env, d) {
   const p = await crmDb(env).prepare("SELECT id, perfil, formato, descricao, quando FROM manitinha_posts WHERE id = ? AND situacao = 'agendado'").bind(requireText(d.id, 'id', { max: 64 })).first();
   if (!p) recusa('Não há post marcado com esse id. Veja em posts_agendados.', 'nao_encontrado');
-  return { title: `Desmarcar ${p.formato} no @${p.perfil}`, summary: 'Não será publicado.', preview: `Era para sair em: ${dizer(Date.parse(p.quando))}\n${p.descricao}`, payload: { id: p.id } };
+  return { title: `Desmarcar ${p.formato} ${naPagina(p.perfil)}`, summary: 'Não será publicado.', preview: `Era para sair em: ${dizer(Date.parse(p.quando))}\n${p.descricao}`, payload: { id: p.id } };
 }
 export async function desmarcarPost(env, { id }) {
   const { meta } = await crmDb(env).prepare("UPDATE manitinha_posts SET situacao = 'cancelado' WHERE id = ? AND situacao = 'agendado'").bind(id).run();

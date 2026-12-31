@@ -3,7 +3,8 @@
 import { HttpError, errorResponse, integer, json, readJson } from '../../../functions/api/_utils.js';
 import { contaPeloNumero, contasLigadas, listarContasDeAnuncio, painelDeAnuncios, precisaLer, sincronizar } from './_anuncios.js';
 import { chaveDisponivel, cifrar } from './_cripto.js';
-import { ambienteAtual, configMeta, exigirCsrf, exigirSessao, registrar, segredoDoApp } from './_hub.js';
+import { ligarPaginas } from './_facebook.js';
+import { ambienteAtual, configMeta, empresaInterna, exigirCsrf, exigirSessao, registrar, segredoDoApp } from './_hub.js';
 import { contextoDoToken } from './_instagram.js';
 import { exigirAnuncios } from './_recursos.js';
 
@@ -82,7 +83,10 @@ async function guardarChave(env, { token, sessao, empresa, ambiente }) {
     `UPDATE hub_authorizations SET token_cifra = ?, token_iv = ?, token_versao_chave = ?, token_aad = ?, token_expira_em = NULL, status = 'autorizado', validado_em = datetime('now'), perfis_oferecidos = ? WHERE id = ?`
   ).bind(c.cifra, c.iv, c.versao_chave, c.aad, JSON.stringify(contas), id).run();
   await registrar(env, { ator: sessao.email, acao: 'chave_de_anuncios', companyId: empresa.id, detalhe: `${contas.length} contas | ${diagnostico}` });
-  return json({ guardada: true, contas: contas.length });
+  // A mesma chave serve às Páginas. Falhar aqui não desfaz a chave: a tela Facebook mostra o motivo e deixa tentar de novo.
+  const facebook = empresa.slug === empresaInterna(env) ? await ligarPaginas(env).catch(erro => ({ erro: String(erro?.message || 'Não deu para ligar as Páginas.') })) : null;
+  if (facebook) await registrar(env, { ator: sessao.email, acao: 'ligar_facebook', companyId: empresa.id, resultado: Array.isArray(facebook) && facebook.every(p => p.recebendo) ? 'ok' : 'erro', detalhe: (facebook.erro || facebook.map(p => `${p.perfil}: ${p.erro || 'recebendo'}`).join(' | ')).slice(0, 400) });
+  return json({ guardada: true, contas: contas.length, facebook });
 }
 
 /** Liga só as contas marcadas entre as que a Meta ofereceu, ou uma pelo número, se a Meta confirmar o acesso a ela. */

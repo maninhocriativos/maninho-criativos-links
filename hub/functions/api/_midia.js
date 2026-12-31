@@ -10,7 +10,7 @@
 //   o arquivo. Então subimos para o R2 e publicamos um link aleatório, de vida
 //   curta, que some depois.
 
-import { HttpError } from '../../../functions/api/_utils.js';
+import { HttpError, json } from '../../../functions/api/_utils.js';
 import { hashDe, valorAleatorio } from './_cripto.js';
 import { baixarAnexo, limparParaLog } from './_meta.js';
 import { contextoDoToken } from './_instagram.js';
@@ -202,4 +202,43 @@ export function validarEnvio({ mime, bytes }) {
   if (!bytes) throw new HttpError(400, 'Arquivo vazio.');
   if (bytes > LIMITE_BYTES) throw new HttpError(413, 'Arquivo grande demais. O limite é 25 MB.');
   return tipo;
+}
+
+/** Entrega o arquivo de uma mensagem que a rota JÁ autorizou. Suporta Range, para áudio e vídeo pularem no meio. */
+export async function servirArquivo(request, env, linha, id) {
+  if (linha.midia_status !== 'guardada' || !linha.midia_chave) {
+    return json({ error: 'Arquivo ainda não disponível', estado: linha.midia_status || 'ausente' }, 409);
+  }
+
+  const faixa = request.headers.get('Range');
+  const objeto = await ler(env, linha.midia_chave);
+  const mime = linha.midia_mime || objeto.httpMetadata?.contentType || 'application/octet-stream';
+
+  const abre = ABRE_NA_TELA.test(mime), nome = linha.midia_nome || `arquivo-${id}.${extensaoPorMime(mime)}`;
+  const cabecalhos = {
+    'Content-Type': abre ? mime : 'application/octet-stream',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    // Mídia de conversa não entra em cache compartilhado.
+    'Cache-Control': 'private, max-age=600',
+    'Accept-Ranges': 'bytes',
+    // O arquivo é exibido, nunca executado.
+    'Content-Disposition': abre ? 'inline' : `attachment; filename*=UTF-8''${encodeURIComponent(nome).replace(/['()*]/g, '_')}`,
+    'X-Content-Type-Options': 'nosniff',
+  };
+
+  if (faixa) {
+    const encontrado = faixa.match(/bytes=(\d*)-(\d*)/);
+    const total = objeto.size;
+    const inicio = encontrado?.[1] ? Number(encontrado[1]) : 0;
+    const fim = encontrado?.[2] ? Number(encontrado[2]) : total - 1;
+    if (inicio < total && fim >= inicio) {
+      const parcial = await env.MIDIA.get(linha.midia_chave, { range: { offset: inicio, length: fim - inicio + 1 } });
+      return new Response(parcial.body, {
+        status: 206,
+        headers: { ...cabecalhos, 'Content-Range': `bytes ${inicio}-${fim}/${total}`, 'Content-Length': String(fim - inicio + 1) },
+      });
+    }
+  }
+
+  return new Response(objeto.body, { headers: { ...cabecalhos, 'Content-Length': String(objeto.size) } });
 }

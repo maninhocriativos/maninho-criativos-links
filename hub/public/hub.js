@@ -10,6 +10,7 @@ const estado = {
   sessao: null,
   empresaAtiva: null,
   aba: '/',
+  canal: '',
   apps: [],
   resumo: null,
   conversas: [],
@@ -45,6 +46,7 @@ function el(tag, propriedades = {}, filhos = []) {
 }
 
 const GLIFOS = {
+  facebook: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/></svg>',
   enviada: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Enviada"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg>',
   enviar: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>',
   fechar: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
@@ -127,7 +129,7 @@ function avatarDe(contato, classe = 'avatar') {
     foto.addEventListener('error', () => foto.remove());
     no.appendChild(foto);
   }
-  no.appendChild(el('span', { class: 'selo-ig', html: GLIFOS.instagram }));
+  no.appendChild(el('span', { class: `selo-ig${canal().glifo === 'facebook' ? ' fb' : ''}`, html: GLIFOS[canal().glifo] }));
   return no;
 }
 
@@ -287,6 +289,7 @@ for (const botao of document.querySelectorAll('[data-sair]')) botao.addEventList
 const ABAS = {
   '/': { secao: '#v-inicio', titulo: 'Início', glifo: GLIFOS.grade, grupo: 'Visão geral' },
   '/instagram': { secao: '#v-instagram', titulo: 'Conversas', glifo: GLIFOS.balao, grupo: 'Atendimento', cheia: true },
+  '/facebook': { secao: '#v-instagram', titulo: 'Facebook', glifo: GLIFOS.facebook, grupo: 'Atendimento', cheia: true },
   '/perfis': { secao: '#v-perfis', titulo: 'Perfis do Instagram', glifo: GLIFOS.instagram, grupo: 'Integrações' },
   '/anuncios': { secao: '#v-anuncios', titulo: 'Anúncios', glifo: GLIFOS.anuncios, grupo: 'Atendimento' },
   '/empresas': { secao: '#v-empresas', titulo: 'Empresas', glifo: GLIFOS.predio, grupo: 'Sistema', soPlataforma: true },
@@ -330,7 +333,9 @@ function irPara(rota, { substituir = false } = {}) {
 function renderAba() {
   pararRelogio();
   $('#app').classList.toggle('tela-cheia', Boolean(ABAS[estado.aba].cheia));
-  for (const [rota, info] of Object.entries(ABAS)) $(info.secao).hidden = rota !== estado.aba;
+  // Duas rotas usam a mesma seção: esconde tudo e mostra só a da aba.
+  for (const info of Object.values(ABAS)) $(info.secao).hidden = true;
+  $(ABAS[estado.aba].secao).hidden = false;
   for (const botao of document.querySelectorAll('.menu-item')) {
     if (botao.dataset.rota === estado.aba) botao.setAttribute('aria-current', 'page');
     else botao.removeAttribute('aria-current');
@@ -342,7 +347,7 @@ function renderAba() {
   window.scrollTo({ top: 0 });
 
   if (estado.aba === '/') carregarVisaoGeral();
-  if (estado.aba === '/instagram') carregarCaixa();
+  if (CANAIS[estado.aba]) carregarCaixa();
   if (estado.aba === '/perfis') carregarPerfis();
   if (estado.aba === '/anuncios') carregarAnuncios();
   if (estado.aba === '/empresas') carregarEmpresas();
@@ -760,10 +765,26 @@ $('#busca-conversa').addEventListener('input', evento => {
   desenharConversas();
 });
 
+/** O chat é um só; muda de onde ele lê, para onde responde e como chama as coisas. Um canal nunca vê o outro. */
+const CANAIS = {
+  '/instagram': { base: '/api', titulo: 'Conversas', nome: 'Direct', limite: 1000, bytes: true, glifo: 'instagram' },
+  '/facebook': { base: '/api/facebook', titulo: 'Messenger', nome: 'Messenger', limite: 2000, bytes: false, glifo: 'facebook' },
+};
+const canal = () => CANAIS[estado.canal] || CANAIS['/instagram'];
+
 async function carregarCaixa() {
+  if (estado.canal !== estado.aba) {
+    estado.canal = estado.aba;
+    Object.assign(estado, { conversas: [], perfis: [], perfilFiltro: 0, conversaAberta: null, filtro: '' });
+    $('#busca-conversa').value = '';
+    $('#busca-conversa').placeholder = estado.aba === '/facebook' ? 'Buscar pelo nome' : 'Buscar pelo nome ou @';
+    $('#t-instagram').textContent = canal().titulo;
+    $('#direct').classList.remove('com-conversa');
+    desenharFiltro();
+  }
   if (!estado.conversaAberta) mostrarThreadVazia();
   await carregarConversas();
-  if (estado.aba !== '/instagram') return;
+  if (!CANAIS[estado.aba]) return;
   pararRelogio();
   estado.relogio = setInterval(() => { if (!document.hidden) carregarConversas({ silencioso: true }); }, 10_000);
 }
@@ -772,13 +793,16 @@ async function carregarConversas({ silencioso = false } = {}) {
   const lista = $('#lista-conversas');
   if (!silencioso) lista.replaceChildren(el('p', { class: 'carregando-linha', texto: 'Buscando as conversas…' }));
   try {
-    const { conversas = [], perfis = [] } = await api('/api/conversas');
+    const deQual = estado.canal;
+    const { conversas = [], perfis = [] } = await api(`${canal().base}/conversas`);
+    if (estado.canal !== deQual) return; // trocou de tela enquanto buscava
     // Nada mudou: não redesenha, para a lista não piscar nem perder o foco.
     if (!silencioso || JSON.stringify([conversas, perfis]) !== JSON.stringify([estado.conversas, estado.perfis])) {
       estado.conversas = conversas;
       estado.perfis = perfis;
       desenharFiltro();
       desenharConversas();
+      if (!estado.conversaAberta) mostrarThreadVazia();
     }
     if (estado.conversaAberta) await atualizarConversa(estado.conversaAberta);
   } catch (falha) {
@@ -786,7 +810,24 @@ async function carregarConversas({ silencioso = false } = {}) {
   }
 }
 
+/** Situação de cada Página e o botão que liga o recebimento. */
+function situacaoDoFacebook() {
+  const paginas = estado.perfis, certo = paginas.length > 0 && paginas.every(p => p.recebendo);
+  const botao = el('button', { type: 'button', class: `botao ${certo ? 'pequeno' : 'primario'}` }, certo ? 'Conferir de novo' : paginas.length ? 'Tentar de novo' : 'Ligar o Facebook');
+  botao.addEventListener('click', async () => {
+    botao.disabled = true; botao.textContent = 'Conferindo com a Meta…'; mostrarErro('');
+    try { await api('/api/facebook/conversas', { metodo: 'POST', corpo: {} }); await carregarConversas({ silencioso: true }); } catch (falha) { mostrarErro(falha.message); }
+    if (estado.canal === '/facebook' && !estado.conversaAberta) mostrarThreadVazia();
+  });
+  return el('div', { class: 'pilha', style: 'margin:auto;max-width:420px;padding:24px;text-align:center' }, [
+    vazio(paginas.length ? 'Escolha uma conversa' : 'Facebook ainda não ligado', paginas.length ? 'As mensagens do Messenger aparecem aqui.' : 'Depois de trocar a chave em Anúncios, ligue aqui o recebimento das duas Páginas.', GLIFOS.facebook),
+    ...paginas.map(p => el('p', { class: 'dica', texto: `${p.nome}: ${p.recebendo ? 'recebendo mensagens' : p.erro || 'ainda não recebe mensagens'}` })),
+    el('div', {}, [botao]),
+  ]);
+}
+
 function mostrarThreadVazia() {
+  if (estado.canal === '/facebook') { $('#conversa').replaceChildren(situacaoDoFacebook()); return; }
   $('#conversa').replaceChildren(vazio('Escolha uma conversa', 'As mensagens do Direct aparecem aqui, com foto, áudio, vídeo e documento.'));
 }
 
@@ -823,8 +864,8 @@ function desenharConversas() {
     const perfil = estado.perfis.find(item => item.id === estado.perfilFiltro);
     lista.replaceChildren(vazio(
       termo ? 'Nada encontrado' : 'Nenhuma mensagem ainda',
-      termo ? 'Nenhuma conversa bate com essa busca.' : `O que chegar no Direct ${perfil ? `de @${perfil.username || perfil.ig_user_id}` : 'dos perfis ligados'} aparece aqui.`,
-      GLIFOS.instagram,
+      termo ? 'Nenhuma conversa bate com essa busca.' : `O que chegar no ${canal().nome} ${perfil ? `de @${perfil.username || perfil.ig_user_id}` : canal().nome === 'Direct' ? 'dos perfis ligados' : 'das Páginas'} aparece aqui.`,
+      GLIFOS[canal().glifo],
     ));
     return;
   }
@@ -847,7 +888,7 @@ function desenharConversas() {
           el('span', { class: 'previa', texto: conversa.previa || 'Sem texto' }),
           conversa.nao_lidas ? el('span', { class: 'conta-nao-lidas', texto: conversa.nao_lidas > 99 ? '99+' : String(conversa.nao_lidas) }) : null,
         ]),
-        el('span', { class: 'perfil-dela', texto: `Em @${conversa.conta.username || conversa.conta.ig_user_id}${conversa.anuncio ? `, veio do anúncio ${conversa.anuncio}` : ''}` }),
+        el('span', { class: 'perfil-dela', texto: `Em ${conversa.conta.nome || `@${conversa.conta.username || conversa.conta.ig_user_id}`}${conversa.anuncio ? `, veio do anúncio ${conversa.anuncio}` : ''}` }),
       ]),
     ]);
   }));
@@ -877,9 +918,10 @@ function fecharConversa() {
 
 /** Traz o que há de novo sem mexer no que a pessoa está escrevendo, ouvindo ou lendo. */
 async function atualizarConversa(id) {
-  const dados = await api(`/api/conversas/${id}/mensagens?limite=40`);
+  const deQual = estado.canal;
+  const dados = await api(`${canal().base}/conversas/${id}/mensagens?limite=40`);
   // Outra conversa foi aberta enquanto esta carregava.
-  if (estado.conversaAberta !== id || estado.aba !== '/instagram') return;
+  if (estado.conversaAberta !== id || estado.canal !== deQual || estado.aba !== deQual) return;
   const primeira = !estado.mensagens.size;
   if (primeira) estado.temMais = Boolean(dados.tem_mais);
   for (const mensagem of dados.mensagens || []) estado.mensagens.set(mensagem.id, mensagem);
@@ -929,8 +971,9 @@ async function carregarAntigas(id) {
   if (!estado.temMais || estado.carregandoAntigas || !estado.mensagens.size) return;
   estado.carregandoAntigas = true;
   try {
-    const dados = await api(`/api/conversas/${id}/mensagens?limite=40&antes_de=${Math.min(...estado.mensagens.keys())}`);
-    if (estado.conversaAberta !== id) return;
+    const deQual = estado.canal;
+    const dados = await api(`${canal().base}/conversas/${id}/mensagens?limite=40&antes_de=${Math.min(...estado.mensagens.keys())}`);
+    if (estado.conversaAberta !== id || estado.canal !== deQual) return;
     for (const mensagem of dados.mensagens || []) estado.mensagens.set(mensagem.id, mensagem);
     estado.temMais = Boolean(dados.tem_mais);
     desenharMensagens();
@@ -949,7 +992,7 @@ function montarTopoThread(dados) {
     el('div', { class: 'thread-identidade' }, [
       el('p', { class: 'quem', texto: nome }),
       // De qual perfil a resposta sai, sempre à vista.
-      el('p', { class: 'contexto', texto: `${arroba}Recebida em @${dados.conta.username || dados.conta.ig_user_id}` }),
+      el('p', { class: 'contexto', texto: `${arroba}Recebida em ${dados.conta.nome || `@${dados.conta.username || dados.conta.ig_user_id}`}` }),
     ]),
     contato.username
       ? el('a', { class: 'botao pequeno so-amplo', href: `https://www.instagram.com/${encodeURIComponent(contato.username)}/`, target: '_blank', rel: 'noopener noreferrer' }, 'Ver perfil')
@@ -998,7 +1041,7 @@ function segundosLegiveis(total) {
 
 /** Player de áudio: tocar, pausar, progresso e duração. */
 function playerDeAudio(mensagem) {
-  const fonte = `/api/midia/${mensagem.id}`;
+  const fonte = `${canal().base}/midia/${mensagem.id}`;
   const audio = el('audio', { preload: 'none', src: fonte });
   const botao = el('button', { class: 'audio-botao', type: 'button', 'aria-label': 'Tocar', html: GLIFOS.tocar });
   const barra = el('div', { class: 'audio-barra' }, [el('span', { class: 'audio-progresso' })]);
@@ -1036,9 +1079,9 @@ function playerDeAudio(mensagem) {
 
 /** Imagem com miniatura e visualização ampliada. */
 function imagemDaMensagem(mensagem) {
-  const fonte = `/api/midia/${mensagem.id}`;
+  const fonte = `${canal().base}/midia/${mensagem.id}`;
   const figura = el('button', { class: 'midia-imagem', type: 'button', 'aria-label': 'Abrir imagem' });
-  const img = el('img', { src: fonte, alt: 'Imagem recebida no Direct', loading: 'lazy', decoding: 'async' });
+  const img = el('img', { src: fonte, alt: `Imagem recebida no ${canal().nome}`, loading: 'lazy', decoding: 'async' });
   img.addEventListener('error', () => {
     figura.replaceChildren(el('span', { class: 'midia-falhou', texto: 'Imagem indisponível' }));
     figura.disabled = true;
@@ -1049,7 +1092,7 @@ function imagemDaMensagem(mensagem) {
 }
 
 function videoDaMensagem(mensagem) {
-  const video = el('video', { controls: true, preload: 'metadata', class: 'midia-video', src: `/api/midia/${mensagem.id}` });
+  const video = el('video', { controls: true, preload: 'metadata', class: 'midia-video', src: `${canal().base}/midia/${mensagem.id}` });
   return video;
 }
 
@@ -1167,11 +1210,11 @@ function corpoDaMensagem(mensagem) {
   if (mensagem.midia_mime === 'text/html') return null;
   if (mensagem.midia_tipo) {
     if (mensagem.midia_status === 'pendente') return el('p', { class: 'midia-estado', texto: 'O arquivo ainda está chegando.' });
-    if (mensagem.midia_status !== 'guardada') return el('p', { class: 'midia-estado', texto: mensagem.aviso || 'Este arquivo só abre no Instagram.' });
+    if (mensagem.midia_status !== 'guardada') return el('p', { class: 'midia-estado', texto: mensagem.aviso || `Este arquivo só abre no ${canal().nome === 'Direct' ? 'Instagram' : 'Messenger'}.` });
     if (mensagem.midia_tipo === 'audio') return playerDeAudio(mensagem);
     if (mensagem.midia_tipo === 'imagem') return imagemDaMensagem(mensagem);
     if (mensagem.midia_tipo === 'video') return videoDaMensagem(mensagem);
-    return cartaoDeArquivo(`/api/midia/${mensagem.id}`, mensagem.midia_nome || 'Documento', tamanhoLegivel(mensagem.midia_bytes), true);
+    return cartaoDeArquivo(`${canal().base}/midia/${mensagem.id}`, mensagem.midia_nome || 'Documento', tamanhoLegivel(mensagem.midia_bytes), true);
   }
 
   return null;
@@ -1210,14 +1253,12 @@ function montarMensagem(mensagem, { continua = false, fechaGrupo = true } = {}) 
   ]);
 }
 
-/** Limite do Instagram, em bytes: letra com acento conta duas vezes. */
-const LIMITE_BYTES = 1000;
-
 function montarResposta(id, dados) {
   if (!dados.janela.permitido) {
     return el('p', { class: 'janela-fechada', texto: dados.janela.motivo });
   }
-  const comoPerfil = `@${dados.conta.username || dados.conta.ig_user_id}`;
+  const { base, limite, bytes } = canal();
+  const comoPerfil = dados.conta.nome || `@${dados.conta.username || dados.conta.ig_user_id}`;
   const campo = el('textarea', {
     id: 'campo-resposta', rows: '1',
     'aria-label': `Responder a ${dados.participante} por ${comoPerfil}`,
@@ -1226,11 +1267,12 @@ function montarResposta(id, dados) {
   const botao = el('button', { class: 'icone enviar', type: 'button', 'aria-label': 'Enviar', disabled: true, html: GLIFOS.enviar });
   const resta = el('span', { class: 'resta', role: 'status', hidden: true });
   let enviando = false;
-  // Cresce com o texto e avisa perto do limite do Instagram.
+  // Cresce com o texto e avisa perto do limite do canal.
   const conferir = () => {
     campo.style.height = 'auto';
     campo.style.height = `${Math.min(campo.scrollHeight + 2, 128)}px`;
-    const sobra = LIMITE_BYTES - new TextEncoder().encode(campo.value.trim()).length;
+    // O do Instagram é em bytes (letra com acento conta duas vezes); o do Messenger, em letras.
+    const sobra = limite - (bytes ? new TextEncoder().encode(campo.value.trim()).length : campo.value.trim().length);
     resta.hidden = sobra >= 100;
     resta.textContent = String(sobra);
     resta.classList.toggle('passou', sobra < 0);
@@ -1251,7 +1293,7 @@ function montarResposta(id, dados) {
     if (!arquivo) return;
     anexar.disabled = true;
     try {
-      await enviarArquivo(`/api/conversas/${id}/midia`, arquivo);
+      await enviarArquivo(`${base}/conversas/${id}/midia`, arquivo);
       await aposEnviar();
     } catch (falha) { mostrarErro(falha.message); }
     finally { anexar.disabled = false; seletor.value = ''; }
@@ -1300,7 +1342,7 @@ function montarResposta(id, dados) {
       const arquivo = new Blob(pedacos, { type: formato || 'audio/webm' });
       gravar.disabled = true;
       try {
-        await enviarArquivo(`/api/conversas/${id}/midia`, arquivo, { duracao });
+        await enviarArquivo(`${base}/conversas/${id}/midia`, arquivo, { duracao });
         await aposEnviar();
       } catch (falha) { mostrarErro(falha.message); }
       finally { gravar.disabled = false; }
@@ -1322,7 +1364,7 @@ function montarResposta(id, dados) {
     conferir();
     mostrarErro('');
     try {
-      await api(`/api/conversas/${id}/mensagens`, { metodo: 'POST', corpo: { texto } });
+      await api(`${base}/conversas/${id}/mensagens`, { metodo: 'POST', corpo: { texto } });
     } catch (falha) {
       mostrarErro(falha.message);
       // Não saiu: o texto volta para o campo, sem apagar o que já foi escrito depois.
