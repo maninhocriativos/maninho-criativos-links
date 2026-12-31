@@ -66,7 +66,7 @@ export async function listarContasDeAnuncio(env, { token, graphVersion, appId, a
     const { data } = await chamarGraph(env, { caminho: '/debug_token', token: `${appId}|${appSecret}`, graphVersion, params: { input_token: token } });
     chave = data || null;
     permissoes = data?.scopes || [];
-    notas.push(`permissoes: ${permissoes.join(',').slice(0, 300) || 'nenhuma'}`);
+    notas.push(`permissoes: ${permissoes.join(',').slice(0, 900) || 'nenhuma'}`);
     if (data?.error?.message) notas.push(`chave: ${limparParaLog(data.error.message).slice(0, 160)}`);
     const ids = (data?.granular_scopes || []).filter(e => e.scope === 'ads_read').flatMap(e => e.target_ids || []).map(id => String(id).replace(/^act_/, '')).filter(id => /^\d+$/.test(id));
     const lidas = await Promise.allSettled([...new Set(ids)].slice(0, 50).map(id => lerConta(env, { id, token, graphVersion })));

@@ -157,6 +157,15 @@ export async function publicarNaPagina(env, perfil, dados, { esperar, anterior, 
   return { publicacao_id: '', link: p.link, pagina: p.nome };
 }
 
+/** Confere a Página sem publicar: o que a chave permite e se a Meta aceita uma foto, que nasce escondida e é apagada em seguida. */
+export async function ensaiarPagina(env, perfil, dados) {
+  const p = await acessoDaPagina(env, perfil), { app_id: appId } = await configMeta(env), { valor: segredo } = await segredoDoApp(env);
+  const { data } = await chamarGraph(env, { caminho: '/debug_token', token: `${appId}|${segredo}`, graphVersion: p.graphVersion, params: { input_token: p.token } });
+  const foto = await fotoEscondida(env, p, await enderecoDoArquivo(env, p, dados));
+  const apagada = await naPagina(env, p, 'DELETE', `/${foto}`).then(r => r?.success === true, () => false);
+  return { pagina: p.nome, permissoes: data?.scopes || [], foto_aceita: true, foto_apagada: apagada, ...(apagada ? {} : { foto_id: foto }) };
+}
+
 /** As publicações mais novas, com os comentários, e os números da Página. */
 export async function verPagina(env, perfil, dados) {
   const p = await acessoDaPagina(env, perfil), limite = Math.min(Math.max(Number(dados.quantas) || 8, 1), 20);

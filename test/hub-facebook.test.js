@@ -157,6 +157,13 @@ test('ver a Página e responder comentário', async () => {
   assert.equal((await c.fazer('publicar', 'maninhocriativos', { acao: 'responder_comentario', comentario_id: '../me', texto: 'x' })).situacao, 'erro');
 });
 
+test('ensaiar: a foto nasce escondida, é apagada, e nada é publicado', async () => {
+  const c = await cenario(x => (x.caminho === '/debug_token' ? { data: { scopes: ['pages_manage_posts'] } } : x.caminho === '/900/photos' ? { id: '77' } : null));
+  const r = await c.fazer('fotos', 'maninhocriativos', { acao: 'ensaiar', url: 'https://crm.maninhocriativos.com.br/manitinha/selfie.jpg' });
+  assert.deepEqual([r.situacao, r.r.permissoes, r.r.foto_apagada], ['feito', ['pages_manage_posts'], true]);
+  assert.deepEqual(c.chamadas.filter(x => x.metodo !== 'GET').map(x => [x.metodo, x.caminho, x.corpo?.published]), [['POST', '/900/photos', false], ['DELETE', '/77', undefined]]);
+});
+
 test('sem chave a tela diz o que falta, e quem não é o dono não entra', async () => {
   const c = await cenario();
   await c.env.DB.prepare("UPDATE hub_authorizations SET status = 'revogado'").run();
