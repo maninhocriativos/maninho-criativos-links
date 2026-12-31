@@ -62,6 +62,7 @@ const pedir = async (rota, env, sessao, metodo = 'GET', corpo, busca = '', extra
 
 test('lista a árvore de agora e muda o que foi confirmado, com registro', async () => {
   const c = await cenario();
+  await c.env.DB.prepare('INSERT INTO hub_ad_limites (account_id, dia_centavos, mes_centavos) VALUES (?, 5000, 200000)').bind(c.conta).run();
   const { dados } = await pedir(listar, c.env, c.dono, 'GET', undefined, `?conta=${c.conta}`);
   assert.deepEqual(dados.campanhas[0].conjuntos[0].orcamento, { tipo: 'diario', centavos: 2000 });
   assert.equal(dados.campanhas[0].conjuntos[0].anuncios[0].nome, 'Vídeo');

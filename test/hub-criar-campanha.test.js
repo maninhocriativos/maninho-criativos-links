@@ -24,7 +24,8 @@ async function cenario({ recusar = '', cair = '', pagamento = true, status = 'PA
      VALUES (?, 'anuncios', ?, '1234567890', '', 'x', '', '', 1, '', 'teste_manual', 'autorizado') RETURNING id`).bind(empresa, env.HUB_AMBIENTE).first();
   const c = await cifrar(env, 'chave-de-mentira', contextoDoToken({ id, ambiente: env.HUB_AMBIENTE, meta_app_id: '1234567890', company_id: empresa }));
   await env.DB.prepare('UPDATE hub_authorizations SET token_cifra = ?, token_iv = ?, token_versao_chave = ?, token_aad = ? WHERE id = ?').bind(c.cifra, c.iv, c.versao_chave, c.aad, id).run();
-  await env.DB.prepare(`INSERT INTO hub_ad_accounts (authorization_id, company_id, ambiente, conta_id, nome) VALUES (?, ?, ?, '900', 'Conta')`).bind(id, empresa, env.HUB_AMBIENTE).run();
+  await env.DB.prepare(`INSERT INTO hub_ad_accounts (authorization_id, company_id, ambiente, conta_id, nome, sincronizado_em) VALUES (?, ?, ?, '900', 'Conta', datetime('now'))`).bind(id, empresa, env.HUB_AMBIENTE).run();
+  await env.DB.prepare('INSERT INTO hub_ad_limites (account_id, dia_centavos, mes_centavos) SELECT id, 10000, 300000 FROM hub_ad_accounts').run();
   const guardadas = new Map(), feitos = [], apagados = [];
   env.MIDIA = env.HUB_MIDIA = {
     put: async (k, v) => { guardadas.set(k, v); }, delete: async k => { guardadas.delete(k); },
@@ -45,6 +46,7 @@ async function cenario({ recusar = '', cair = '', pagamento = true, status = 'PA
     }
     if (fim === '70') return dar({ id: '70', status: { video_status: video.length > 1 ? video.shift() : video[0] } });
     if (fim === 'thumbnails') return dar({ data: [{ uri: 'https://x.fbcdn.net/1.jpg' }, { uri: 'https://x.fbcdn.net/2.jpg', is_preferred: true }] });
+    if (['campaigns', 'adsets', 'ads'].includes(fim)) return dar({ data: [] });
     if (fim === 'accounts') return dar({ data: paginas || [{ id: '8', name: 'Outra' }, { id: '9', name: 'Maninho Criativos', instagram_business_account: { id: '99', username: 'maninhocriativos' } }] });
     if (fim === 'search') return dar({ data: u.searchParams.get('q') === 'Manaus' ? [MANAUS, { ...MANAUS, key: '1', name: 'Manausinho' }] : u.searchParams.get('q') === 'Bonito' ? [{ ...MANAUS, name: 'Bonito', key: '3', region: 'Pernambuco' }, { ...MANAUS, name: 'Bonito', key: '4', region: 'Mato Grosso do Sul' }] : [] });
     if (fim === 'act_900') return dar({ account_status: 1, ...(pagamento ? { funding_source: '5' } : {}) });
@@ -66,7 +68,7 @@ test('a previa mostra tudo e nada e criado antes do sim; depois nasce pausada', 
   await comHub(c.env, async () => {
     const p = await prepararCampanha(c.env, PEDIDO, { id: 'x' });
     assert.equal(c.feitos.length, 0);
-    for (const t of [/logotipo de verdade/, /Direct do @maninhocriativos/, /Página: Maninho Criativos/, /Manaus, Amazonas, de 18 a 65 anos ou mais, homens e mulheres/, /R\$ 20,00 por dia/, /R\$ 140,00/, /PAUSADA/]) assert.match(p.preview, t);
+    for (const t of [/logotipo de verdade/, /Direct do @maninhocriativos/, /Página: Maninho Criativos/, /Onde: Manaus, Amazonas\nQuem: de 18 a 65 anos ou mais, homens e mulheres/, /R\$ 20,00 por dia/, /R\$ 140,00/, /PAUSADA/]) assert.match(p.preview, t);
     assert.equal(p.payload.termina, somarDias(HOJE, 6));
     assert.match(await criarCampanha(c.env, p.payload), /criada e PAUSADA.*R\$ 20,00 por dia/);
     assert.deepEqual(c.feitos.map(f => f[0]), ['adimages', 'adcreatives', 'campaigns', 'adsets', 'ads']);

@@ -5,10 +5,13 @@
 // orçamento passam sempre pelo "sim" dele.
 
 import { HttpError } from '../../../functions/api/_utils.js';
-import { CONVERSA_INICIADA, contasLigadas, hojeEm, painelDeAnuncios, precisaLer, sincronizar, somarDias } from './_anuncios.js';
+import { acessoDaConta, CONVERSA_INICIADA, contasLigadas, hojeEm, painelDeAnuncios, precisaLer, sincronizar, somarDias } from './_anuncios.js';
 import { lerCampanhas, mudarCampanha } from './_campanhas.js';
-import { conferirCriacao, criarCampanha, subirVideo } from './_criar-campanha.js';
+import { conferirCriacao, criarCampanha, paginaDoPerfil, subirVideo } from './_criar-campanha.js';
+import { editarCampanha, prepararEdicao } from './_editar-campanha.js';
 import { ambienteAtual, configMeta, empresaInterna, registrar } from './_hub.js';
+import { conferirMudanca, gastoReal, limitesDe } from './_limites.js';
+import { buscarInteresses, criarPublico, listarPublicos } from './_publicos.js';
 
 const HISTORICO = 90, INTERVALO_MIN = 10, PARADA_HORAS = 6;
 /** Abaixo disso a diferença entre duas campanhas pode ser só sorte. */
@@ -26,8 +29,8 @@ async function contaInterna(env) {
   return { ambiente, companyId: empresa?.id, contas };
 }
 
-/** Gasto, toques e conversas de cada campanha por dia. `semDono` são os dias em que chegou alguém de anúncio não identificado. */
-export async function diasPorCampanha(env, conta, companyId) {
+/** Gasto, toques e conversas de cada campanha (ou de cada anúncio) por dia. `semDono` são os dias em que chegou alguém de anúncio não identificado. */
+export async function diasPorCampanha(env, conta, companyId, por = 'campanha') {
   const desde = somarDias(hojeEm(conta.fuso), -HISTORICO);
   const [numeros, anuncios, direct, whats] = (await Promise.all([
     env.DB.prepare('SELECT dia, ad_id, gasto_centavos AS gasto, cliques_link AS toques, acoes FROM hub_ad_dias WHERE account_id = ? AND dia >= ? ORDER BY dia').bind(conta.id, desde).all(),
@@ -35,7 +38,7 @@ export async function diasPorCampanha(env, conta, companyId) {
     env.DB.prepare('SELECT ad_id, MIN(ocorrido_em) AS em FROM hub_ad_entradas WHERE company_id = ? AND ocorrido_em >= ? GROUP BY conversation_id, ad_id').bind(companyId, desde).all(),
     env.DB.prepare('SELECT dia, ad_id, chegaram FROM hub_ad_whatsapp WHERE company_id = ? AND dia >= ? AND chegaram > 0').bind(companyId, desde).all(),
   ])).map(r => r.results || []);
-  const campanhaDe = new Map(anuncios.map(a => [a.ad_id, a.campanha_id])), campanhas = new Map(), semDono = new Set();
+  const campanhaDe = new Map(anuncios.map(a => [a.ad_id, por === 'anuncio' ? a.ad_id : a.campanha_id])), campanhas = new Map(), semDono = new Set();
   const doDia = (campanha, dia) => {
     const dias = campanhas.get(campanha) || new Map();
     campanhas.set(campanha, dias);
@@ -102,6 +105,38 @@ export function avaliar({ campanhas, dias, semDono, marcos, regra, hoje }) {
   return { avisos, pausar };
 }
 
+/**
+ * Compara os anúncios ligados com os do mesmo tipo e diz qual vale pausar. Só sugere: quem decide é o dono.
+ * Com pouca gente não há comparação que preste, e isso é dito em vez de chutar.
+ */
+export function compararAnuncios({ campanhas, dias, semDono, desde, ate }) {
+  const grupos = { conversa: [], toque: [] };
+  for (const c of campanhas.filter(x => x.ligada)) for (const j of c.conjuntos.filter(x => x.ligada)) for (const a of j.anuncios.filter(x => x.ligada)) {
+    const s = somar(dias.get(a.id) || [], desde, ate), tipo = j.conversa ? 'conversa' : 'toque', resultados = j.conversa ? s.conversas : s.toques;
+    grupos[tipo].push({ anuncio_id: a.id, nome: limpo(a.nome), campanha: limpo(c.nome), gasto: s.gasto, resultados, custo: resultados ? s.gasto / resultados : null });
+  }
+  const duvida = [...semDono].some(d => d >= desde && d <= ate);
+  return Object.entries(grupos).filter(([, l]) => l.length).map(([tipo, lista]) => {
+    const certos = lista.filter(a => a.resultados >= MINIMO[tipo] && a.gasto > 0).sort((x, y) => x.custo - y.custo), melhor = certos[0] || null, pausar = [];
+    if (melhor) for (const a of lista) {
+      if (a === melhor) continue;
+      if (a.resultados >= MINIMO[tipo] && melhor.custo <= a.custo * MELHOR) pausar.push({ ...a, motivo: 'mais_caro' });
+      // Gastou o bastante para já ter trazido alguém. Se chegou gente de anúncio não identificado, pode ter sido dele.
+      else if (!a.resultados && !(duvida && tipo === 'conversa') && a.gasto >= Math.max(1000, 2 * melhor.custo)) pausar.push({ ...a, motivo: 'sem_resultado' });
+    }
+    return { tipo, minimo: MINIMO[tipo], anuncios: lista.sort((x, y) => (x.custo ?? Infinity) - (y.custo ?? Infinity) || y.gasto - x.gasto), melhor, pausar: pausar.sort((x, y) => y.gasto - x.gasto), cedo: !melhor || lista.length < 2 };
+  });
+}
+
+/** O limite barra gasto novo por aqui. O que passar por fora (no Gerenciador, ou a folga diária da Meta), ela conta. */
+async function avisarLimite(env, conta, hoje) {
+  const limites = await limitesDe(env, conta.id);
+  if (!limites) return;
+  const g = await gastoReal(env, conta, hoje);
+  if (g.mes > limites.mes_centavos) await anotar(env, conta.id, { tipo: 'limite', chave: `limite:${hoje.slice(0, 7)}`, texto: `🚨 Os anúncios já gastaram ${reais(g.mes)} neste mês, e o seu limite é ${reais(limites.mes_centavos)}. Eu não pausei nada: quer que eu pause?` });
+  else if (g.hoje > limites.dia_centavos) await anotar(env, conta.id, { tipo: 'limite', chave: `limite:${hoje}`, texto: `⚠️ Os anúncios já gastaram ${reais(g.hoje)} hoje, e o seu limite por dia é ${reais(limites.dia_centavos)}. A Meta às vezes passa um pouco num dia e compensa nos outros. Se quiser parar, é só pedir.` });
+}
+
 /** true só para quem gravou agora. `repete`: dias até poder contar de novo. */
 async function anotar(env, contaId, { campanha_id = '', tipo, chave, texto = '', dados = {}, situacao = 'pronto', repete = 0 }) {
   const { meta } = await env.DB.prepare(
@@ -166,6 +201,7 @@ export async function vigiarAnuncios(env) {
       // Sem número fresco não se decide nada.
       if (!(await sincronizar(env, { conta, companyId, graphVersion }))) continue;
       const hoje = hojeEm(conta.fuso), { dias, semDono } = await diasPorCampanha(env, conta, companyId);
+      await avisarLimite(env, conta, hoje);
       const { avisos, pausar } = avaliar({ campanhas, dias, semDono, marcos: await marcosDe(env, conta.id), regra, hoje });
       for (const p of pausar) await pausarSozinha(env, { conta, companyId, graphVersion, regra, hoje }, p);
       for (const a of avisos) await anotar(env, conta.id, a);
@@ -182,15 +218,20 @@ export async function vigiarAnuncios(env) {
 async function resumo(env, { conta, companyId, ambiente, graphVersion }, dados) {
   if (precisaLer(conta)) await sincronizar(env, { conta, companyId, graphVersion }).catch(() => {});
   const dias = [1, 7, 30].includes(Number(dados.dias)) ? Number(dados.dias) : 7, ate = hojeEm(conta.fuso), desde = somarDias(ate, 1 - dias);
-  const [campanhas, painel, { dias: porCampanha }, lida, regra, avisos] = await Promise.all([
+  const [campanhas, painel, { dias: porCampanha }, porAnuncio, limites, lida, regra, avisos] = await Promise.all([
     lerCampanhas(env, { conta, companyId, graphVersion }),
     painelDeAnuncios(env, { conta, companyId, ambiente, dias }),
     diasPorCampanha(env, conta, companyId),
+    diasPorCampanha(env, conta, companyId, 'anuncio'),
+    limitesDe(env, conta.id),
     env.DB.prepare('SELECT sincronizado_em, ultimo_erro FROM hub_ad_accounts WHERE id = ?').bind(conta.id).first(),
     env.DB.prepare('SELECT ligada, pausar, aviso_centavos, pausa_centavos FROM hub_ad_vigia WHERE account_id = ?').bind(conta.id).first(),
     env.DB.prepare(`SELECT tipo, texto, criado_em FROM hub_ad_avisos WHERE account_id = ? AND situacao = 'pronto' AND texto <> '' ORDER BY criado_em DESC, id DESC LIMIT 6`).bind(conta.id).all(),
   ]);
+  const gasto = await gastoReal(env, conta, ate);
   return {
+    comparacao: compararAnuncios({ campanhas, dias: porAnuncio.dias, semDono: porAnuncio.semDono, desde, ate }),
+    limites: limites || null, gasto: { hoje: gasto.hoje, mes: gasto.mes },
     conta: conta.nome, periodo: { desde, ate }, lido_em: lida?.sincronizado_em || '', erro: lida?.ultimo_erro || '',
     campanhas: campanhas.map(c => ({ ...c, feita_para_conversa: querConversa(c), numeros: somar(porCampanha.get(c.id) || [], desde, ate) })),
     total: painel.total, melhor_anuncio: painel.melhor, direct: painel.direct.chegaram, whatsapp: { chegaram: painel.whatsapp.chegaram, fecharam: painel.whatsapp.fecharam },
@@ -206,6 +247,26 @@ export async function atenderAnuncios(env, dados) {
   if (dados.acao === 'resumo') return resumo(env, comum, dados);
   if (dados.acao === 'conferir') return conferirCriacao(env, comum, dados);
   if (dados.acao === 'subir_video') return subirVideo(env, comum, dados);
+  if (dados.acao === 'conferir_gasto') return { gasto: await conferirMudanca(env, comum, { tipo: String(dados.tipo), id: String(dados.id), acao: dados.mudanca, centavos: dados.centavos }) };
+  if (dados.acao === 'preparar_edicao') return prepararEdicao(env, comum, dados);
+  if (dados.acao === 'publicos') {
+    const { token } = await acessoDaConta(env, conta.id, companyId), acesso = { token, graphVersion };
+    return dados.busca ? { interesses: await buscarInteresses(env, acesso, dados.busca) } : listarPublicos(env, acesso, conta.conta_id);
+  }
+  if (dados.acao === 'editar' || dados.acao === 'criar_publico') {
+    const editar = dados.acao === 'editar', alvo = editar ? `${dados.o_que}:${dados.id}` : `publico:${dados.perfil}`;
+    const anotado = (resultado, detalhe) => registrar(env, { ator: 'manitinha', acao: editar ? 'anuncio_editar' : 'anuncio_publico', companyId, alvo: alvo.slice(0, 80), resultado, detalhe });
+    try {
+      let r;
+      if (editar) r = await editarCampanha(env, comum, dados);
+      else {
+        const { token } = await acessoDaConta(env, conta.id, companyId), acesso = { token, graphVersion };
+        r = await criarPublico(env, acesso, conta.conta_id, { ...dados, instagram_id: String((await paginaDoPerfil(env, acesso, dados.perfil)).instagram_business_account.id) });
+      }
+      await anotado('ok', 'pedido do dono pelo WhatsApp');
+      return r;
+    } catch (erro) { await anotado('falhou', erro instanceof HttpError ? erro.message : 'erro interno'); throw erro; }
+  }
   if (dados.acao === 'criar') {
     const anotado = (resultado, alvo, detalhe) => registrar(env, { ator: 'manitinha', acao: 'anuncio_criar', companyId, alvo, resultado, detalhe });
     try {

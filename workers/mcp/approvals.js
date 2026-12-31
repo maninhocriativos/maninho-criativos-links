@@ -3,7 +3,7 @@
 
 import { guardarRegra } from './manitinha-regras.js';
 import { mudarVigia } from './manitinha-vigias.js';
-import { criarCampanha, mudarAnuncio, mudarLimites } from './manitinha-anuncios.js';
+import { criarCampanha, criarPublico, editarAnuncio, mudarAnuncio, mudarLimites } from './manitinha-anuncios.js';
 import { audit, centsToBRL, McpError, permissoesDesligadas, TELA_APROVACOES } from './_shared.js';
 import { mudarAutomaticaCrm } from './crm-cobranca.js';
 import { baixarCobrancaCrm, baixarDespesaCrm } from './crm.js';
@@ -57,7 +57,9 @@ export const ACOES = [
   { tool: 'crm.instagram.desmarcar', rotulo: 'Desmarcar um post agendado quando você pedir', area: 'Manitinha' },
   { tool: 'crm.anuncios.pausar', rotulo: 'Pausar campanha de anúncio quando você pedir', area: 'Manitinha' },
   { tool: 'crm.anuncios.mudar', rotulo: 'Ativar campanha e mudar orçamento de anúncio', area: 'Manitinha' },
-  { tool: 'crm.anuncios.limites', rotulo: 'Mudar quando ela avisa e pausa os anúncios', area: 'Manitinha' },
+  { tool: 'crm.anuncios.editar', rotulo: 'Mudar público, datas e anúncio de campanha que já existe', area: 'Manitinha' },
+  { tool: 'crm.anuncios.publico', rotulo: 'Criar público de quem interagiu com o perfil', area: 'Manitinha' },
+  { tool: 'crm.anuncios.limites', rotulo: 'Mudar o limite de gasto e quando ela avisa e pausa os anúncios', area: 'Manitinha' },
   { tool: 'crm.manitinha.vigia', rotulo: 'Ligar e encerrar vigias (avisos só para você)', area: 'Manitinha' },
   { tool: 'crm.sistema.ajustar', rotulo: 'Mudar configurações do sistema', area: 'Manitinha' },
   { tool: 'crm.sistema.permissao', rotulo: 'Ligar ou desligar outras permissões', area: 'Manitinha' },
@@ -448,6 +450,8 @@ export const EXECUTORS = {
   'crm.anuncios.pausar': mudarAnuncio,
   'crm.anuncios.mudar': mudarAnuncio,
   'crm.anuncios.limites': mudarLimites,
+  'crm.anuncios.editar': editarAnuncio,
+  'crm.anuncios.publico': criarPublico,
   'crm.manitinha.vigia': mudarVigia,
   'crm.sistema.ajustar': mudarAjuste,
   'crm.sistema.permissao': mudarPermissao,

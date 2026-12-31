@@ -235,6 +235,10 @@ export function inicioDoDia(dia, fuso) {
   return new Date(meia - desvio).toISOString().replace('T', ' ').slice(0, 19);
 }
 
+/** Começo e fim de um dia no fuso da conta, como a Meta recebe. */
+export const comecoDoDia = (dia, fuso) => `${inicioDoDia(dia, fuso).replace(' ', 'T')}+0000`;
+export const fimDoDia = (dia, fuso) => `${new Date(Date.parse(`${inicioDoDia(somarDias(dia, 1), fuso).replace(' ', 'T')}Z`) - 60_000).toISOString().slice(0, 19)}+0000`;
+
 export async function painelDeAnuncios(env, { conta, companyId, ambiente, dias }) {
   const fuso = conta?.fuso || 'America/Manaus';
   const ate = hojeEm(fuso), desde = somarDias(ate, 1 - dias);

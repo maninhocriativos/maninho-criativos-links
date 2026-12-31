@@ -3,11 +3,12 @@
 
 import { HttpError } from '../../../functions/api/_utils.js';
 import { acessoDaConta, paginas, texto } from './_anuncios.js';
+import { conferirMudanca } from './_limites.js';
 import { chamarGraph } from './_meta.js';
 
 export const TIPOS = {
-  campanha: { rota: 'campaigns', campos: 'id,name,account_id,status,effective_status,daily_budget,lifetime_budget,objective' },
-  conjunto: { rota: 'adsets', campos: 'id,name,account_id,status,effective_status,daily_budget,lifetime_budget,campaign_id,destination_type,optimization_goal' },
+  campanha: { rota: 'campaigns', campos: 'id,name,account_id,status,effective_status,daily_budget,lifetime_budget,budget_remaining,objective' },
+  conjunto: { rota: 'adsets', campos: 'id,name,account_id,status,effective_status,daily_budget,lifetime_budget,budget_remaining,start_time,end_time,campaign_id,destination_type,optimization_goal' },
   anuncio: { rota: 'ads', campos: 'id,name,account_id,status,effective_status,adset_id,campaign_id' },
 };
 // Nestas moedas a Meta conta em centavos, como o Hub. Nas outras a conta seria diferente.
@@ -15,16 +16,17 @@ const MOEDAS = new Set(['BRL', 'USD', 'EUR']);
 const MAXIMO_CENTAVOS = 10_000_000;
 
 const orcamentoDe = o => (Number(o.daily_budget) > 0 ? { tipo: 'diario', centavos: Number(o.daily_budget) }
-  : Number(o.lifetime_budget) > 0 ? { tipo: 'total', centavos: Number(o.lifetime_budget) } : null);
-const lido = o => ({
+  : Number(o.lifetime_budget) > 0 ? { tipo: 'total', centavos: Number(o.lifetime_budget), ...(o.budget_remaining === undefined ? {} : { resta: Number(o.budget_remaining) }) } : null);
+export const lido = o => ({
   id: String(o.id), nome: texto(o.name) || 'Sem nome', ligada: o.status === 'ACTIVE', situacao: texto(o.effective_status, 40),
   orcamento: orcamentoDe(o), campanha_id: texto(o.campaign_id, 40), conjunto_id: texto(o.adset_id, 40),
+  ...(o.start_time ? { comeca: String(o.start_time) } : {}), ...(o.end_time ? { termina: String(o.end_time) } : {}),
   // Só no conjunto: ele leva a pessoa para uma conversa?
   ...(o.destination_type || o.optimization_goal ? { conversa: /WHATSAPP|MESSENGER|INSTAGRAM_DIRECT|MESSAGING/.test(o.destination_type || '') || o.optimization_goal === 'CONVERSATIONS' } : {}),
 });
 
 /** 502 na resposta seria trocado pela página de erro da Cloudflare, e a pessoa não veria o motivo. */
-const legivel = erro => (erro instanceof HttpError && erro.status >= 500 ? new HttpError(422, erro.message) : erro);
+export const legivel = erro => (erro instanceof HttpError && erro.status >= 500 ? new HttpError(422, erro.message) : erro);
 
 export async function lerCampanhas(env, { conta, companyId, graphVersion }) {
   try {
@@ -60,6 +62,9 @@ export async function mudarCampanha(env, { conta, companyId, graphVersion, tipo,
     ? !atual.orcamento || atual.orcamento.tipo !== antes?.tipo || atual.orcamento.centavos !== antes?.centavos
     : atual.ligada !== antes?.ligada;
   if (mudou) throw new HttpError(409, 'Isso mudou na Meta depois que você abriu a tela. Confira o valor de agora e tente de novo.');
+
+  // Gastar mais passa pelo teto do dono; pausar e reduzir, nunca.
+  if (acao === 'ativar' || (acao === 'orcamento' && centavos > atual.orcamento.centavos)) await conferirMudanca(env, { conta, companyId, graphVersion }, { tipo, id, acao, centavos });
 
   const corpo = acao === 'orcamento' ? { [atual.orcamento.tipo === 'diario' ? 'daily_budget' : 'lifetime_budget']: centavos } : { status: acao === 'ativar' ? 'ACTIVE' : 'PAUSED' };
   let falha = null;

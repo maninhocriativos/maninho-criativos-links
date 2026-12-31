@@ -30,7 +30,7 @@ export async function pedirAoHub(env, tipo, perfil, dados, id = crypto.randomUUI
     const { meta } = await env.DB.prepare("UPDATE hub_pedidos SET situacao = 'erro', erro = 'O Hub não respondeu' WHERE id = ? AND situacao = 'a_fazer'").bind(id).run();
     if (meta?.changes) recusa('O Hub não respondeu. Nada foi feito.', 'hub_fora');
   }
-  if (r?.situacao === 'erro') recusa(`${perfil === 'anuncios' ? 'A Meta' : 'O Instagram'} não fez: ${r.erro}`, 'instagram_recusou');
+  if (r?.situacao === 'erro') recusa(`${perfil === 'anuncios' ? 'Não foi feito' : 'O Instagram não fez'}: ${r.erro}`, 'instagram_recusou');
   return recusa(perfil === 'anuncios' ? 'A Meta não confirmou. Consulte anuncios para ver como ficou antes de tentar de novo.' : 'O Instagram não confirmou. Peça para ele olhar o perfil antes de tentar de novo.', 'incerto');
 }
 

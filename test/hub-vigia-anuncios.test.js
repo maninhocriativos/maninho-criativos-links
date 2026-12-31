@@ -28,6 +28,7 @@ async function cenario(gastos, { destino = 'WHATSAPP', situacaoDoAnuncio = 'ACTI
   const interna = (await env.DB.prepare(`SELECT id FROM hub_companies WHERE slug = 'maninho-criativos'`).first()).id;
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS mcp_tool_blocked (tool TEXT)').run();
   const conta = await ligarConta(env, interna, '900');
+  await env.DB.prepare('INSERT INTO hub_ad_limites (account_id, dia_centavos, mes_centavos) VALUES (?, 100000, 3000000)').bind(conta).run();
   const m = { gastos, posts: [], fora: false, recusar: false, campanhas: {}, conjuntos: {}, anuncios: {} };
   for (const n of Object.keys(gastos)) {
     m.campanhas[n] = { id: n, name: `Campanha ${n}`, account_id: '900', status: 'ACTIVE', effective_status: 'ACTIVE', daily_budget: '2000' };
