@@ -10,7 +10,7 @@ const CONVERSA = ['whatsapp_messages', 'whatsapp_chats', 'whatsapp_grupos', 'wha
 export const TABELAS_DO_DONO = [
   'categories', 'clients', 'invoices', 'receipts', 'transactions', 'payment_links', 'payment_alerts', 'cobranca_pausas', 'whatsapp_schedule',
   'reunioes', 'secretaria_itens', 'manitinha_assuntos', 'manitinha_aprendizados', 'manitinha_conversas', 'manitinha_diario', 'manitinha_emails',
-  'manitinha_evolucao', 'manitinha_fotos_vistas', 'manitinha_gravadas', 'manitinha_atendimento', 'manitinha_posts', 'manitinha_regras', 'manitinha_vigias', ...CONVERSA,
+  'manitinha_evolucao', 'manitinha_fotos_vistas', 'manitinha_gravadas', 'manitinha_atendimento', 'manitinha_sobre_ele', 'manitinha_posts', 'manitinha_regras', 'manitinha_vigias', ...CONVERSA,
 ];
 const DICAS = [
   'É SQLite: não existem information_schema, ILIKE, string_agg, NOW() nem INTERVAL.',

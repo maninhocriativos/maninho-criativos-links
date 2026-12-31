@@ -34,7 +34,7 @@ function ambiente() {
     CREATE TABLE secretaria_itens (id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT, depende_de TEXT, prazo TEXT, criado_em TEXT);
     CREATE TABLE manitinha_conversas (phone TEXT, esperando_dono INTEGER, motivo TEXT, reativada_em TEXT);
     CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT, motivo TEXT, criado_em TEXT, PRIMARY KEY (phone, timestamp, id));
-    CREATE TABLE manitinha_diario (id TEXT, tipo TEXT, texto TEXT, criado_em TEXT);
+    CREATE TABLE manitinha_diario (id TEXT, tipo TEXT, texto TEXT, criado_em TEXT); CREATE TABLE manitinha_sobre_ele (id TEXT PRIMARY KEY, tipo TEXT, texto TEXT, como TEXT, corrigida INTEGER DEFAULT 0, atualizado_em TEXT);
     CREATE TABLE whatsapp_chats (phone TEXT, apelido TEXT, name TEXT, push_name TEXT);
     CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER, autor TEXT, media TEXT, quoted TEXT);
     CREATE TABLE settings (key TEXT, value TEXT);

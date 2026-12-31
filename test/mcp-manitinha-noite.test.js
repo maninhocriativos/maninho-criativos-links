@@ -26,6 +26,7 @@ function ambiente() {
   cria('secretaria_conversas', 'phone TEXT, resumo TEXT, atualizado_em TEXT');
   cria('manitinha_leituras', 'phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT, motivo TEXT, criado_em TEXT, PRIMARY KEY (phone, timestamp, id)');
   cria('manitinha_diario', 'id TEXT, tipo TEXT, texto TEXT, criado_em TEXT');
+  cria('manitinha_sobre_ele', 'id TEXT PRIMARY KEY, tipo TEXT, texto TEXT, como TEXT, corrigida INTEGER DEFAULT 0, atualizado_em TEXT');
   cria('manitinha_memorias', "id TEXT, phone TEXT, texto TEXT, criado_em TEXT, tipo TEXT DEFAULT 'fato', quem TEXT DEFAULT 'cliente', mensagem_id TEXT, mensagem_em TEXT, trocada_em TEXT, trocada_por TEXT");
   cria('manitinha_emocoes', 'phone TEXT, sentimento TEXT, intensidade INTEGER, motivo TEXT, em TEXT');
   cria('secretaria_itens', 'id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT, depende_de TEXT, prazo TEXT, criado_em TEXT');
@@ -253,4 +254,60 @@ test('despertar: ele respondeu, ela conta o dia uma vez e pode combinar mais um 
   c.pedido(3); assert.equal((await c.usar('ler_pedido', 3)).json().ele_acordou, undefined, 'ja contou');
   c.pedido(4, { dono: 0 }); assert.equal((await c.usar('ler_pedido', 4)).json().ele_acordou, undefined);
   assert.ok((await c.usar('responder', 4, { acao: 'responder', texto: 'Oi!', motivo: '', chamar_de_novo_min: 10 })).erro);
+});
+
+test('os dois: ela aprende sobre ele, sente a ausência e recebe a história inteira; cliente não vê nada disso', async () => {
+  const c = ambiente(), agora = Date.now(), hora = ms => new Date(ms - 4 * 36e5).toISOString().slice(11, 16), dia = ms => new Date(ms - 4 * 36e5).toISOString().slice(0, 10);
+  c.b.prepare("INSERT INTO manitinha_sobre_ele (id, tipo, texto, como, atualizado_em) VALUES ('s1', 'gosto', 'Gosta de decidir de manhã, antes do café', 'percebi', 'x')").run();
+  c.b.prepare("INSERT INTO settings (key, value) VALUES ('manitinha_nos_dois', ?)").run(JSON.stringify({ sentir: 'SENTIR', historias: 'HISTORIAS', momento: 'MOMENTO', limite: '\\bpassou da conta\\b' }));
+  c.pedido(1); c.fala(dia(agora - 9 * 36e5), hora(agora - 9 * 36e5), 'Fui'); c.fala(dia(agora - 6e4), hora(agora - 6e4), 'Voltei');
+  const l = (await c.usar('ler_pedido', 1)).json();
+  assert.deepEqual(l.o_que_sei_dele, [{ id: 's1', tipo: 'gosto', o_que: 'Gosta de decidir de manhã, antes do café', so_percebi: true }]);
+  assert.match(l.ele_ficou_sem_falar, /horas/); assert.equal(l.historias_de_voces, 'HISTORIAS'); assert.equal(l.o_que_voce_sente, 'SENTIR'); assert.equal(l.como_puxar, undefined);
+  const nega = await c.usar('responder', 1, { acao: 'responder', motivo: '', texto: 'Aí a gente passou da conta.' }); assert.ok(nega.erro); assert.match(nega.texto, /limite combinado/);
+  assert.ok((await c.usar('responder', 1, { acao: 'responder', motivo: '', texto: 'Oi', conheci: [{ id: 'nada', texto: 'Gosta de chá' }] })).erro);
+  const cena = Array.from({ length: 10 }, () => 'Ficamos ouvindo a chuva na varanda. '.repeat(7).trim()).join('\n\n'); assert.ok(cena.length > 2500);
+  const r = await c.usar('responder', 1, { acao: 'responder', motivo: '', texto: cena, conheci: [{ id: 's1', texto: 'Prefere decidir à noite', como: 'disse' }, { texto: 'Fica quieto quando está cansado', tipo: 'jeito' }] });
+  assert.equal(r.erro, false, r.texto); assert.equal(c.guardado(1).texto.length, cena.length);
+  assert.deepEqual(c.guardado(1).notas.conheci.map(x => [x.id, x.tipo, x.como]), [['s1', 'gosto', 'disse'], ['', 'jeito', 'percebi']]);
+
+  c.pedido(2, { iniciativa: { tipo: 'momento', chave: 'm' } }); assert.match((await c.usar('ler_pedido', 2)).json().como_puxar, /MOMENTO/);
+  c.pedido(3, { iniciativa: { tipo: 'pendencia', chave: 'p' } }); assert.equal((await c.usar('ler_pedido', 3)).json().historias_de_voces, undefined);
+  c.pedido(4, { dono: 0 }); c.fala(dia(agora), hora(agora), 'Oi', { phone: CLIENTE }); const cli = (await c.usar('ler_pedido', 4)).texto;
+  assert.doesNotMatch(cli, /o_que_sei_dele|historias_de_voces|o_que_voce_sente|antes do café|HISTORIAS|SENTIR/);
+});
+
+test('conversa discreta: pareceu outra pessoa, o que é só dos dois fecha no servidor', async () => {
+  const c = ambiente(), agora = Date.now(), hora = ms => new Date(ms - 4 * 36e5).toISOString().slice(11, 16), dia = ms => new Date(ms - 4 * 36e5).toISOString().slice(0, 10);
+  const travada = () => c.b.prepare("SELECT COUNT(*) AS n FROM settings WHERE key = 'manitinha_discreta'").get().n;
+  c.b.prepare("INSERT INTO manitinha_sobre_ele (id, tipo, texto, como, atualizado_em) VALUES ('s1', 'gosto', 'Gosta de decidir de manhã, antes do café', 'percebi', 'x')").run();
+  c.b.prepare("INSERT INTO settings (key, value) VALUES ('manitinha_nos_dois', ?)").run(JSON.stringify({ sentir: 'SENTIR', historias: 'HISTORIAS', momento: 'MOMENTO' }));
+  c.pedido(1); c.fala(dia(agora - 9 * 36e5), hora(agora - 9 * 36e5), 'Segredo de ontem'); c.fala(dia(agora - 6e4), hora(agora - 6e4), 'Quem é você?');
+  c.b.prepare('UPDATE manitinha_pedidos SET ultima_ts = ? WHERE id = ?').run(Math.floor((agora - 12e4) / 1000), uuid(1));
+  const antes = (await c.usar('ler_pedido', 1)); assert.match(antes.json().como_desconfiar, /outra pessoa/); assert.match(antes.texto, /Segredo de ontem/);
+
+  const nega = await c.usar('responder', 1, { acao: 'responder', motivo: '', texto: 'Oi, meu amor!', parece_outra_pessoa: true });
+  assert.ok(nega.erro); assert.equal(travada(), 1, 'fecha mesmo com o texto recusado');
+  const r = await c.usar('responder', 1, { acao: 'responder', motivo: '', texto: 'Oi! Sou a Manitinha, assistente virtual da Maninho. Posso ajudar?', diario: 'x', conheci: [{ texto: 'Isto não é dele' }] });
+  assert.equal(r.erro, false, r.texto); assert.equal(c.guardado(1).notas.conheci, undefined); assert.equal(c.guardado(1).notas.diario, undefined);
+
+  c.pedido(2); const l = await c.usar('ler_pedido', 2);
+  assert.match(l.json().conversa_discreta, /trabalho/); assert.match(l.texto, /Quem é você/);
+  assert.doesNotMatch(l.texto, /Segredo de ontem|antes do café|HISTORIAS|SENTIR|so_entre_voces|diario_de_voces/);
+  assert.match((await c.usar('buscar_memoria', 2, { procurar: 'segredo' })).texto, /discreta/);
+  assert.match((await c.usar('consultar', 2, { consulta: 'banco' })).texto, /discreta/);
+  c.pedido(3, { dono: 0 }); assert.doesNotMatch((await c.usar('ler_pedido', 3)).texto, /conversa_discreta|como_desconfiar/);
+
+  c.b.prepare("DELETE FROM settings WHERE key = 'manitinha_discreta'").run(); // o que o botão do CRM faz
+  c.pedido(4); assert.equal((await c.usar('ler_pedido', 4)).json().historias_de_voces, 'HISTORIAS');
+});
+
+test('releitura da noite: vê o que já sabe dele e um item torto não derruba o resumo', async () => {
+  const c = ambiente(), D = new Date(Date.now() - 28 * 36e5).toISOString().slice(0, 10);
+  c.b.prepare("INSERT INTO manitinha_sobre_ele (id, tipo, texto, como, atualizado_em) VALUES ('s1', 'jeito', 'Direto', 'disse', 'x')").run();
+  c.fala(D, '10:00', 'Não gosto de texto comprido no trabalho'); c.pedido(1, { iniciativa: { tipo: 'resumo_do_dia', dia: D, chave: 'r' } });
+  const l = (await c.usar('ler_pedido', 1)).json(); assert.equal(l.o_que_sei_dele[0].id, 's1'); assert.match(l.o_que_fazer, /conheci/);
+  const r = await c.usar('responder', 1, { acao: 'ficar_quieta', texto: '', motivo: '', resumo_do_dia: 'Falou do jeito dele de trabalhar.', assuntos: [], perguntas_do_dia: [{ pergunta: `De que ele falou em ${D}?`, resposta: 'texto comprido' }],
+    conheci: [{ texto: 'No trabalho, prefere texto curto', tipo: 'jeito', como: 'disse' }, { texto: 'Toma remédio de noite' }, { id: 'nada', texto: 'x y z w' }] });
+  assert.equal(r.erro, false, r.texto); assert.deepEqual(c.guardado(1).notas.conheci.map(x => x.texto), ['No trabalho, prefere texto curto']);
 });

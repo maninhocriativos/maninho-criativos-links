@@ -25,7 +25,9 @@ import { acaoPendente, esperandoVoce, ferramentasDoDono, fotosDaPrevia, jaPrepar
 import { gatilhos } from './manitinha-gatilhos.js';
 import { abrirListas, atendimentosAnteriores, CAMPOS_DA_NOITE, COMO_RESPONDER_A_PROVA, conferirPromessa, ehSilenciosa, lerDoDono, lerEntregaSilenciosa, lerSilenciosa, memoriaDoDono } from './manitinha-noite.js';
 import { acabouDeAcordar, aoAcordar, CAMPO_DESPERTAR, lerDespertar } from './manitinha-despertar.js';
+import { CAMPO_CONHECI, COMO_CONHECER, conferirLimite, LETRAS_DO_DONO, sobreEle, tempoSemEle, tomDosDois } from './manitinha-nos-dois.js';
 import { conferirSigilo, SIGILO, SO_DELE } from './manitinha-blindagem.js';
+import { CAMPO_DISCRETA, COMO_DESCONFIAR, comTranca, fecharConversa, lerDiscreta, semLembrar, semNosDois } from './manitinha-discreta.js';
 import { arquivosParaMandar, guardarFotosDoDrive } from './manitinha-drive.js';
 import { arrumarPortugues, ESCRITA } from './portugues.js';
 import { cabeFala, faltouFala, juntarFala, seuJeito, suaVoz, vezDaVoz, VOZ_SALVA } from './manitinha-voz.js';
@@ -44,7 +46,7 @@ const CUIDADOS = 'O que a pessoa só perguntou não é fato: não afirme que che
 
 // Pedido do dono em 2026-12-29: nada de textao, nem para ele nem para o cliente. Quem divide em baloes e o CRM, pela linha em branco.
 const FORMATO_CLIENTE = 'De 1 a 3 mensagens curtas, separadas por linha em branco, com uma ou duas frases cada. Uma ideia por mensagem e no máximo uma pergunta no fim. Se a pessoa quer entender um serviço ou como funciona, explique melhor, em até 4 mensagens: o que é, como funciona e o próximo passo, em palavras simples e só com o que está nas informações da empresa. Pontuação completa, sem travessão.';
-const FORMATO_DONO = 'Conversa: de 1 a 3 mensagens curtas, separadas por linha em branco, com uma ou duas frases cada, começando pela resposta. Só detalhe se ele pedir. Várias informações: lista, com título em *negrito* e um item por linha começando com •. Pontuação completa, sem travessão. "O que tenho hoje", "meu dia" e parecidos: manitinha_consultar com meu_dia, e mande o texto que voltar com as mesmas seções, sem virar parágrafo.';
+const FORMATO_DONO = 'Conversa: de 1 a 3 mensagens curtas, separadas por linha em branco, com uma ou duas frases cada, começando pela resposta. Só detalhe se ele pedir. História só de vocês dois é exceção: siga historias_de_voces. Várias informações: lista, com título em *negrito* e um item por linha começando com •. Pontuação completa, sem travessão. "O que tenho hoje", "meu dia" e parecidos: manitinha_consultar com meu_dia, e mande o texto que voltar com as mesmas seções, sem virar parágrafo.';
 
 // Pedido do dono em 2026-12-30: ela repetia assunto ja encerrado e prometia o que nao tinha registrado.
 const CONFIRA = 'Antes de responder: 1) Veja em memoria_gravada, mensagens, resumos_dos_dias, assuntos, o_que_foi_feito, pendencias e gatilhos_de_memoria se ele já falou disso. Vale sempre o mais novo. Se ele se refere a algo que não está aí, procure com manitinha_buscar_memoria antes de dizer que não sabe ou de perguntar de novo. Sem registro, não invente: diga que não achou. 2) Se ele corrigiu você ou disse que algo era teste, mentira ou já foi resolvido, registre agora: ja_resolvi com o telefone, ficha com substitui, esquecer, resolver ou concluir. Antes de cobrar o Thiago por um cliente, abra a conversa com manitinha_ver_conversa: pendência com equipe_ja_escreveu_depois provavelmente já foi respondida; se foi, conclua em vez de cobrar. Só diga que anotou, tirou da lista ou não vai mais cobrar se fez isso nesta resposta. 3) Confira nomes, valores, datas e quantidades com o que a ferramenta trouxe. 4) Não diga que não consegue antes de olhar a lista de manitinha_preparar e manitinha_consultar. Se não der mesmo, conte e registre em nao_consegui. Se ele apontar um erro seu, registre em errei, com a lição. 5) Campanha, post ou projeto que dura dias: mantenha em assuntos, com o que ficou decidido e o que falta. 6) "O que você lembra disso?": procure, mostre por data em lista curta e pergunte se algo está errado; corrija com corrigir_resumo, assuntos ou ficha.';
@@ -311,8 +313,8 @@ async function lerPedido(env, args) {
   if (silenciosa && silenciosa.tipo !== 'prova_de_memoria') return lerSilenciosa(env, pedido, silenciosa);
   const iniciativa = pedido.do_dono ? json(pedido.iniciativa) : null;
   // Tudo que nao depende de outra consulta vai junto: em fila, cada ida ao banco somava no tempo de resposta.
-  const [guardado, quem, chavePix, regras, pendencias, pendente, album, naEspera, contato, config, achadas, feito, lidas, agenda, cerebro, google, ensinado, conversa, voz, despertar] = await Promise.all([
-    pedido.do_dono ? Promise.all([memoriaGravada(db).catch(e => { console.error('[gravadas]', e?.message); return {}; }), memoriaDoDono(env, pedido.phone)]).then(l => Object.assign({}, ...l)) : {},
+  const [guardado, quem, chavePix, regras, pendencias, pendente, album, naEspera, contato, config, achadas, feito, lidas, agenda, cerebro, google, ensinado, conversa, voz, despertar, discreta] = await Promise.all([
+    pedido.do_dono ? Promise.all([memoriaGravada(db).catch(e => { console.error('[gravadas]', e?.message); return {}; }), memoriaDoDono(env, pedido.phone), sobreEle(db).then(l => ({ o_que_sei_dele: l })).catch(e => { console.error('[sobre ele]', e?.message); return {}; }), tomDosDois(db, json(pedido.iniciativa))]).then(l => Object.assign({}, ...l)) : {},
     pedido.do_dono ? null : quemE(db, pedido),
     pixPara(db, pedido),
     regrasAprendidas(db, Boolean(pedido.do_dono)),
@@ -335,10 +337,12 @@ async function lerPedido(env, args) {
     db.prepare('SELECT esperando_dono, motivo, reativada_em FROM manitinha_conversas WHERE phone = ?').bind(pedido.phone).first(),
     silenciosa ? undefined : vezDaVoz(db, pedido).then(v => suaVoz(v, Boolean(pedido.do_dono))).catch(e => { console.error('[voz]', e?.message); }),
     pedido.do_dono && !iniciativa ? acabouDeAcordar(db, pedido).catch(e => { console.error('[despertar]', e?.message); return null; }) : null,
+    pedido.do_dono ? lerDiscreta(db) : null, // Sem captura de erro: na duvida, nao abre.
   ]);
   const temPix = Boolean(chavePix);
   const nome = String(contato?.nome || '').trim();
-  const mensagens = (achadas.results || []).reverse();
+  // Discreta: o que os dois conversaram antes nao vai.
+  const mensagens = (achadas.results || []).filter(m => !discreta || m.timestamp >= discreta.desde).reverse();
   const leituras = new Map((lidas.results || []).map(l => [l.id, l]));
   const porId = new Map(mensagens.map(m => [m.id, m]));
   // O mesmo corte do CRM: depois da ultima resposta dela e dentro de uma hora.
@@ -422,7 +426,7 @@ async function lerPedido(env, args) {
   const aprendido = pedido.do_dono ? {} : await experiencia(db, mensagens.slice(-10).map(m => `${m.body} ${leituras.get(m.id)?.estado === 'pronta' ? leituras.get(m.id).texto : ''}`));
 
   return {
-    text: emLinhas({
+    text: emLinhas(semNosDois(discreta, {
       situacao: 'aguardando_texto',
       quem_escreve: pedido.do_dono ? 'thiago' : 'cliente',
       onde_voce_esta: ondeVoceEsta({ doDono: Boolean(pedido.do_dono), iniciativa, nome }),
@@ -430,7 +434,7 @@ async function lerPedido(env, args) {
       escrita: ESCRITA,
       ...(pedido.do_dono ? { de_quem_voce_e: SO_DELE } : {}),
       ...(voz ? { sua_voz: voz } : {}),
-      ...(pedido.do_dono && !iniciativa ? { confira: CONFIRA } : {}),
+      ...(pedido.do_dono && !iniciativa ? { confira: CONFIRA, como_conhecer: COMO_CONHECER, como_desconfiar: COMO_DESCONFIAR, ...tempoSemEle(mensagens, novas) } : {}),
       ...(pedido.do_dono && !iniciativa && pediuParaGravar(novas.flatMap(m => [m.body, json(m.media)?.tipo === 'audio' ? leituras.get(m.id)?.texto : ''])) ? { pediu_para_gravar: ORIENTACAO } : {}),
       ...citadas,
       ...(iniciativa ? { iniciativa } : {}),
@@ -468,7 +472,7 @@ async function lerPedido(env, args) {
       ...faltamFotos(fotos),
       aviso: AVISO,
       mensagens: blocos.map(b => b.linha),
-    }),
+    })),
     anexos: anexosDe(fotos),
   };
 }
@@ -480,7 +484,15 @@ async function responder(env, args) {
   args = juntarFala(args, arrumarPortugues);
   // Antes de qualquer canal: WhatsApp, Direct e comentario.
   const dele = await db.prepare('SELECT do_dono FROM manitinha_pedidos WHERE id = ?').bind(id).first();
+  const discreta = Boolean(dele?.do_dono) && (args.parece_outra_pessoa === true || Boolean(await lerDiscreta(db)));
+  if (discreta) args = semLembrar(args);
   await (dele?.do_dono ? conferirSigilo(db, [args.ficha, args.pendencias, args.agenda]) : conferirSigilo(db, args.texto, { paraFora: true }));
+  if (discreta) {
+    const p = await db.prepare('SELECT iniciativa, ultima_ts FROM manitinha_pedidos WHERE id = ?').bind(id).first();
+    // Fecha antes de conferir o texto: se ele for recusado, a conversa ja esta fechada.
+    if (args.parece_outra_pessoa === true && !ehSilenciosa(p?.iniciativa)) await fecharConversa(db, p?.ultima_ts || Math.floor(Date.now() / 1000));
+    if (!ehSilenciosa(p?.iniciativa)) await conferirSigilo(db, args.texto, { paraFora: true });
+  }
   const pedida = oneOf(args.acao, ['responder', 'passar_para_o_thiago', 'falar_com_conhecido', 'ficar_quieta'], 'acao');
   const calada = pedida === 'ficar_quieta', pessoal = pedida === 'falar_com_conhecido';
   const pedido = await db.prepare('SELECT phone, do_dono, iniciativa, esforco, ultima_ts FROM manitinha_pedidos WHERE id = ?').bind(id).first();
@@ -521,7 +533,8 @@ async function responder(env, args) {
   // Conhecido e um "responder" marcado: o CRM envia e deixa a conversa com o Thiago.
   const acao = calada ? 'passar_para_o_thiago' : pessoal ? 'responder' : pedida;
   const passa = acao === 'passar_para_o_thiago';
-  const escrito = calada ? '(sem resposta)' : requireText(args.texto, 'texto', { max: doDono ? 2500 : 1000, required: !passa }) || VOU_CONFIRMAR;
+  const escrito = calada ? '(sem resposta)' : requireText(args.texto, 'texto', { max: doDono ? LETRAS_DO_DONO : 1000, required: !passa }) || VOU_CONFIRMAR;
+  if (doDono) await conferirLimite(db, escrito);
   // A previa sai daqui, palavra por palavra: o modelo nao resume o que o dono vai confirmar.
   const previa = doDono ? await previaDoPedido(env, id) : '';
   const doDrive = await arquivosParaMandar(env, args.arquivos_do_drive, previa ? await fotosDaPrevia(env, id) : [], Boolean(pedido) && ehSecretaria(pedido));
@@ -585,7 +598,7 @@ export const MANITINHA_TOOLS = [
       properties: {
         id: { type: 'string', description: 'O mesmo id do pedido' },
         acao: { type: 'string', enum: ['responder', 'passar_para_o_thiago', 'falar_com_conhecido', 'ficar_quieta'], description: 'falar_com_conhecido: família ou amigo do Thiago. O texto é enviado e a conversa continua marcada para ele. ficar_quieta: não é com você nem é atendimento. Nada é enviado e a conversa fica com o Thiago' },
-        texto: { type: 'string', maxLength: 2500, description: 'O que a pessoa vai ler, no jeito que a leitura diz em formato. Linha em branco separa: cada pedaço vira uma mensagem. Lista fica junta. Para cliente, até 1000 letras. Vazio em ficar_quieta' },
+        texto: { type: 'string', maxLength: LETRAS_DO_DONO, description: 'O que a pessoa vai ler, no jeito que a leitura diz em formato. Linha em branco separa: cada pedaço vira uma mensagem. Lista fica junta. Para cliente, até 1000 letras. Vazio em ficar_quieta' },
         motivo: { type: 'string', maxLength: 300, description: 'Obrigatório ao passar para o Thiago, em falar_com_conhecido e em ficar_quieta: quem parece ser, o que o cliente quer e o que falta saber' },
         propaganda: { type: 'boolean', description: 'Só com ficar_quieta. true quando a mensagem nova é propaganda, golpe, disparo automático ou alguém vendendo algo ao Thiago: a conversa fica marcada e você não é mais chamada nela. Nunca para um oi, um conhecido ou quem possa ser cliente' },
         resumo: { type: 'string', maxLength: 500, description: 'Só cliente: quem é, o que quer, o que já contou e o que falta' },
@@ -636,6 +649,8 @@ export const MANITINHA_TOOLS = [
         ...CAMPOS_DE_MEMORIA,
         ...CAMPOS_DA_NOITE,
         ...CAMPO_DE_ATENDIMENTO,
+        ...CAMPO_CONHECI,
+        ...CAMPO_DISCRETA,
         fotos_lidas: {
           type: 'array', maxItems: 24, description: 'O que cada foto ou print que você viu mostra, para você lembrar depois. Copie o texto importante. Nunca senha, código, cartão ou documento',
           items: { type: 'object', required: ['id_da_foto', 'texto'], additionalProperties: false, properties: { id_da_foto: { type: 'string', description: 'Copiado da mensagem' }, texto: { type: 'string', maxLength: 800 } } },
@@ -669,7 +684,7 @@ export const MANITINHA_TOOLS = [
     handler: pedirEsforcoAlto,
   },
   ...ferramentasDoDono(lerId),
-];
+].map(t => comTranca(banco, t));
 
 export const MANITINHA_INSTRUCTIONS = `Esta conexão serve só para a Manitinha, assistente virtual da Maninho Criativos.
 Leia o pedido com manitinha_ler_pedido e entregue uma resposta com manitinha_responder, uma vez.

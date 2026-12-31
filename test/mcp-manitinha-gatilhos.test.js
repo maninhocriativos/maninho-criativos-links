@@ -10,7 +10,7 @@ function banco() {
   d.exec(`CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER, autor TEXT, media TEXT);
     CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT);
     CREATE TABLE manitinha_memorias (phone TEXT, texto TEXT, tipo TEXT, quem TEXT, criado_em TEXT, trocada_em TEXT);
-    CREATE TABLE manitinha_diario (id TEXT, tipo TEXT, texto TEXT, criado_em TEXT);`);
+    CREATE TABLE manitinha_diario (id TEXT, tipo TEXT, texto TEXT, criado_em TEXT); CREATE TABLE manitinha_sobre_ele (id TEXT PRIMARY KEY, tipo TEXT, texto TEXT, como TEXT, corrigida INTEGER DEFAULT 0, atualizado_em TEXT);`);
   const prepare = q => { let v = []; const o = { bind: (...x) => { v = x; return o; }, all: async () => ({ results: d.prepare(q).all(...v) }) }; return o; };
   const diz = (phone, dias, id, body, from_me = 0) => d.prepare('INSERT INTO whatsapp_messages VALUES (?, ?, ?, ?, ?, NULL, NULL)').run(phone, (AGORA - dias * 864e5) / 1000, id, body, from_me);
   const viveu = (dias, texto) => d.prepare("INSERT INTO manitinha_diario VALUES (?, 'momento', ?, ?)").run(texto, texto, new Date(AGORA - dias * 864e5).toISOString());
