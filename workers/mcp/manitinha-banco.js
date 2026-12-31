@@ -6,7 +6,7 @@ import { conferirFerramenta } from './permissoes.js';
 import { rodarSelect } from './crm.js';
 import { McpError } from './_shared.js';
 
-const CONVERSA = ['whatsapp_messages', 'whatsapp_chats', 'whatsapp_grupos', 'whatsapp_anuncios', 'manitinha_leituras', 'secretaria_conversas', 'manitinha_pedidos', 'manitinha_direct', 'manitinha_comentarios', 'instagram_leituras', 'manitinha_resumos', 'manitinha_memorias'];
+const CONVERSA = ['whatsapp_messages', 'whatsapp_chats', 'whatsapp_grupos', 'whatsapp_anuncios', 'manitinha_leituras', 'secretaria_conversas', 'manitinha_pedidos', 'manitinha_direct', 'manitinha_comentarios', 'instagram_leituras', 'manitinha_messenger', 'facebook_leituras', 'manitinha_resumos', 'manitinha_memorias'];
 export const TABELAS_DO_DONO = [
   'categories', 'clients', 'invoices', 'receipts', 'transactions', 'payment_links', 'payment_alerts', 'cobranca_pausas', 'whatsapp_schedule',
   'reunioes', 'secretaria_itens', 'manitinha_assuntos', 'manitinha_aprendizados', 'manitinha_conversas', 'manitinha_diario', 'manitinha_emails',

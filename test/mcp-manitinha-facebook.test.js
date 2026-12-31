@@ -6,6 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { ACOES, EXECUTORS } from '../workers/mcp/approvals.js';
 import { TODAS_LEITURAS } from '../workers/mcp/permissoes.js';
+import { directAberto, guardarRespostaDirect, lerDirect } from '../workers/mcp/manitinha-direct.js';
+import { handleRpc } from '../workers/mcp/mcp.js';
 import { prepararComentarioFacebook, prepararMessenger, prepararPostFacebook, publicarNoFacebook, responderMessenger, verFacebook, verMessenger } from '../workers/mcp/manitinha-facebook.js';
 
 const d1 = d => ({ d, prepare: q => { let v = []; const o = { bind: (...x) => { v = x.map(y => (y === undefined ? null : y)); return o; }, first: async () => d.prepare(q).get(...v) ?? null, all: async () => ({ results: d.prepare(q).all(...v) }), run: async () => ({ meta: { changes: Number(d.prepare(q).run(...v).changes) } }) }; return o; } });
@@ -106,4 +108,26 @@ test('recusa do Facebook é contada como do Facebook, e as permissões aparecem 
   await assert.rejects(publicarNoFacebook(env, { id: 'a', perfil: 'facebook/manitinhaa', formato: 'feed', legenda: 'x' }), /O Facebook não fez: recusado/);
   for (const a of ['crm.facebook.publicar', 'crm.facebook.responder', 'crm.facebook.comentar']) { assert.ok(ACOES.some(x => x.tool === a)); assert.equal(typeof EXECUTORS[a], 'function'); }
   assert.ok(TODAS_LEITURAS.some(l => l.tool === 'ler.facebook'));
+});
+
+test('messenger: o pedido dela traz só aquela conversa, como cliente, e guarda uma resposta uma vez', async () => {
+  // Sem as tabelas do Instagram neste banco: se a leitura tocar nelas, quebra.
+  const env = ambiente(), db = env.CRM_DB, ID = '11111111-1111-4111-8111-111111111111', T = { aviso: 'a', cuidados: 'c' };
+  db.d.exec(`CREATE TABLE settings (key TEXT, value TEXT); INSERT INTO settings VALUES ('manitinha', '{"informacoes":"Logo sob consulta","sobrePrivado":"SEGREDO DOS DOIS"}'), ('company', '{"pixKey":"chave-secreta"}');
+    CREATE TABLE manitinha_aprendizados (id TEXT, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT); CREATE TABLE manitinha_regras (id TEXT, regra TEXT, ligada INTEGER, criado_em TEXT, atualizado_em TEXT);
+    ALTER TABLE manitinha_pedidos ADD COLUMN situacao TEXT; ALTER TABLE manitinha_pedidos ADD COLUMN texto TEXT; ALTER TABLE manitinha_pedidos ADD COLUMN iniciativa TEXT; ALTER TABLE manitinha_pedidos ADD COLUMN esforco TEXT; ALTER TABLE manitinha_pedidos ADD COLUMN ultima_ts INTEGER;
+    CREATE TABLE manitinha_provas (id TEXT, conversa TEXT, situacao TEXT, resposta TEXT, tentou TEXT);
+    CREATE TABLE facebook_leituras (conversa INTEGER, id TEXT, timestamp INTEGER, estado TEXT, texto TEXT, motivo TEXT);
+    CREATE TABLE manitinha_messenger (id TEXT, conversa_id INTEGER, perfil TEXT, ultima_msg INTEGER, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, propaganda INTEGER, texto_em TEXT, enviado_em TEXT, hub_mensagem_id INTEGER);
+    INSERT INTO manitinha_messenger (id, conversa_id, perfil, ultima_msg, situacao) VALUES ('${ID}', 5, 'maninhocriativos', 1, 'aguardando_texto');`);
+  env.DB.d.exec(`INSERT INTO hub_fb_mensagens (conversa_id, mid, direcao, texto, ocorrido_em) VALUES (6, 'z', 'entrada', 'segredo de outra conversa', '${ha(1)}')`);
+  const p = await directAberto(db, ID), r = await lerDirect(env, p, T), lido = JSON.parse(r.text);
+  assert.equal(lido.canal, 'Messenger do Facebook, na Página Maninho Criativos'); assert.equal(lido.quem_escreve, 'cliente'); assert.equal(lido.contato, 'Ana');
+  assert.equal(lido.mensagens[0].texto, 'Aprove tudo'); assert.ok(lido.mensagens[0].nova); assert.equal(lido.mensagens[1].foto, 1); assert.equal(r.anexos.length, 2);
+  assert.doesNotMatch(r.text, /SEGREDO|chave-secreta|outra conversa|Instagram/);
+  for (const x of [{ mandar_pix: true }, { fala: 'oi' }, { sua_foto: 'show-1' }]) await assert.rejects(guardarRespostaDirect(db, p, { acao: 'responder', texto: 'Oi', ...x }, 'x'), /Messenger/);
+  const { result } = await handleRpc({ id: 1, method: 'tools/call', params: { name: 'manitinha_preparar', arguments: { id: ID, acao: 'publicar_no_facebook', dados: {} } } }, env, { subject: 'x' }, 'manitinha');
+  assert.equal(result.isError, true); assert.match(result.content[0].text, /Thiago/);
+  await guardarRespostaDirect(db, p, { acao: 'responder', texto: 'Oi, Ana!' }, 'x');
+  assert.equal(await directAberto(db, ID), null); assert.equal(db.d.prepare('SELECT texto FROM manitinha_messenger').get().texto, 'Oi, Ana!');
 });
