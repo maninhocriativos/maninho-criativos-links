@@ -193,8 +193,8 @@ test('o que vale como sim', () => {
 });
 
 test('sim falado: a primeira frase decide, e pedido de mudança não passa', () => {
-  for (const t of ['Sim.', 'Sim, pode fazer, tá? Tem os dados dele na conversa, verifica lá.', 'Pode mandar, meu amor.', 'Oi Manitinha, pode fazer sim, obrigado!', 'Sim, pode fazer. Valeu!', 'Confirmo.']) assert.equal(ehSimFalado(t), true, t);
-  for (const t of ['', null, 'Não.', 'Não, pode deixar.', 'Pode fazer?', 'Pode ser que ele pague amanhã.', 'Sim, ele pagou ontem.', 'Sim. Mas muda o valor.', 'Sim, pode fazer. Coloca 800 reais.', 'Sim. Espera, esse não.', 'Pode ver se ele pagou?', 'Acho que sim.', 'Beleza.', 'Pode fazer. Só que é outro cliente.']) assert.equal(ehSimFalado(t), false, String(t));
+  for (const t of ['Sim.', 'Sim, pode fazer, tá? Tem os dados dele na conversa, verifica lá.', 'Pode mandar, meu amor.', 'Oi Manitinha, pode fazer sim, obrigado!', 'Sim, pode fazer. Valeu!', 'Confirmo.', 'Que isso, pode mandar pra ele, tá? Essa daí mesmo.', 'Pode mandar essa mesmo.']) assert.equal(ehSimFalado(t), true, t);
+  for (const t of ['', null, 'Não.', 'Não, pode deixar.', 'Pode fazer?', 'Pode ser que ele pague amanhã.', 'Sim, ele pagou ontem.', 'Sim. Mas muda o valor.', 'Sim, pode fazer. Coloca 800 reais.', 'Sim. Espera, esse não.', 'Pode ver se ele pagou?', 'Acho que sim.', 'Beleza.', 'Essa daí mesmo.', 'Pode mandar pra ele? Essa daí mesmo.', 'Manda pra ela, mas outra.', 'Pode fazer. Só que é outro cliente.']) assert.equal(ehSimFalado(t), false, String(t));
 });
 
 test('áudio do dono confirma a ação; sem transcrição ou com mudança, nada é feito', async () => {
@@ -505,7 +505,7 @@ test('ver conversa: lê áudio dos dois lados e documento, diz quem falou e por 
     assert.deepEqual([m[0].conteudo, m[1].conteudo, m[3].arquivo, m[3].conteudo.length], ['quero azul', 'fecho por quinhentos', 'contrato.pdf', 3000]);
     assert.match(m[3].cortado, /3000 de 5000/);
     assert.match(m[4].nao_deu_para_abrir, /corrompido/);
-    assert.match(m[5].nao_deu_para_abrir, /video/);
+    assert.match(m[5].ainda_nao_visto, /chame com arquivo/);
     assert.equal(resto.faltam_arquivos, undefined);
     assert.deepEqual([c.pedidos.length, c.pedidos[0].phone, c.pedidos[0].ids.length], [1, c.BIA, 4]);
     assert.equal((await c.ver({ arquivo: 'D1' })).mensagens[0].conteudo.length, 5000);

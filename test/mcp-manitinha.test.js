@@ -390,8 +390,17 @@ test('voz: com o dono ela mescla, e a leitura diz quando cabe', async () => {
   assert.deepEqual(await c.entrega({ fala: 'Oi, Thi!', texto: 'Oi, Thi!' }), ['Oi, Thi!', 'Oi, Thi!']);
   assert.deepEqual(await c.entrega({ em_audio: true, texto: 'Oi, Thi!' }), ['Oi, Thi!', 'Oi, Thi!']);
   // Não cabe em áudio: sai tudo por escrito, sem perder nada.
+  c.manda('oi');
   assert.deepEqual(await c.entrega({ fala: 'Olha https://x.com' }), [undefined, 'Olha https://x.com']);
   assert.equal((await c.entrega({ fala: 'a'.repeat(501) }))[0], undefined);
+  // Pediu áudio e veio só texto, ou fala que não cabe: ela refaz.
+  c.manda('Me manda um áudio');
+  assert.match(await c.entrega({ texto: 'Oi!' }), /mandou áudio.*com fala/); assert.match(await c.entrega({ fala: 'Olha https://x.com' }), /Link não vai em fala/);
+  c.manda('Me manda um áudio não, escreve'); assert.deepEqual(await c.entrega({ texto: 'Oi!' }), [undefined, 'Oi!']);
+  // Escreveu demais: a próxima é em áudio, mesmo ele só escrevendo. Se ele pediu por escrito, não.
+  c.manda('oi'); c.antes('ee'); assert.deepEqual(await c.entrega({ texto: 'Oi!' }), [undefined, 'Oi!']);
+  c.antes('e'); assert.match(await c.voz(), /últimas 3 respostas foram por escrito/); assert.match(await c.entrega({ texto: 'Oi!' }), /só por escrito/);
+  assert.equal((await c.entrega({ fala: 'Oi, Thi!' }))[0], 'Oi, Thi!'); c.manda('me responde por escrito'); assert.deepEqual(await c.entrega({ texto: 'Oi!' }), [undefined, 'Oi!']); c.manda('oi');
   assert.equal((await c.entrega({ fala: 'Olha essa', sua_foto: 'selfie' }))[0], undefined);
   c.salvar({ dono: { modo: 'nunca' } });
   assert.match(await c.voz(), /desligou os seus áudios/);

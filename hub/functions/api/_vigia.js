@@ -7,7 +7,7 @@
 import { HttpError } from '../../../functions/api/_utils.js';
 import { CONVERSA_INICIADA, contasLigadas, hojeEm, painelDeAnuncios, precisaLer, sincronizar, somarDias } from './_anuncios.js';
 import { lerCampanhas, mudarCampanha } from './_campanhas.js';
-import { conferirCriacao, criarCampanha } from './_criar-campanha.js';
+import { conferirCriacao, criarCampanha, subirVideo } from './_criar-campanha.js';
 import { ambienteAtual, configMeta, empresaInterna, registrar } from './_hub.js';
 
 const HISTORICO = 90, INTERVALO_MIN = 10, PARADA_HORAS = 6;
@@ -205,6 +205,7 @@ export async function atenderAnuncios(env, dados) {
   const { graph_version: graphVersion } = await configMeta(env), comum = { conta, companyId, ambiente, graphVersion };
   if (dados.acao === 'resumo') return resumo(env, comum, dados);
   if (dados.acao === 'conferir') return conferirCriacao(env, comum, dados);
+  if (dados.acao === 'subir_video') return subirVideo(env, comum, dados);
   if (dados.acao === 'criar') {
     const anotado = (resultado, alvo, detalhe) => registrar(env, { ator: 'manitinha', acao: 'anuncio_criar', companyId, alvo, resultado, detalhe });
     try {

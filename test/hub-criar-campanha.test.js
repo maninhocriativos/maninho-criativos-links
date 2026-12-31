@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hojeEm, somarDias } from '../hub/functions/api/_anuncios.js';
+import { criarCampanha as criarNaMeta, subirVideo } from '../hub/functions/api/_criar-campanha.js';
 import { cifrar } from '../hub/functions/api/_cripto.js';
 import { contextoDoToken } from '../hub/functions/api/_instagram.js';
 import { executarPedido } from '../hub/functions/api/_pedidos.js';
@@ -12,7 +13,8 @@ const HOJE = hojeEm('America/Manaus');
 const jpeg = (l, a) => new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, a >> 8, a & 255, l >> 8, l & 255, 3, 0, 0, 0, 0, 0, 0, 0, 0]).buffer;
 const MANAUS = { key: '246', name: 'Manaus', type: 'city', region: 'Amazonas', country_code: 'BR' };
 
-async function cenario({ recusar = '', cair = '', pagamento = true, status = 'PAUSED', paginas } = {}) {
+const mp4 = s => { const b = new Uint8Array(200), v = new DataView(b.buffer), nome = (i, t) => { for (let k = 0; k < 4; k++) b[i + k] = t.charCodeAt(k); }; v.setUint32(0, 16); nome(4, 'ftyp'); v.setUint32(16, 184); nome(20, 'moov'); v.setUint32(24, 108); nome(28, 'mvhd'); v.setUint32(44, 1000); v.setUint32(48, s * 1000); return b.buffer; };
+async function cenario({ recusar = '', cair = '', pagamento = true, status = 'PAUSED', paginas, video = ['ready'] } = {}) {
   const env = ambienteDeTeste();
   await configurarApp(env);
   const { id: empresa } = await env.DB.prepare(`SELECT id FROM hub_companies WHERE slug = 'maninho-criativos'`).first();
@@ -39,8 +41,10 @@ async function cenario({ recusar = '', cair = '', pagamento = true, status = 'PA
       if (cair === fim) throw new Error('rede');
       feitos.push([fim, JSON.parse(op.body)]);
       if (recusar === fim) return dar({ error: { code: 100, message: 'Invalid parameter', error_user_msg: 'O público é pequeno demais.' } }, 400);
-      return dar(fim === 'adimages' ? { images: { 'a.jpg': { hash: 'HASH' } } } : { id: { adcreatives: '71', campaigns: '72', adsets: '73', ads: '74' }[fim] });
+      return dar(fim === 'adimages' ? { images: { 'a.jpg': { hash: 'HASH' } } } : { id: { advideos: '70', adcreatives: '71', campaigns: '72', adsets: '73', ads: '74' }[fim] });
     }
+    if (fim === '70') return dar({ id: '70', status: { video_status: video.length > 1 ? video.shift() : video[0] } });
+    if (fim === 'thumbnails') return dar({ data: [{ uri: 'https://x.fbcdn.net/1.jpg' }, { uri: 'https://x.fbcdn.net/2.jpg', is_preferred: true }] });
     if (fim === 'accounts') return dar({ data: paginas || [{ id: '8', name: 'Outra' }, { id: '9', name: 'Maninho Criativos', instagram_business_account: { id: '99', username: 'maninhocriativos' } }] });
     if (fim === 'search') return dar({ data: u.searchParams.get('q') === 'Manaus' ? [MANAUS, { ...MANAUS, key: '1', name: 'Manausinho' }] : u.searchParams.get('q') === 'Bonito' ? [{ ...MANAUS, name: 'Bonito', key: '3', region: 'Pernambuco' }, { ...MANAUS, name: 'Bonito', key: '4', region: 'Mato Grosso do Sul' }] : [] });
     if (fim === 'act_900') return dar({ account_status: 1, ...(pagamento ? { funding_source: '5' } : {}) });
@@ -110,7 +114,7 @@ test('recusa o que falta, cidade em duvida, video e Pagina fora da chave; avisa 
     await assert.rejects(com({ dias: undefined }), /dias/);
     await assert.rejects(com({ cidades: [] }), /cidades/);
     await assert.rejects(com({ idade_min: 15 }), /18 a 65/);
-    await assert.rejects(com({ id_do_video: 'v' }), /só com foto/);
+    await assert.rejects(com({ id_do_video: 'v' }), /só um/);
     await assert.rejects(com({ perfil: 'thiagosilvaaut' }), /perfil/);
     await assert.rejects(com({ cidades: ['Bonito'] }), /mais de uma cidade.*Pernambuco/);
     await assert.rejects(com({ cidades: ['Xyz'] }), /Não achei a cidade/);
@@ -120,4 +124,39 @@ test('recusa o que falta, cidade em duvida, video e Pagina fora da chave; avisa 
   });
   const sem = await cenario({ paginas: [{ id: '8', name: 'Outra' }] });
   await comHub(sem.env, () => assert.rejects(prepararCampanha(sem.env, PEDIDO, { id: 'x' }), /não alcança a Página ligada ao @maninhocriativos/));
+});
+
+const comVideo = c => { c.env.CRM_ARQUIVOS = { get: async () => ({ size: 200, arrayBuffer: async () => mp4(15) }) }; const { id_da_foto, ...resto } = PEDIDO; return { ...resto, id_do_video: 'V1' }; };
+
+test('campanha com video: sobe uma vez, usa a capa da Meta e nasce pausada', async () => {
+  const c = await cenario(), pedido = comVideo(c);
+  await comHub(c.env, async () => {
+    const p = await prepararCampanha(c.env, pedido, { id: 'x' });
+    assert.match(p.preview, /^Vídeo: .*15 segundos/); assert.match(p.preview, /Ainda não assisti/); assert.match(p.preview, /PAUSADA/); assert.equal(c.feitos.length, 0);
+    assert.match(await criarCampanha(c.env, p.payload), /criada e PAUSADA/);
+    assert.deepEqual(c.feitos.map(f => f[0]), ['advideos', 'adcreatives', 'campaigns', 'adsets', 'ads']);
+    assert.match(c.feitos[0][1].file_url, /^https:\/\/.*\/midia-publica\//);
+    const s = c.feitos[1][1].object_story_spec;
+    assert.deepEqual([s.link_data, s.video_data.video_id, s.video_data.image_url, s.video_data.call_to_action.type], [undefined, '70', 'https://x.fbcdn.net/2.jpg', 'INSTAGRAM_MESSAGE']);
+    assert.equal(c.feitos[2][1].status, 'PAUSED'); assert.equal(c.guardadas.size, 0);
+    await criarCampanha(c.env, p.payload); assert.equal(c.feitos.length, 5);
+  });
+});
+
+test('campanha com video: Meta demorou ou recusou, nada e criado', async () => {
+  const c = await cenario({ video: ['error'] }), pedido = comVideo(c);
+  await comHub(c.env, async () => {
+    const p = await prepararCampanha(c.env, pedido, { id: 'x' });
+    await assert.rejects(criarCampanha(c.env, p.payload), /não conseguiu abrir este vídeo/); assert.deepEqual(c.feitos.map(f => f[0]), ['advideos']);
+  });
+  const lento = await cenario({ video: ['processing'] }), pede = comVideo(lento); let esperou = 0;
+  await comHub(lento.env, async () => {
+    const { payload } = await prepararCampanha(lento.env, pede, { id: 'x' }), espera = async ms => { esperou += ms; };
+    const empresa = (await lento.env.DB.prepare("SELECT id FROM hub_companies WHERE slug = 'maninho-criativos'").first()).id, conta = await lento.env.DB.prepare("SELECT * FROM hub_ad_accounts").first();
+    const comum = { conta: { ...conta, fuso: 'America/Manaus' }, companyId: empresa, graphVersion: 'v24.0' };
+    assert.deepEqual(await subirVideo(lento.env, comum, payload, espera), { video_id: '70', pronto: false }); assert.ok(esperou <= 27000);
+    await assert.rejects(criarNaMeta(lento.env, comum, { ...payload, video_id: '70' }, espera), /ainda está preparando.*Nada foi criado/);
+    await assert.rejects(criarNaMeta(lento.env, comum, payload, espera), /incompletos/);
+    assert.deepEqual(lento.feitos.map(f => f[0]), ['advideos']);
+  });
 });

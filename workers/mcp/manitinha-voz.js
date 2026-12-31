@@ -18,14 +18,15 @@ const PEDIU_AUDIO = /\b(mand|respond|fal|grav)\p{L}*[^.?!\n]{0,25}[^\p{L}]([áa]
 const SO_ESCRITO = /por escrito|\bescrev[ae]\b|\bdigit[ae]\b|n[ãa]o (posso|consigo|d[áa] (pra|para)|quero|vou|gosto de)[^.?!\n]{0,15}(ouvir|escutar|[áa]udio)/iu;
 
 /** O que chegou desde a ultima resposta: veio audio, ou pediram um? Quem pede por escrito recebe por escrito. */
-async function veioEmAudio(db, pedido) {
+async function oQueVeio(db, pedido) {
   const { results = [] } = await db.prepare(`SELECT m.media ->> 'tipo' AS tipo, m.body, l.texto FROM whatsapp_messages m
       LEFT JOIN manitinha_leituras l ON l.phone = m.phone AND l.timestamp = m.timestamp AND l.id = m.id
      WHERE m.phone = ?1 AND m.from_me = 0
        AND m.timestamp > MAX(?2, COALESCE((SELECT MAX(ultima_ts) FROM manitinha_pedidos WHERE phone = ?1 AND situacao IN ('enviada', 'passou_para_mim')), 0))
      ORDER BY m.timestamp DESC LIMIT 20`).bind(pedido.phone, pedido.ultima_ts - 3600).all();
   const falas = results.map(m => (m.tipo === 'audio' ? m.texto || '' : m.body || ''));
-  return !falas.some(t => SO_ESCRITO.test(t)) && (results.some(m => m.tipo === 'audio') || falas.some(t => PEDIU_AUDIO.test(t)));
+  const escrito = falas.some(t => SO_ESCRITO.test(t));
+  return { escrito, audio: !escrito && (results.some(m => m.tipo === 'audio') || falas.some(t => PEDIU_AUDIO.test(t))) };
 }
 
 /** `pode`: ja passou o espaco combinado. `chamou`: a pessoa mandou audio ou falou em audio agora. */
@@ -42,7 +43,7 @@ export async function vezDaVoz(db, pedido) {
   try { salvo = JSON.parse(config?.value || '{}')?.[lado] || {}; } catch { /* vale o padrao */ }
   const modo = salvo.modo in ESPACO ? salvo.modo : PADRAO[lado].modo;
   if (modo === 'espelho') {
-    const veio = await veioEmAudio(db, pedido);
+    const veio = (await oQueVeio(db, pedido)).audio;
     return { ligada: true, espelho: true, pode: veio, chamou: veio, letras: LETRAS[salvo.tamanho] || LETRAS[PADRAO[lado].tamanho] };
   }
   const letras = LETRAS[salvo.tamanho] || LETRAS[PADRAO[lado].tamanho];
@@ -50,7 +51,10 @@ export async function vezDaVoz(db, pedido) {
   const espaco = ESPACO[modo];
   // Com cliente, a primeira resposta e sempre escrita: e nela que ela diz que e virtual.
   const pode = espaco !== null && (pedido.do_dono ? achou < 0 || escritas >= espaco : feitas.length > 0 && (achou < 0 || escritas >= (chamou ? 1 : espaco)));
-  return { ligada: espaco !== null, pode, chamou: Boolean(chamou), escritas, letras };
+  if (!pedido.do_dono || espaco === null) return { ligada: espaco !== null, pode, chamou: Boolean(chamou), escritas, letras };
+  // So a orientacao nao bastou: ela passou horas so escrevendo (2026-12-30). Com o dono, audio pede audio, e escrita demais tambem.
+  const veio = await oQueVeio(db, pedido);
+  return { ligada: true, pode, chamou: veio.audio, escritas, letras, deve: veio.audio || (!veio.escrito && escritas > espaco) };
 }
 
 const COMO = letras => `Em fala, até ${letras} letras: escreva como se fala, em frases curtas, sem lista, link, código, emoji nem negrito, com horas por extenso.`;
@@ -61,11 +65,11 @@ export function suaVoz(vez, doDono) {
     return vez.ligada && vez.pode ? `${vez.espelho ? 'A pessoa mandou áudio ou pediu um: responda em áudio, na sua voz, usando fala, mesmo que seja a primeira vez ou que você vá passar para o Thiago. Pode juntar texto com o que ela precisa ler.' : `Você pode mandar esta resposta em áudio, na sua voz, usando fala.${vez.chamou ? ' A pessoa mandou áudio ou falou em áudio agora: combina.' : ''}`} Combina com explicar: diga o que é, como funciona e qual é o próximo passo, com calma e só com o que está nas informações da empresa. Serve também para acolher ou agradecer. Siga seu_jeito. Se a pessoa quer contratar você para campanha ou divulgação, mande influencia: true: a voz sai com mais carisma. Valor, prazo, data, link, Pix e o que a pessoa precise guardar vão sempre por escrito, em texto. ${vez.espelho ? '' : 'Não é obrigatório: na dúvida, escreva. '}${COMO(vez.letras)}` : undefined;
   }
   if (!vez.ligada) return 'O Thiago desligou os seus áudios no CRM, em Assistente Claude, aba Voz. Responda por escrito. Se ele pedir áudio, diga onde ligar.';
-  const agora = vez.chamou ? 'Ele mandou áudio ou falou em áudio agora: responda em fala, a não ser que tenha pedido por escrito.'
+  const agora = vez.deve && !vez.chamou ? `As suas últimas ${vez.escritas} respostas foram por escrito: esta precisa ir em fala.` : vez.chamou ? 'Ele mandou áudio ou falou em áudio agora: responda em fala, a não ser que tenha pedido por escrito.'
     : vez.pode ? 'Agora cabe um áudio: se esta resposta for conversa, carinho, novidade ou explicação, mande em fala, sem ele pedir.'
       : 'Você falou há pouco: esta vai melhor por escrito, para não cansar.';
   if (vez.espelho && !vez.chamou) return 'Ele escreveu: responda por escrito. Você tem voz e, quando ele mandar áudio ou pedir um, responda em fala.';
-  return `Você tem voz e manda áudio de verdade. Misture áudio e texto na conversa, como uma pessoa faz. ${agora} Dá para juntar os dois na mesma resposta: a conversa em fala e, em texto, só o que ele precisa ler ou guardar (lista, valor, link, código), sem repetir o que falou. ${COMO(vez.letras)} Pergunta rápida se responde rápido: por escrito. Com foto ou prévia para aprovar, tudo vai por escrito. Nunca diga que não consegue mandar áudio.`;
+  return `Você tem voz e manda áudio de verdade. Misture áudio e texto na conversa, como uma pessoa faz. ${agora} Dá para juntar os dois na mesma resposta: a conversa em fala e, em texto, só o que ele precisa ler ou guardar (lista, valor, link, código), sem repetir o que falou. ${COMO(vez.letras)} Pergunta rápida se responde rápido: por escrito. Preparou uma ação? Fale em fala o que você preparou e peça o sim: a prévia vai escrita embaixo, pelo sistema. Só com sua_foto tudo vai por escrito. Nunca diga que não consegue mandar áudio.`;
 }
 
 /** Junta fala e texto num texto so: as conferencias valem para os dois. `em_audio` e o nome antigo do campo. */
@@ -91,8 +95,9 @@ export async function cabeFala({ db, args, pedido, doDono, livre }) {
 /** Audio se responde em audio: faltou a fala, ela refaz na hora em vez de a pessoa receber texto. */
 export async function faltouFala(db, pedido, args) {
   const vez = await vezDaVoz(db, pedido).catch(() => null);
-  if (!vez?.espelho || !vez.chamou) return '';
-  if (!args.fala) return 'A pessoa mandou áudio: responda em áudio, com fala. O que ela precisa ler ou guardar vai em texto, junto.';
+  if (pedido.do_dono && !vez?.espelho ? !vez?.deve : !vez?.espelho || !vez.chamou) return '';
+  if (!args.fala) return pedido.do_dono ? `${vez.chamou ? 'O Thiago mandou áudio' : 'Você já respondeu demais só por escrito'}: mande esta resposta com fala. Link, lista e o que ele precise copiar vão em texto, junto.` : 'A pessoa mandou áudio: responda em áudio, com fala. O que ela precisa ler ou guardar vai em texto, junto.';
   if (args.fala.length > vez.letras) return `A fala passou de ${vez.letras} letras: encurte, e deixe o detalhe em texto.`;
+  if (pedido.do_dono) return 'Link não vai em fala: tire da fala e escreva em texto, na mesma resposta.';
   return 'Valor, número, prazo, dia, link e Pix não vão em fala: tire da fala e escreva em texto, na mesma resposta.';
 }

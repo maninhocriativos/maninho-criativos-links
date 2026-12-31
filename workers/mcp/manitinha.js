@@ -13,7 +13,7 @@ import { ALBUM } from './album.js';
 import { SENTIMENTOS, carinhoDe, humorDe, passou } from './cerebro.js';
 import { etiquetaDe } from './etiquetas.js';
 import { acessoAoGoogle, agendaParaPedido, ehSecretaria, ensinamentos } from './manitinha-extras.js';
-import { anexosDe, ehFoto, faltamFotos, fotoDaMensagem, FOTOS_DESDE, guardarFotosLidas, json, juntarFotos, textoDaFoto } from './manitinha-fotos.js';
+import { anexosDe, ehFoto, ehVideo, faltamFotos, fotoDaMensagem, FOTOS_DESDE, guardarFotosLidas, json, juntarFotos, textoDaFoto } from './manitinha-fotos.js';
 import { falasNovas, lerGravar, memoriaGravada, ORIENTACAO, pediuParaGravar } from './manitinha-gravar.js';
 import { CAMPOS_DE_MEMORIA, ferramentaDeMemoria, fichaDe, lerMemoria, pendenciasDe } from './manitinha-memoria.js';
 import { lerProva, PARTE_CRIATIVA, provaAberta, responderProva } from './manitinha-provas.js';
@@ -316,7 +316,7 @@ async function lerPedido(env, args) {
     db.prepare(`SELECT value ->> 'informacoes' AS informacoes, value ->> 'sobrePublico' AS publico, value ->> 'sobrePrivado' AS privado, value ->> 'acordar' AS acordar, value ->> 'dormir' AS dormir, ${VOZ_SALVA} FROM settings WHERE key = 'manitinha'`).first(),
     db.prepare("SELECT id, body, timestamp, from_me, autor, media, quoted FROM whatsapp_messages WHERE phone = ? AND body <> '' ORDER BY timestamp DESC, id DESC LIMIT ?").bind(pedido.phone, pedido.do_dono ? 600 : 120).all(),
     db.prepare("SELECT MAX(ultima_ts) AS ts FROM manitinha_pedidos WHERE phone = ? AND situacao IN ('enviada', 'passou_para_mim')").bind(pedido.phone).first(),
-    db.prepare('SELECT id, timestamp, estado, texto FROM manitinha_leituras WHERE phone = ? ORDER BY timestamp DESC LIMIT ?').bind(pedido.phone, pedido.do_dono ? 400 : 200).all(),
+    db.prepare('SELECT id, timestamp, estado, texto, motivo FROM manitinha_leituras WHERE phone = ? ORDER BY timestamp DESC LIMIT ?').bind(pedido.phone, pedido.do_dono ? 400 : 200).all(),
     // A agenda inteira so aparece quando quem escreve e o dono (quem decide e o CRM).
     pedido.do_dono
       ? db.prepare("SELECT id, titulo, detalhe, quando, nome, situacao FROM secretaria_itens WHERE situacao = 'aberto' AND depende_de IS NULL ORDER BY quando IS NULL, quando LIMIT 40").all()
@@ -372,8 +372,10 @@ async function lerPedido(env, args) {
     }
     const paginas = fotoDaMensagem(m, fotos, lida, 1200);
     if (paginas) return { tipo, ...(inteiro || paginas.conteudo ? paginas : {}) };
+    if (pedido.do_dono && !m.from_me && ehVideo(midia)) {
+      return { tipo: 'video', id_do_video: m.id, ...(lida?.estado === 'pronta' && lida.texto ? trecho(lida.texto, inteiro) : { ainda_nao_visto: `${lida?.motivo ? `Não abriu: ${lida.motivo}. ` : ''}Para ver agora: manitinha_ver_conversa com arquivo igual a este id. Sem ver, nunca diga o que aparece.` }) };
+    }
     if (tipo !== 'imagem' && lida?.estado === 'pronta' && lida.texto) return { ...(tipo ? { tipo } : {}), ...trecho(lida.texto, inteiro) };
-    if (pedido.do_dono && !m.from_me && (tipo === 'video' || /^video\//.test(midia?.mime || ''))) return { tipo: 'video', id_do_video: m.id, sobre_o_video: 'Você não vê vídeo, mas pode publicar este em story ou reel se ele pedir.' };
     if (tipo) return { tipo, ...(inteiro ? { nao_deu_para_abrir: true } : {}) };
     return lida && inteiro ? { nao_deu_para_abrir: 'o link' } : {};
   };
@@ -507,9 +509,9 @@ async function responder(env, args) {
   // A previa sai daqui, palavra por palavra: o modelo nao resume o que o dono vai confirmar.
   const previa = doDono ? await previaDoPedido(env, id) : '';
   const doDrive = await arquivosParaMandar(env, args.arquivos_do_drive, previa ? await fotosDaPrevia(env, id) : [], Boolean(pedido) && ehSecretaria(pedido));
-  // Previa e foto precisam ser vistas: com elas a resposta inteira vai por escrito.
-  const falada = await cabeFala({ db, args, pedido, doDono, livre: !calada && !previa && !args.sua_foto && args.mandar_pix !== true });
-  if (!doDono && pedido && !falada && !calada && args.mandar_pix !== true) {
+  // A foto do album vai com legenda, por escrito. A previa o CRM manda escrita, depois do audio.
+  const podeFalar = !calada && !args.sua_foto && args.mandar_pix !== true, falada = await cabeFala({ db, args, pedido, doDono, livre: podeFalar });
+  if (pedido && !falada && podeFalar && !pedido.iniciativa) {
     const falta = await faltouFala(db, pedido, args);
     if (falta) throw new McpError(`Campo inválido: ${falta}`, 'campo_invalido');
   }

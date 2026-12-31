@@ -69,3 +69,16 @@ test('publicar do Drive: a prévia diz qual e leva a foto; formato que o Instagr
   await assert.rejects(prepararPublicacao(ambiente(null, { esforco: 'alto' }), d, { id: ID }), /não vê o Drive/);
   await assert.rejects(prepararPublicacao(env, { ...d, id_da_foto: 'x' }, { id: ID }), /só um/);
 });
+
+test('assistir: ela recebe o que aparece em cada vídeo, sabe o que falta ver, e a prévia diz qual é', async () => {
+  const nota = { resumo: 'Mascote de body verde', aparencia: 'Personagem 3D', cenas: [{ segundo: 1.4, o_que: 'acena' }], fala: 'Oi!', texto_na_tela: '', problemas: ['fala cortada no fim'] };
+  const env = ambiente({ total: 3, faltam: 1, videos: [{ id: 'video1', nome: 'a.mp4', pasta: '', subiu: '2026-12-30T12:00:00Z', segundos: 20, nota }, { id: 'video2', nome: 'b.mp4', motivo: 'o vídeo passa de 200 MB' }, { id: 'video3', nome: 'c.mp4', por_ver: true }] });
+  const r = JSON.parse(await verDrive(env, ID, { videos: true, busca: 'body verde' }));
+  assert.deepEqual([r.videos[0].o_que_aparece, r.videos[0].cenas[0], r.videos[0].defeitos[0], r.videos[0].subiu_em], ['Mascote de body verde', '1s: acena', 'fala cortada no fim', '2026-12-30 08:00']);
+  assert.equal(r.videos[1].motivo, 'o vídeo passa de 200 MB'); assert.equal(r.videos[2].o_que_aparece, undefined); assert.match(r.como_ver_mais, /Repita/);
+  await assert.rejects(verDrive(env, ID, { video_id: '../x' }), /video_id/);
+  const p = ambiente({ nome: 'a.mp4', chave: 'hub-midia/instagram/a.mp4', segundos: 20, tamanho: 9e6 }), d = { perfil: 'manitinhaa', formato: 'reel', video_do_drive: 'video1' };
+  assert.match((await prepararPublicacao(p, d, { id: ID })).preview, /Ainda não assisti/);
+  p.CRM_DB.d.exec("CREATE TABLE manitinha_videos (arquivo TEXT, estado TEXT, nota TEXT)"); p.CRM_DB.d.prepare("INSERT INTO manitinha_videos VALUES ('video1', 'pronta', ?)").run(JSON.stringify(nota));
+  assert.match((await prepararPublicacao(p, d, { id: ID })).preview, /O que aparece: Mascote de body verde/);
+});

@@ -7,7 +7,8 @@
 import { HttpError } from '../../../functions/api/_utils.js';
 import { acessoDaConta, hojeEm, paginas, somarDias, texto } from './_anuncios.js';
 import { chamarGraph } from './_meta.js';
-import { apagar, ler } from './_midia.js';
+import { origemConfiavel } from './_hub.js';
+import { apagar, ler, publicar } from './_midia.js';
 
 const PERFIS = ['maninhocriativos', 'manitinhaa'];
 const PREFIXO = 'hub-midia/instagram/';
@@ -42,6 +43,40 @@ export async function conferirCriacao(env, { conta, companyId, graphVersion }, {
   return { pagina: { id: String(pagina.id), nome: texto(pagina.name, 120) }, instagram_id: String(pagina.instagram_business_account.id), cidades: achadas, conta: conta.nome, hoje: hojeEm(conta.fuso), avisos };
 }
 
+const dormir = ms => new Promise(ok => { setTimeout(ok, ms); });
+/** Espera a Meta preparar o vídeo. Falso: ainda não ficou pronto no tempo dado. */
+async function videoPronto(env, acesso, id, espera, esperar) {
+  for (let foi = 0; ; foi += 3000) {
+    const r = await chamarGraph(env, { ...acesso, caminho: `/${id}`, params: { fields: 'status' } }), s = r?.status?.video_status;
+    if (s === 'ready') return true;
+    if (s === 'error') throw new HttpError(422, 'A Meta não conseguiu abrir este vídeo. Tente em MP4.');
+    if (foi >= espera) return false;
+    await esperar(3000);
+  }
+}
+
+/** Põe o vídeo na biblioteca da conta de anúncios. Não aparece para ninguém nem gasta. */
+export async function subirVideo(env, { conta, companyId, graphVersion }, { chave, nome }, esperar = dormir) {
+  const origem = origemConfiavel(env);
+  if (!origem || !/^hub-midia\/instagram\/[\w-]+\.mp4$/.test(String(chave))) throw new HttpError(400, 'O vídeo da campanha não está disponível. Prepare de novo.');
+  const { token } = await acessoDaConta(env, conta.id, companyId), acesso = { token, graphVersion };
+  const { url } = await publicar(env, { chave, mime: 'video/mp4', companyId, origem });
+  const r = await chamarGraph(env, { ...acesso, metodo: 'POST', caminho: `/act_${conta.conta_id}/advideos`, corpo: { file_url: url, name: texto(nome, 80) } });
+  if (!/^\d+$/.test(String(r?.id || ''))) throw new HttpError(502, 'A Meta não guardou o vídeo.');
+  // Erro ao consultar não perde o vídeo que já subiu: quem cria confere de novo.
+  const pronto = await videoPronto(env, acesso, r.id, 24_000, esperar).catch(erro => { if (erro.status === 422) throw erro; return false; });
+  return { video_id: String(r.id), pronto };
+}
+
+/** A capa que a Meta tirou do vídeo: o anúncio exige uma. */
+async function capaDoVideo(env, acesso, id, esperar) {
+  if (!(await videoPronto(env, acesso, id, 18_000, esperar))) throw new HttpError(409, 'A Meta ainda está preparando o vídeo. Nada foi criado: prepare a campanha de novo em alguns minutos.');
+  const { data } = await chamarGraph(env, { ...acesso, caminho: `/${id}/thumbnails`, params: { fields: 'uri,is_preferred' } });
+  const uri = (data?.find(t => t.is_preferred) || data?.[0])?.uri;
+  if (!/^https:\/\//.test(String(uri || ''))) throw new HttpError(409, 'A Meta ainda não gerou a capa do vídeo. Nada foi criado: tente de novo em alguns minutos.');
+  return uri;
+}
+
 function base64(dados) {
   const b = new Uint8Array(dados);
   let s = '';
@@ -51,7 +86,7 @@ function base64(dados) {
 
 function validar(p, hoje) {
   const id = v => /^\d{1,30}$/.test(String(v || ''));
-  const certo = PERFIS.includes(p.perfil) && id(p.pagina_id) && id(p.instagram_id) && String(p.chave || '').startsWith(PREFIXO)
+  const certo = PERFIS.includes(p.perfil) && id(p.pagina_id) && id(p.instagram_id) && String(p.chave || '').startsWith(PREFIXO) && (p.chave.endsWith('.mp4') ? id(p.video_id) : p.video_id === undefined)
     && String(p.nome || '').trim() && String(p.texto || '').trim() && String(p.texto).length <= 1500
     && Number.isSafeInteger(p.centavos) && p.centavos >= LIMITES.minimo && p.centavos <= LIMITES.maximo
     && Array.isArray(p.cidades) && p.cidades.length <= LIMITES.cidades && p.cidades.every(c => id(c.key))
@@ -62,7 +97,7 @@ function validar(p, hoje) {
 }
 
 /** Cria tudo, com a campanha pausada, e só diz que criou depois de ler de novo na Meta. */
-export async function criarCampanha(env, { conta, companyId, graphVersion }, p) {
+export async function criarCampanha(env, { conta, companyId, graphVersion }, p, esperar = dormir) {
   let campanha = '', criando = false, falhou = null;
   const { token } = await acessoDaConta(env, conta.id, companyId), acesso = { token, graphVersion };
   const criar = async (rota, corpo) => {
@@ -73,17 +108,21 @@ export async function criarCampanha(env, { conta, companyId, graphVersion }, p) 
   try {
     validar(p, hojeEm(conta.fuso));
     const nome = texto(p.nome, 80).trim();
-    const arte = await ler(env, p.chave);
-    const bytes = await arte.arrayBuffer();
     // Primeiro o que não aparece no Gerenciador como campanha: se a arte ou o texto forem recusados, nada fica pela metade.
-    const { images } = await chamarGraph(env, { ...acesso, metodo: 'POST', caminho: `/act_${conta.conta_id}/adimages`, corpo: { bytes: base64(bytes), name: `${nome}.jpg` } });
-    const hash = Object.values(images || {})[0]?.hash;
-    if (!hash) throw new HttpError(502, 'A Meta não guardou a arte.');
+    const comum = { message: String(p.texto).trim(), call_to_action: { type: 'INSTAGRAM_MESSAGE', value: { app_destination: 'INSTAGRAM_DIRECT' } } };
+    let arte;
+    if (p.video_id) arte = { video_data: { video_id: p.video_id, image_url: await capaDoVideo(env, acesso, p.video_id, esperar), ...comum } };
+    else {
+      const bytes = await (await ler(env, p.chave)).arrayBuffer();
+      const { images } = await chamarGraph(env, { ...acesso, metodo: 'POST', caminho: `/act_${conta.conta_id}/adimages`, corpo: { bytes: base64(bytes), name: `${nome}.jpg` } });
+      const hash = Object.values(images || {})[0]?.hash;
+      if (!hash) throw new HttpError(502, 'A Meta não guardou a arte.');
+      arte = { link_data: { ...comum, image_hash: hash } };
+    }
     const criativo = await criar('adcreatives', {
       name: nome,
       object_story_spec: {
-        page_id: p.pagina_id, instagram_user_id: p.instagram_id,
-        link_data: { message: String(p.texto).trim(), image_hash: hash, call_to_action: { type: 'INSTAGRAM_MESSAGE', value: { app_destination: 'INSTAGRAM_DIRECT' } } },
+        page_id: p.pagina_id, instagram_user_id: p.instagram_id, ...arte,
       },
     });
     criando = true;

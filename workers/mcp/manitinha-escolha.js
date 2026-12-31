@@ -14,12 +14,14 @@ export function ehSim(texto) {
 // Falando, ninguem diz so "sim": o audio vale se a PRIMEIRA frase for inteira um sim e o resto nao mudar nada.
 // Negacao, correcao, espera ou numero no resto derrubam: ele pode estar pedindo outra coisa. O que roda e sempre a previa que ele viu.
 const FALADO = new Set('oi ola entao beleza perfeito certinho tudo bem obrigado obrigada valeu vai la com certeza fazer confirmar pra mim mim o a'.split(' '));
+// Apontar para a previa ("manda pra ele, essa mesmo") so vale quando ha uma acao so.
+const APONTA = new Set('que ele ela eles elas essa esse isso dai mesmo mesma aqui'.split(' '));
 const MUDA = /\d|\b(nao|nem|mas|porem|so que|espera|calma|antes|depois|amanha|mud\w*|troc\w*|alter\w*|corrig\w*|coloc\w*|bot[ae]\w*|tir[ae]\w*|acrescent\w*|adicion\w*|cancel\w*|deix\w*|outr[oa]s?|errad[oa]|em vez|ao inves|se)\b/;
 // "Pode fazer, ta?" e um sim; "pode fazer?" e uma pergunta.
 const frases = t => semAcento(t).replace(/\b(ta|ta bom|ok|viu|ne|beleza)\s*\?/g, '$1.').split(/(?<=[.!?…])\s+/);
 export function ehSimFalado(texto) {
   const [primeira = '', ...resto] = frases(texto), palavras = partir(primeira);
-  return palavras.length <= 12 && palavras.some(p => SIM.has(p)) && palavras.every(p => SIM.has(p) || ENFEITE.has(p) || FALADO.has(p)) && !MUDA.test(resto.join(' '));
+  return palavras.length <= 12 && palavras.some(p => SIM.has(p)) && palavras.every(p => SIM.has(p) || ENFEITE.has(p) || FALADO.has(p) || APONTA.has(p)) && !MUDA.test(resto.join(' '));
 }
 
 const NUMERO = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5 };

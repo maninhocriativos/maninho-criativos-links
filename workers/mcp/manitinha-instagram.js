@@ -3,7 +3,7 @@
 
 import { McpError, oneOf, requireText } from './_shared.js';
 import { ALBUM } from './album.js';
-import { fotoDoDrive, videoDoDrive } from './manitinha-drive.js';
+import { fotoDoDrive, oQueAparece, videoDoDrive } from './manitinha-drive.js';
 import { guardarPost, horaDoPost } from './manitinha-posts.js';
 import { conferirFerramenta } from './permissoes.js';
 import { json } from './manitinha-fotos.js';
@@ -235,6 +235,10 @@ export async function prepararPublicacao(env, d, pedido = {}) {
       if (!arquivo) recusa('A foto não está guardada. Peça para ele mandar de novo.', 'foto_fora');
       midia = { chave: await guardarFoto(await arquivo.arrayBuffer()) };
     }
+  }
+  if (video) {
+    const visto = await oQueAparece(env.CRM_DB, d.id_do_video || d.video_do_drive);
+    qual += visto ? `\nO que aparece: ${visto}` : '\nAinda não assisti a este vídeo: confira se é o certo';
   }
   const onde = { feed: 'Aparece no feed para todo mundo.', story: 'Fica 24 horas no story, para todo mundo.', reel: 'Aparece em Reels e no feed, para todo mundo.' }[formato];
   return {

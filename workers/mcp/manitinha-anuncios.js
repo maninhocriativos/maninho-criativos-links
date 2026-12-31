@@ -88,7 +88,7 @@ const br = dia => dia.split('-').reverse().join('/');
 /** A arte e dele, o texto ele ve inteiro, e Pagina, perfil e cidades vem conferidos da Meta. */
 export async function prepararCampanha(env, d, pedido) {
   const nome = requireText(d.nome, 'nome', { max: 80 }), texto = requireText(d.texto_do_anuncio, 'texto_do_anuncio', { max: 1500 });
-  if (d.id_do_video || d.video_do_drive) recusa('Por enquanto a campanha é só com foto. Diga isso a ele e pergunte se tem a arte em foto.', 'so_foto');
+  const video = Boolean(d.id_do_video || d.video_do_drive);
   const centavos = Math.round(Number(d.valor) * 100), dias = d.dias;
   if (!Number.isSafeInteger(centavos) || centavos < 600 || centavos > 20_000) recusa('valor é quanto gastar por dia, em reais, de 6 a 200. Se ele não disse, pergunte.');
   if (!Number.isInteger(dias) || dias < 3 || dias > 30) recusa('dias é por quantos dias a campanha roda, de 3 a 30. Se ele não disse, pergunte.');
@@ -99,7 +99,7 @@ export async function prepararCampanha(env, d, pedido) {
   const genero = d.genero && d.genero !== 'todos' ? oneOf(d.genero, ['homens', 'mulheres'], 'genero') : '';
   const perfil = oneOf(d.perfil || 'maninhocriativos', ['maninhocriativos', 'manitinhaa'], 'perfil');
   const certo = await pedir(env, { acao: 'conferir', perfil, cidades: brasil ? [] : d.cidades.map(c => requireText(c, 'cidades', { max: 80 })) });
-  const { payload: foto, qual } = await prepararPublicacao(env, { perfil, formato: 'feed', id_da_foto: d.id_da_foto, foto_do_album: d.foto_do_album, foto_do_drive: d.foto_do_drive }, pedido);
+  const { payload: foto, qual } = await prepararPublicacao(env, { perfil, formato: video ? 'reel' : 'feed', id_da_foto: d.id_da_foto, foto_do_album: d.foto_do_album, foto_do_drive: d.foto_do_drive, id_do_video: d.id_do_video, video_do_drive: d.video_do_drive }, pedido);
   let { chave } = foto;
   if (!chave) {
     const r = await fetch(foto.url, { signal: AbortSignal.timeout(15000) }).catch(() => null);
@@ -111,20 +111,22 @@ export async function prepararCampanha(env, d, pedido) {
   return {
     title: `Criar a campanha ${nome}`.slice(0, 200), summary: 'Nasce pausada: não gasta nada até você mandar ativar',
     preview: [
-      `Foto: ${qual}`, `Texto do anúncio:\n${texto}`, '', `Botão: enviar mensagem no Direct do @${perfil}`, `Página: ${certo.pagina.nome}`,
+      `${video ? 'Vídeo' : 'Foto'}: ${qual}`, `Texto do anúncio:\n${texto}`, '', `Botão: enviar mensagem no Direct do @${perfil}`, `Página: ${certo.pagina.nome}`,
       `Público: ${brasil ? 'Brasil inteiro' : certo.cidades.map(c => c.nome).join('; ')}, de ${min} a ${max === 65 ? '65 anos ou mais' : `${max} anos`}, ${genero || 'homens e mulheres'}`,
       'Aparece: só no Instagram (feed, stories e reels)', `Valor: ${din(centavos)} por dia, até ${br(termina)}: no máximo cerca de ${din(centavos * dias)}`,
       'Nasce PAUSADA. Só começa a gastar quando você mandar ativar.', ...certo.avisos.map(a => `Atenção: ${a}.`),
     ].join('\n'),
     payload: {
       id: crypto.randomUUID(), novo: true, perfil, nome, texto, centavos, termina, genero, idade_min: min, idade_max: max, cidades: certo.cidades,
-      pagina_id: certo.pagina.id, instagram_id: certo.instagram_id, chave, ...(foto.drive ? { drive: foto.drive } : {}),
+      pagina_id: certo.pagina.id, instagram_id: certo.instagram_id, chave, ...(video ? { subida: crypto.randomUUID() } : {}), ...(foto.drive ? { drive: foto.drive } : {}),
     },
   };
 }
 
-export async function criarCampanha(env, { id, novo, drive, depende_de, ...dados }) {
-  const r = await pedir(env, { acao: 'criar', ...dados }, id);
+export async function criarCampanha(env, { id, novo, drive, depende_de, subida, ...dados }) {
+  // Video: primeiro sobe para a biblioteca da conta, que nao gasta nem aparece. O id e fixo: repetir nao sobe de novo.
+  const video_id = subida ? (await pedir(env, { acao: 'subir_video', chave: dados.chave, nome: dados.nome }, subida)).video_id : undefined;
+  const r = await pedir(env, { acao: 'criar', ...dados, ...(video_id ? { video_id } : {}) }, id);
   return `campanha ${r.nome} criada e PAUSADA, confirmado na Meta: ${din(r.centavos)} por dia quando for ativada. Ainda não gasta nada. Para começar, ele precisa pedir para ativar.`;
 }
 

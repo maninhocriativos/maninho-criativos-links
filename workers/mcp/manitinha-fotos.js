@@ -19,6 +19,7 @@ export function base64(dados) {
 
 const mimeDe = midia => String(midia?.mime || '').split(';')[0].toLowerCase();
 /** Foto, ou print mandado como arquivo. */
+export const ehVideo = midia => midia?.tipo === 'video' || /^video\//.test(midia?.mime || '');
 export const ehFoto = midia => ['imagem', 'documento'].includes(midia?.tipo) && /^image\/(jpeg|png|webp)$/.test(mimeDe(midia));
 
 // PDF escaneado: o CRM guarda as primeiras paginas como imagem e anota quantas sao (pdfEscaneado.ts).
