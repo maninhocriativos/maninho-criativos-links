@@ -12,7 +12,7 @@ import { comentarNaPagina, dadosDaPagina, editarPagina, ensaiarPagina, lerComent
 import { ACOES_DA_PAGINA, relatorioDaPagina } from './_facebook-mais.js';
 import { ambienteAtual, configMeta, empresaInterna, origemConfiavel, registrar } from './_hub.js';
 import { contaAutorizada, tokenDaConta } from './_instagram.js';
-import { aceitarCollab, acharReel, linkDaPublicacao, listarComentarios, listarPublicacoes, prepararPublicacao, publicarPreparada, responderComentario, rotuloDeIa, situacaoDaPublicacao } from './_meta.js';
+import { aceitarCollab, acharReel, linkDaPublicacao, listarComentarios, listarPublicacoes, listarStories, prepararPublicacao, publicarPreparada, responderComentario, rotuloDeIa, situacaoDaPublicacao } from './_meta.js';
 import { apagar, publicar, tipoReal } from './_midia.js';
 import { pausaAtiva } from './_seguranca.js';
 import { atenderAnuncios } from './_vigia.js';
@@ -143,16 +143,38 @@ async function aceitarConvite(env, parceiro, publicacaoId, esperar) {
   return 'pendente';
 }
 
+/**
+ * O último passo demora em vídeo, e o servidor pode encerrar antes da resposta (visto em 2026-12-31: o reel saiu e o collab parou).
+ * Só procura no perfil o que entrou depois do pedido: nunca publica de novo.
+ */
+async function acharPublicada(env, acesso, { formato, legenda, preparada, desde }) {
+  const itens = formato === 'story' ? await listarStories(env, acesso) : (await listarPublicacoes(env, { ...acesso, limite: 10 })).itens;
+  const novas = itens.filter(i => Date.parse(String(i.timestamp).replace(/\+0000$/, 'Z')) >= desde), texto = String(legenda || '').trim();
+  if (formato !== 'story' && texto) return novas.find(i => String(i.caption || '').trim() === texto)?.id || '';
+  // Sem legenda para comparar, só vale se houver uma única e a Meta disser que a nossa foi publicada.
+  return novas.length === 1 && preparada && (await situacaoDaPublicacao(env, { ...acesso, preparada })) === 'PUBLISHED' ? novas[0].id : '';
+}
+
 /** `anterior` é o que uma chamada passada já deixou preparado. Devolve { preparada } quando o vídeo ainda não ficou pronto. */
-async function publicarNoPerfil(env, conta, acesso, dados, { esperar, anterior, anotar, ambiente }) {
+async function publicarNoPerfil(env, conta, acesso, dados, { esperar, anterior, anotar, ambiente, desde }) {
   const formato = Object.hasOwn(FORMATOS, dados.formato || 'feed') ? dados.formato || 'feed' : '', video = dados.video === true;
   if (!formato || (formato === 'feed' && video) || (formato === 'reel' && !video)) throw new HttpError(400, 'Formato de publicação inválido.');
   if (dados.collab && formato === 'story') throw new HttpError(400, 'O Instagram não aceita collab em story.');
-  await semPausa(env, conta);
+  if (!anterior?.publicando) await semPausa(env, conta);
   // Vídeo dos dois perfis é feito com IA: sai com o rótulo, a menos que o dono diga que não é. Foto, só se ele disser que é.
   const ia = typeof dados.ia === 'boolean' ? dados.ia : video;
   const parceiro = dados.collab ? await parceiroDoCollab(env, conta, { ambiente, graphVersion: acesso.graphVersion }) : null;
+  const concluir = async id => {
+    const link = id ? await linkDaPublicacao(env, { ...acesso, id }).catch(() => '') : '';
+    const rotulo = id && ia ? await rotuloDeIa(env, { ...acesso, id }).catch(() => null) : null;
+    return { publicacao_id: id, link, ia, ...(rotulo === null ? {} : { rotulo_ia: rotulo }), ...(parceiro ? { collab: await aceitarConvite(env, parceiro, id, esperar), collab_com: parceiro.perfil } : {}) };
+  };
   let preparada = anterior?.preparada;
+  if (anterior?.publicando) {
+    const id = await acharPublicada(env, acesso, { formato, legenda: String(dados.legenda || '').slice(0, 2200), preparada, desde });
+    if (!id) throw new HttpError(504, 'O Instagram não confirmou a publicação.');
+    return concluir(id);
+  }
   if (!preparada) {
     let url = String(dados.url || '');
     if (dados.chave) {
@@ -192,9 +214,7 @@ async function publicarNoPerfil(env, conta, acesso, dados, { esperar, anterior, 
   try { id = await publicarPreparada(env, { ...acesso, preparada }); }
   // Só este passo põe no ar: sem resposta, não dá para saber.
   catch (erro) { if (semResposta(erro)) erro.incerto = true; throw erro; }
-  const link = id ? await linkDaPublicacao(env, { ...acesso, id }).catch(() => '') : '';
-  const rotulo = id && ia ? await rotuloDeIa(env, { ...acesso, id }).catch(() => null) : null;
-  return { publicacao_id: id, link, ia, ...(rotulo === null ? {} : { rotulo_ia: rotulo }), ...(parceiro ? { collab: await aceitarConvite(env, parceiro, id, esperar), collab_com: parceiro.perfil } : {}) };
+  return concluir(id);
 }
 
 const lerJson = t => { try { return JSON.parse(t || '{}'); } catch { return {}; } };
@@ -213,7 +233,7 @@ async function reservar(env, id) {
   ).bind(id, `-${SEM_NOTICIA_MIN} minutes`, `-${PREPARO_MIN} minutes`).first();
   if (!parado) return null;
   const anterior = lerJson(parado.resultado), rede = String(parado.perfil).startsWith('facebook/') ? 'O Facebook' : 'O Instagram';
-  if (anterior.publicando) return { fim: ['incerto', `${rede} não confirmou a publicação.`] };
+  if (anterior.publicando) return rede === 'O Instagram' ? { anterior } : { fim: ['incerto', `${rede} não confirmou a publicação.`] };
   if (!anterior.preparada) return { fim: ['erro', 'O envio parou no meio. Nada foi publicado.'] };
   if (parado.velho) return { fim: anterior.enviada ? ['incerto', `${rede} aceitou o vídeo, mas não disse se já está no ar.`] : ['erro', `${rede} demorou demais para preparar. Nada foi publicado.`] };
   return { anterior };
@@ -223,7 +243,7 @@ async function reservar(env, id) {
 export async function executarPedido(env, id, { esperar = dormir } = {}) {
   const vez = await reservar(env, id);
   if (!vez) return null;
-  const pedido = await env.DB.prepare('SELECT tipo, perfil, dados FROM hub_pedidos WHERE id = ?').bind(id).first();
+  const pedido = await env.DB.prepare('SELECT tipo, perfil, dados, criado_em FROM hub_pedidos WHERE id = ?').bind(id).first();
   // 'demorou' avisa o CRM que a resposta na conversa já saiu e que ele precisa contar o final ao dono.
   const demorou = vez.anterior || vez.fim ? { demorou: true } : {};
   const fechar = (situacao, resultado, erro) => env.DB.prepare(
@@ -257,13 +277,13 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
       else if (dados.acao === 'achar_reel') resultado = await acharReel(env, { ...acesso, autor: dados.autor, codigo: dados.codigo }) || {};
       else if (pedido.tipo === 'fotos') resultado = dados.acao === 'comentarios' ? await lerComentarios(env, conta, acesso) : await verFotos(env, acesso, dados);
       else if (dados.acao === 'responder_comentario') resultado = await responderNoComentario(env, conta, acesso, dados);
-      else resultado = await publicarNoPerfil(env, conta, acesso, dados, { esperar, ambiente, anterior: vez.anterior, anotar: r => fechar('fazendo', r, null) });
+      else resultado = await publicarNoPerfil(env, conta, acesso, dados, { esperar, ambiente, anterior: vez.anterior, desde: Date.parse(`${pedido.criado_em.replace(' ', 'T')}Z`), anotar: r => fechar('fazendo', r, null) });
     }
     if (resultado.aguardando) { await fechar('fazendo', resultado, null); return 'fazendo'; }
     await fechar('feito', resultado, null);
     }
   } catch (erro) {
-    situacao = erro?.incerto || ((pedido.tipo === 'direct' || dados.acao === 'responder_comentario') && semResposta(erro)) ? 'incerto' : 'erro';
+    situacao = erro?.incerto || vez.anterior?.publicando || ((pedido.tipo === 'direct' || dados.acao === 'responder_comentario') && semResposta(erro)) ? 'incerto' : 'erro';
     await fechar(situacao, null, erro instanceof HttpError ? explicar(erro.message, dados.acao) : 'Erro inesperado no Hub');
     if (!(erro instanceof HttpError)) console.error(JSON.stringify({ level: 'error', scope: 'hub:pedido', tipo: pedido.tipo, message: String(erro?.message || '').slice(0, 200) }));
   }

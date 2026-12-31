@@ -195,6 +195,28 @@ test('parou no último passo: fica incerto e não publica de novo; preparo etern
   assert.ok(!c.chamadas.some(y => y.caminho.endsWith('media_publish')));
 });
 
+test('parou no último passo mas saiu: acha o post no perfil, aceita o collab e não publica de novo', async () => {
+  const agora = new Date().toISOString().replace(/\.\d+Z$/, '+0000'), velho = '2026-01-01T00:00:00+0000';
+  let media = [], stories = [], estado = 'PUBLISHED';
+  const c = await cenario(x => (x.caminho.endsWith('/media') ? { data: media } : x.caminho.endsWith('/stories') ? { data: stories } : x.caminho.endsWith('collaboration_invites') ? { success: true }
+    : x.params.fields === 'status_code' ? { status_code: estado } : x.params.fields === 'permalink' ? { permalink: 'https://www.instagram.com/reel/x/' } : x.params.fields === 'is_ai_generated' ? { is_ai_generated: true } : { data: [] }), true);
+  const parado = async dados => {
+    const id = await c.pedir('publicar', 'manitinhaa', { chave: VIDEO, video: true, ...dados });
+    await c.env.DB.prepare("UPDATE hub_pedidos SET situacao = 'fazendo', resultado = '{\"preparada\":\"P1\",\"publicando\":true}' WHERE id = ?").bind(id).run(); await ha(c, id, 5);
+    return [await executarPedido(c.env, id, { esperar }), JSON.parse((await c.ver(id)).resultado)];
+  };
+  const reel = { formato: 'reel', legenda: 'Feliz 2027!', collab: true };
+  media = [{ id: 'V', caption: 'Feliz 2027!', timestamp: velho }, { id: 'O', caption: 'Outro', timestamp: agora }];
+  assert.equal((await parado(reel))[0], 'incerto', 'post antigo com a mesma legenda não serve');
+  media.unshift({ id: 'N', caption: 'Feliz 2027!', timestamp: agora });
+  const [s, r] = await parado(reel);
+  assert.deepEqual([s, r.publicacao_id, r.collab, r.rotulo_ia, r.demorou], ['feito', 'N', 'aceito', true, true]);
+  stories = [{ id: 'S', timestamp: agora }];
+  assert.deepEqual([(await parado({ formato: 'story' }))[1].publicacao_id], ['S']);
+  estado = 'FINISHED'; assert.equal((await parado({ formato: 'story' }))[0], 'incerto');
+  assert.ok(!c.chamadas.some(x => x.caminho.endsWith('media_publish')));
+});
+
 const COMENTARIOS = { data: [{ id: 'M1', caption: 'Logo nova', permalink: 'https://www.instagram.com/p/a/', comments: { data: [
   { id: 'C1', text: 'Lindo!', username: 'ana', from: { id: '9' }, timestamp: '2026-12-29T10:00:00+0000' },
   { id: 'C2', text: 'Quanto custa?', username: 'beto', timestamp: '2026-12-29T11:00:00+0000', replies: { data: [{ username: 'ManinhoCriativos' }] } },

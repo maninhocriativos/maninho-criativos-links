@@ -316,6 +316,12 @@ export async function situacaoDaPublicacao(env, { preparada, token, graphVersion
   return String(dados?.status_code || '');
 }
 
+/** Stories no ar agora. */
+export async function listarStories(env, { igUserId, token, graphVersion }) {
+  const dados = await chamarGraph(env, { caminho: `/${encodeURIComponent(igUserId)}/stories`, graphVersion, token, params: { fields: 'id,timestamp,media_type' } });
+  return dados?.data || [];
+}
+
 /** Segundo passo: agora sim vai ao ar. */
 export async function publicarPreparada(env, { igUserId, preparada, token, graphVersion }) {
   const dados = await chamarGraph(env, {
