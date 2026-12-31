@@ -142,6 +142,25 @@ test('cobrar e mandar mensagem só entram na fila depois do sim; cadastro nunca 
   assert.notEqual(JSON.parse(c.acao().payload).id, CLI);
 });
 
+test('recado em áudio a cliente: na hora ou agendado, só depois do sim, e se apresenta uma vez', async () => {
+  const c = ambiente(); c.pedido(1, T0);
+  const pedir = dados => c.usar('preparar', 1, { acao: 'mensagem_ao_cliente', dados: { cliente_id: CLI, em_audio: true, ...dados } });
+  for (const mensagem of ['Veja em https://a.com', 'a'.repeat(480)]) assert.equal((await pedir({ mensagem })).erro, true);
+  const r = await pedir({ mensagem: 'Oi! feliz ano novo!', enviar_em: '2027-06-01 09:00' }); assert.equal(r.erro, false, r.texto);
+  assert.match(c.acao().preview, /áudio, na voz da Manitinha/);
+  assert.equal(JSON.parse(c.acao().payload).mensagem.message, 'Oi! Aqui é a Manitinha, assistente virtual da Maninho Criativos. Feliz ano novo!');
+  const d = ambiente(); await mostrado(d, { acao: 'mensagem_ao_cliente', dados: { cliente_id: CLI, mensagem: 'Feliz ano novo!', em_audio: true } });
+  const fila = () => d.b.prepare("SELECT COUNT(*) n FROM whatsapp_schedule WHERE created_by = 'assistente-voz'").get().n;
+  assert.equal(fila(), 0);
+  d.fala(T0 + 20, 'pode mandar'); d.pedido(2, T0 + 20); await d.usar('decidir', 2, { decisao: 'confirmar' });
+  assert.equal(fila(), 1);
+  // Já se apresentou a esta pessoa: não repete.
+  const { phone } = d.b.prepare("SELECT phone FROM whatsapp_schedule WHERE created_by = 'assistente-voz'").get();
+  c.b.prepare("INSERT INTO whatsapp_messages (phone, timestamp, id, body, from_me, autor) VALUES (?, 1, 'x', 'oi', 1, ?)").run(phone, JSON.stringify({ jid: 'manitinha' }));
+  await pedir({ mensagem: 'Feliz ano novo!' });
+  assert.equal(JSON.parse(c.acao().payload).mensagem.message, 'Feliz ano novo!');
+});
+
 test('cobrar com a chave Pix: vai o cartão no lugar do link, e a chave nunca aparece', async () => {
   const c = ambiente(); c.pedido(1, T0);
   c.b.exec("DELETE FROM settings WHERE key = 'company'");

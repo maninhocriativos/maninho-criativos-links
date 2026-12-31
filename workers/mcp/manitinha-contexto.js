@@ -41,7 +41,7 @@ export function comecoDaConversa(mensagens) {
 }
 
 const DO_SISTEMA = {
-  assistente: 'a pedido do Thiago', cobranca: 'cobrança automática', lembrete: 'aviso automático', alerta: 'aviso automático',
+  assistente: 'a pedido do Thiago', 'assistente-voz': 'a pedido do Thiago', cobranca: 'cobrança automática', lembrete: 'aviso automático', alerta: 'aviso automático',
   'recibo-automatico': 'recibo automático', orcamento: 'resposta automática de orçamento', manitinha: 'aviso automático', 'manitinha:cliente': 'aviso automático',
 };
 /** Mensagens da fila do CRM: nao foram digitadas pela equipe. Sem a tabela, ninguem e marcado. */

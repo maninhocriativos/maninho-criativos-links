@@ -118,7 +118,7 @@ async function montarMensagem(env, cobranca, cliente, args) {
 }
 
 const previaMensagem = m => `WhatsApp:    ${m.phone}
-Envio:       ${m.scheduled_at ? `${new Date(m.scheduled_at).toLocaleString('pt-BR', { timeZone: 'America/Manaus', dateStyle: 'short', timeStyle: 'short' })} (Manaus)` : 'agora, em até um minuto depois do sim'}
+${m.voz ? 'Formato:     áudio, na voz da Manitinha. Se a voz falhar na hora, o mesmo texto vai por escrito\n' : ''}Envio:       ${m.scheduled_at ? `${new Date(m.scheduled_at).toLocaleString('pt-BR', { timeZone: 'America/Manaus', dateStyle: 'short', timeStyle: 'short' })} (Manaus)` : 'agora, em até um minuto depois do sim'}
 ${m.message.includes('{pix}') ? 'Atenção:     Pix direto não dá baixa sozinho; confira o pagamento\n' : ''}--- mensagem que o cliente recebe ---
 ${m.message.replaceAll('{pix}', '[cartão com QR Code e, em outra mensagem, o código Pix para copiar]').replaceAll('{link}', '[link de pagamento, criado na hora do envio]').replaceAll('{valor}', () => (m.total ? reais(m.total) : '[valor do dia]'))}`;
 
@@ -126,9 +126,9 @@ function gravarMensagem(env, m, idDaCobranca, idDaMensagem, idDoRecibo = null) {
   const agora = new Date().toISOString();
   return crmDb(env).prepare(
     `INSERT INTO whatsapp_schedule (id, client_id, client_name, phone, transaction_id, receipt_id, message, scheduled_at, status, created_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'agendado', 'assistente', ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'agendado', ?, ?)`
   ).bind(idDaMensagem, m.client_id, m.client_name, m.phone, idDaCobranca, idDoRecibo, m.message,
-    m.scheduled_at && m.scheduled_at > agora ? m.scheduled_at : agora, agora);
+    m.scheduled_at && m.scheduled_at > agora ? m.scheduled_at : agora, m.voz ? 'assistente-voz' : 'assistente', agora);
 }
 
 const fimDaMensagem = m => (m.scheduled_at ? ' A mensagem ao cliente ficou agendada.'
@@ -169,11 +169,29 @@ export async function enviarMensagemCrm(env, p) {
 
 // ── outras mensagens ──
 
+/** Recado falado (pedido do dono, 2026-12-31). Quem gera e envia o audio e o CRM (_lib/agendadas.ts). */
+async function emVoz(env, args, mensagem) {
+  if (args.em_audio !== true) return mensagem;
+  if (/https?:\/\/|www\./i.test(mensagem.message)) recusa('Link não vai em áudio: tire o link ou mande por escrito');
+  let fala = mensagem.message;
+  // Quem nunca falou com ela precisa ouvir que e uma assistente virtual, na primeira vez.
+  if (!(/manitinha/i.test(fala) && /virtual/i.test(fala))) {
+    const chave = String(chaveTelefone(mensagem.phone) || mensagem.phone).slice(-8);
+    const ja = await crmDb(env).prepare(
+      `SELECT 1 AS sim FROM whatsapp_messages WHERE substr(phone, -8) = ? AND from_me = 1
+         AND (autor ->> 'jid' = 'manitinha' OR body LIKE '%aqui é a manitinha%' OR body LIKE '%sou a manitinha%') LIMIT 1`
+    ).bind(chave).first();
+    if (!ja) fala = `Oi! Aqui é a Manitinha, assistente virtual da Maninho Criativos. ${fala.replace(/^(oi+e?|ol[aá])(?!\p{L})[!,. ]*/iu, '').replace(/^\p{L}/u, l => l.toUpperCase())}`;
+  }
+  if (fala.length > 500) recusa(`Em áudio cabem até 500 letras, uns 30 segundos, contando a apresentação. Este tem ${fala.length}: encurte`);
+  return { ...mensagem, message: fala, voz: true };
+}
+
 export async function prepararLivre(env, args) {
   const cliente = await acharCliente(env, args.cliente_id);
   const texto = requireText(args.mensagem, 'mensagem', { max: 2000 }).replaceAll('{nome}', () => cliente.name);
   if (texto.includes('{')) recusa('Aqui só vale {nome}. Para mandar link de pagamento, use crm_propor_mensagem_cobranca');
-  const mensagem = { client_id: cliente.id, client_name: cliente.name, phone: telefoneDe(cliente), message: texto, scheduled_at: quandoEnviar(args.enviar_em) };
+  const mensagem = await emVoz(env, args, { client_id: cliente.id, client_name: cliente.name, phone: telefoneDe(cliente), message: texto, scheduled_at: quandoEnviar(args.enviar_em) });
   return {
     title: `CRM: enviar mensagem a ${cliente.name}`.slice(0, 200),
     summary: 'Envia uma mensagem de verdade ao cliente.',
@@ -203,13 +221,13 @@ export async function prepararResposta(env, args) {
   const cliente = clientes.find(c => [c.whatsapp, c.phone]
     .some(v => chaveTelefone(v) === chave)) || null;
   const quem = cliente?.name || conversa.nome || conversa.phone;
-  const mensagem = {
+  const mensagem = await emVoz(env, args, {
     client_id: cliente?.id ?? null,
     client_name: quem,
     phone: conversa.phone,
     message: texto,
     scheduled_at: quandoEnviar(args.enviar_em),
-  };
+  });
   const ultima = conversa.last_body
     ? `Última da conversa: ${conversa.last_from_me ? 'você' : quem} disse "${String(conversa.last_body).slice(0, 160)}"\n`
     : '';

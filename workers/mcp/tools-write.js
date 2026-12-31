@@ -754,6 +754,7 @@ export const WRITE_TOOLS = [
       properties: {
         cliente_id: { type: 'string', description: 'Id do cliente em crm_listar_clientes' },
         mensagem: { type: 'string', description: 'Texto da mensagem. Pode usar {nome}.' },
+        em_audio: { type: 'boolean', description: 'true: vai em áudio, na voz da Manitinha, agora ou agendado. Até 500 letras, escrito como se fala, sem link nem emoji' },
         enviar_em: ENVIO.enviar_em,
       },
       required: ['cliente_id', 'mensagem'],
@@ -770,6 +771,7 @@ export const WRITE_TOOLS = [
       properties: {
         telefone: { type: 'string', description: 'Telefone da conversa, como em crm_listar_conversas' },
         mensagem: { type: 'string', description: 'Texto da resposta, como ele deve sair' },
+        em_audio: { type: 'boolean', description: 'true: vai em áudio, na voz da Manitinha, agora ou agendado. Até 500 letras, escrito como se fala, sem link nem emoji' },
         enviar_em: ENVIO.enviar_em,
       },
       required: ['telefone', 'mensagem'],

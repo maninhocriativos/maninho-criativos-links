@@ -32,7 +32,7 @@ CREATE TABLE settings (key TEXT, value TEXT, updated_at TEXT);
 CREATE TABLE integrations (id TEXT, secret_fields TEXT);
 CREATE TABLE user_invites (token_hash TEXT);
 CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER DEFAULT 0,
-  media TEXT, status INTEGER, quoted TEXT);
+  media TEXT, status INTEGER, quoted TEXT, autor TEXT);
 CREATE TABLE whatsapp_chats (phone TEXT PRIMARY KEY, name TEXT, push_name TEXT, last_body TEXT DEFAULT '',
   last_ts INTEGER DEFAULT 0, last_from_me INTEGER DEFAULT 0, unread INTEGER DEFAULT 0, apelido TEXT);
 CREATE TABLE cofre_futuro (segredo TEXT);
