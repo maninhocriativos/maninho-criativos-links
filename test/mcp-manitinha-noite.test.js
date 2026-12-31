@@ -226,3 +226,31 @@ test('resumo sem perguntas ou sem assuntos volta com o formato; lista mandada co
   r = await c.usar('responder', 1, { ...base, assuntos: '[{"titulo":"Site"}]', perguntas_do_dia: JSON.stringify(p) }); assert.equal(r.erro, false, r.texto);
   const { notas } = c.guardado(1); assert.deepEqual([notas.perguntas_do_dia, notas.assuntos[0].titulo], [p, 'Site']);
 });
+
+// ── o despertar ──
+const ACORDAR = { tipo: 'acordar', chamada: 1, no_maximo: 6, ja_esta_de_pe: false, como_voce_ja_o_acordou: ['Bora, Thi!'], o_dia_dele: '15:00 Reunião com a Ana' };
+
+test('despertar: ela sabe que e ela que acorda, escolhe quando volta e nao desiste nas primeiras', async () => {
+  const c = ambiente(); c.pedido(1, { iniciativa: ACORDAR });
+  const lida = (await c.usar('ler_pedido', 1)).json();
+  assert.match(lida.onde_voce_esta.orientacao, /acordar o Thiago/); assert.equal(lida.iniciativa.o_dia_dele, ACORDAR.o_dia_dele); assert.equal(lida.ele_acordou, undefined);
+  assert.ok((await c.usar('responder', 1, { acao: 'ficar_quieta', texto: '', motivo: 'dorme' })).erro);
+  assert.ok(!(await c.usar('responder', 1, { acao: 'responder', texto: 'Thi, acorda!', motivo: '', chamar_de_novo_min: 8 })).erro);
+  assert.equal(c.guardado(1).notas.chamar_de_novo_min, 8);
+  c.pedido(2, { iniciativa: ACORDAR }); await c.usar('responder', 2, { acao: 'responder', texto: 'Thi!', motivo: '', chamar_de_novo_min: 0 });
+  assert.equal(c.guardado(2).notas.chamar_de_novo_min, undefined);
+  c.pedido(3, { iniciativa: { ...ACORDAR, chamada: 3 } }); assert.ok(!(await c.usar('responder', 3, { acao: 'ficar_quieta', texto: '', motivo: 'deixa dormir' })).erro);
+});
+
+test('despertar: ele respondeu, ela conta o dia uma vez e pode combinar mais um tempo; fora disso e com cliente, nao', async () => {
+  const c = ambiente(), quando = min => new Date(Date.now() - min * 60000).toISOString();
+  c.pedido(1); assert.equal((await c.usar('ler_pedido', 1)).json().ele_acordou, undefined);
+  assert.ok((await c.usar('responder', 1, { acao: 'responder', texto: 'Tá bom.', motivo: '', chamar_de_novo_min: 10 })).erro, 'fora da manha');
+  c.pedido(2, { iniciativa: ACORDAR }); c.b.prepare("UPDATE manitinha_pedidos SET situacao = 'enviada', criado_em = ? WHERE id = ?").run(quando(10), uuid(2));
+  assert.equal((await c.usar('ler_pedido', 1)).json().ele_acordou.dia_dele, ACORDAR.o_dia_dele);
+  assert.ok(!(await c.usar('responder', 1, { acao: 'responder', texto: 'Tá bom, daqui a pouco te chamo.', motivo: '', chamar_de_novo_min: 10 })).erro);
+  c.b.prepare("UPDATE manitinha_pedidos SET situacao = 'enviada', criado_em = ? WHERE id = ?").run(quando(5), uuid(1));
+  c.pedido(3); assert.equal((await c.usar('ler_pedido', 3)).json().ele_acordou, undefined, 'ja contou');
+  c.pedido(4, { dono: 0 }); assert.equal((await c.usar('ler_pedido', 4)).json().ele_acordou, undefined);
+  assert.ok((await c.usar('responder', 4, { acao: 'responder', texto: 'Oi!', motivo: '', chamar_de_novo_min: 10 })).erro);
+});

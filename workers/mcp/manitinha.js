@@ -23,6 +23,7 @@ import { comentarioAberto, guardarRespostaComentario, lerComentario } from './ma
 import { acaoPendente, esperandoVoce, ferramentasDoDono, fotosDaPrevia, jaPreparou, previaDoPedido } from './manitinha-dono.js';
 import { gatilhos } from './manitinha-gatilhos.js';
 import { abrirListas, atendimentosAnteriores, CAMPOS_DA_NOITE, COMO_RESPONDER_A_PROVA, conferirPromessa, ehSilenciosa, lerDoDono, lerEntregaSilenciosa, lerSilenciosa, memoriaDoDono } from './manitinha-noite.js';
+import { acabouDeAcordar, aoAcordar, CAMPO_DESPERTAR, lerDespertar } from './manitinha-despertar.js';
 import { conferirSigilo, SIGILO, SO_DELE } from './manitinha-blindagem.js';
 import { arquivosParaMandar, guardarFotosDoDrive } from './manitinha-drive.js';
 import { arrumarPortugues, ESCRITA } from './portugues.js';
@@ -303,7 +304,7 @@ async function lerPedido(env, args) {
   if (silenciosa && silenciosa.tipo !== 'prova_de_memoria') return lerSilenciosa(env, pedido, silenciosa);
   const iniciativa = pedido.do_dono ? json(pedido.iniciativa) : null;
   // Tudo que nao depende de outra consulta vai junto: em fila, cada ida ao banco somava no tempo de resposta.
-  const [guardado, quem, chavePix, regras, pendencias, pendente, album, naEspera, contato, config, achadas, feito, lidas, agenda, cerebro, google, ensinado, conversa, voz] = await Promise.all([
+  const [guardado, quem, chavePix, regras, pendencias, pendente, album, naEspera, contato, config, achadas, feito, lidas, agenda, cerebro, google, ensinado, conversa, voz, despertar] = await Promise.all([
     pedido.do_dono ? Promise.all([memoriaGravada(db).catch(e => { console.error('[gravadas]', e?.message); return {}; }), memoriaDoDono(env, pedido.phone)]).then(l => Object.assign({}, ...l)) : {},
     pedido.do_dono ? null : quemE(db, pedido),
     pixPara(db, pedido),
@@ -326,6 +327,7 @@ async function lerPedido(env, args) {
     ensinamentos(db),
     db.prepare('SELECT esperando_dono, motivo, reativada_em FROM manitinha_conversas WHERE phone = ?').bind(pedido.phone).first(),
     silenciosa ? undefined : vezDaVoz(db, pedido).then(v => suaVoz(v, Boolean(pedido.do_dono))).catch(e => { console.error('[voz]', e?.message); }),
+    pedido.do_dono && !iniciativa ? acabouDeAcordar(db, pedido).catch(e => { console.error('[despertar]', e?.message); return null; }) : null,
   ]);
   const temPix = Boolean(chavePix);
   const nome = String(contato?.nome || '').trim();
@@ -422,6 +424,7 @@ async function lerPedido(env, args) {
       ...(pedido.do_dono && !iniciativa && pediuParaGravar(novas.flatMap(m => [m.body, json(m.media)?.tipo === 'audio' ? leituras.get(m.id)?.texto : ''])) ? { pediu_para_gravar: ORIENTACAO } : {}),
       ...citadas,
       ...(iniciativa ? { iniciativa } : {}),
+      ...(despertar ? aoAcordar(despertar) : {}),
       ...(silenciosa ? { trabalho: silenciosa.tipo, o_que_fazer: COMO_RESPONDER_A_PROVA } : {}),
       ...(iniciativa?.tipo === 'comprovante' ? { como_levar_o_comprovante: LEVAR_COMPROVANTE[iniciativa.confere === true] } : {}),
       ...(!pedido.do_dono ? { se_mandar_comprovante: SE_COMPROVANTE } : {}),
@@ -527,6 +530,7 @@ async function responder(env, args) {
     espera: !doDono && (await db.prepare('SELECT esperando_dono FROM manitinha_conversas WHERE phone = ?').bind(pedido.phone).first())?.esperando_dono === 1,
   });
   const gravada = doDono && !calada ? await lerGravar(db, args, { pediu: !pedido.iniciativa && pediuParaGravar(await falasNovas(db, pedido)), preparou: Boolean(previa) }) : null;
+  const doDespertar = await lerDespertar(db, pedido, args, { calada });
   const memoria = calada ? null : await lerMemoria(env, args, doDono);
   const daNoite = doDono && !calada ? await lerDoDono(db, args) : null;
   const lembrancas = { ...memoria, ...daNoite?.campos, ...gravada?.campos }, recibo = [gravada?.recibo, memoria?.recibo, daNoite?.recibo].filter(Boolean).join('\n');
@@ -539,7 +543,7 @@ async function responder(env, args) {
   const { meta } = await db.prepare(
     `UPDATE manitinha_pedidos SET acao = ?, texto = ?, motivo = ?, anotacoes = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL`
-  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...fechada, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args), ...lembrancas, ...(falada ? { em_audio: args.fala } : {}) } : { ...lerAnotacoes(args, doDono), ...lembrancas, ...(pix ? { pix: true } : {}), ...(falada ? { em_audio: args.fala, ...(!doDono && args.influencia === true ? { influencia: true } : {}) } : {}), ...(previa ? { previa_em: texto.length - previa.length } : {}), ...(doInstagram.length ? { fotos_do_instagram: doInstagram } : {}), ...(doDrive.length ? { arquivos_do_drive: doDrive } : {}), ...(comprovante ? { comprovante } : {}) }), id).run();
+  ).bind(acao, texto, motivo || null, JSON.stringify(calada ? { calada: true, ...fechada, ...(args.propaganda === true ? { propaganda: true } : {}) } : pessoal ? { pessoal: true, ...lerCerebro(args), ...lembrancas, ...(falada ? { em_audio: args.fala } : {}) } : { ...lerAnotacoes(args, doDono), ...lembrancas, ...doDespertar, ...(pix ? { pix: true } : {}), ...(falada ? { em_audio: args.fala, ...(!doDono && args.influencia === true ? { influencia: true } : {}) } : {}), ...(previa ? { previa_em: texto.length - previa.length } : {}), ...(doInstagram.length ? { fotos_do_instagram: doInstagram } : {}), ...(doDrive.length ? { arquivos_do_drive: doDrive } : {}), ...(comprovante ? { comprovante } : {}) }), id).run();
   if (!meta?.changes) throw new McpError('Este pedido não está mais aguardando texto. Encerre sem tentar de novo.', 'pedido_fechado');
   // Lembrar da foto e um extra: se falhar, a resposta sai do mesmo jeito.
   await guardarFotosLidas(db, pedido, args.fotos_lidas).catch(e => console.error('[fotos lidas]', e?.message));
@@ -614,6 +618,7 @@ export const MANITINHA_TOOLS = [
         concluir: { type: 'array', maxItems: 10, items: { type: 'string' }, description: 'Só quando é o Thiago: ids da agenda já feitos ou cancelados' },
         lembrar: { type: 'array', maxItems: 5, items: { type: 'string', maxLength: 300 }, description: 'Fatos importantes que a própria pessoa contou, uma frase cada. Nunca senha, documento, telefone, valor ou assunto de saúde, religião ou política' },
         esquecer: { type: 'array', maxItems: 10, items: { type: 'string' }, description: 'Ids da ficha a apagar de vez, porque a pessoa pediu para esquecer ou estava errado. Se só mudou, use ficha com substitui' },
+        ...CAMPO_DESPERTAR,
         ...CAMPOS_DE_MEMORIA,
         ...CAMPOS_DA_NOITE,
         fotos_lidas: {

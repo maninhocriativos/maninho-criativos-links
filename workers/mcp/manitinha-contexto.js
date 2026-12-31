@@ -2,6 +2,7 @@
 // confundiu nomes parecidos e retomou assunto velho. O que da para saber pelo banco vem pronto, em vez de ficar para ela deduzir.
 
 import { conferirFerramenta } from './permissoes.js';
+import { comoAcordar, ehDespertar } from './manitinha-despertar.js';
 import { READ_TOOLS } from './tools-read.js';
 
 const fim8 = v => String(v || '').replace(/\D/g, '').slice(-8);
@@ -15,6 +16,7 @@ const nomeReal = n => (/\d{6,}/.test(String(n || '').replace(/[\s()+-]/g, '')) ?
 export const CONTINUE = 'Continue de onde a conversa parou. Mensagem da Maninho em que você se apresenta ou assina também foi você, mesmo enviada a pedido do Thiago: se a pessoa agradecer ou responder a ela, siga esse assunto. Se você já se apresentou alguma vez, em qualquer dia, não diga de novo quem é, nem para avisar que o Thiago já responde. A única exceção é a pessoa perguntar.';
 
 export function ondeVoceEsta({ doDono, iniciativa, nome }) {
+  if (ehDespertar(iniciativa)) return { conversa: 'com o Thiago, seu dono', quem_fala_agora: 'você: ninguém escreveu', orientacao: comoAcordar(iniciativa) };
   if (iniciativa) return {
     conversa: 'com o Thiago, seu dono', quem_fala_agora: 'você: ninguém escreveu',
     orientacao: 'É você que puxa assunto, e o assunto é só o que está em iniciativa. Confira de quem se trata pelo nome e pelo telefone antes de escrever. Se a pessoa já foi respondida ou o assunto já se resolveu, use ficar_quieta.',

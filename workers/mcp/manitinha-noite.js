@@ -250,7 +250,7 @@ export function conferirPromessa(args, { doDono, preparou, espera }) {
     }
     return;
   }
-  if (args.sem_promessa === true || preparou || args.rotina || args.corrigir_resumo || QUE_REGISTRAM.some(c => Array.isArray(args[c]) && args[c].length)) return;
+  if (args.sem_promessa === true || preparou || args.rotina || args.chamar_de_novo_min || args.corrigir_resumo || QUE_REGISTRAM.some(c => Array.isArray(args[c]) && args[c].length)) return;
   const frase = frases.find(f => !f.includes('?') && !SO_OFERTA.test(f) && PROMESSA.test(f));
   if (frase) throw new McpError(`O texto promete algo que não foi registrado: "${frase.trim().slice(0, 120)}". Registre nesta mesma resposta (agenda com quando para lembrar na hora, lembrar, pendencias, ficha, assuntos, concluir) ou mude a frase. Se já estava registrado antes, ou não é promessa, mande de novo com sem_promessa: true.`, 'promessa_sem_registro');
 }
