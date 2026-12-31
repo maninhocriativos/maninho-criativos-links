@@ -9,7 +9,7 @@ import { TODAS_LEITURAS } from '../workers/mcp/permissoes.js';
 import { comentarioAberto, guardarRespostaComentario, lerComentario } from '../workers/mcp/manitinha-comentarios.js';
 import { directAberto, guardarRespostaDirect, lerDirect } from '../workers/mcp/manitinha-direct.js';
 import { handleRpc } from '../workers/mcp/mcp.js';
-import { prepararComentarioFacebook, prepararMessenger, prepararPostFacebook, publicarNoFacebook, responderMessenger, verFacebook, verMessenger } from '../workers/mcp/manitinha-facebook.js';
+import { editarDadosDaPagina, prepararComentarioFacebook, prepararDadosDaPagina, prepararMessenger, prepararPostFacebook, publicarNoFacebook, responderMessenger, verFacebook, verMessenger } from '../workers/mcp/manitinha-facebook.js';
 
 const d1 = d => ({ d, prepare: q => { let v = []; const o = { bind: (...x) => { v = x.map(y => (y === undefined ? null : y)); return o; }, first: async () => d.prepare(q).get(...v) ?? null, all: async () => ({ results: d.prepare(q).all(...v) }), run: async () => ({ meta: { changes: Number(d.prepare(q).run(...v).changes) } }) }; return o; } });
 const DONO = '5592900000009', PEDIDO = { id: 'p' }, sql = f => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8');
@@ -107,7 +107,7 @@ test('comentário: só responde o que existe, mostrando a quem; ver respeita a p
 test('recusa do Facebook é contada como do Facebook, e as permissões aparecem na tela', async t => {
   const env = ambiente(); comHub(t, env, () => null, 'erro');
   await assert.rejects(publicarNoFacebook(env, { id: 'a', perfil: 'facebook/manitinhaa', formato: 'feed', legenda: 'x' }), /O Facebook não fez: recusado/);
-  for (const a of ['crm.facebook.publicar', 'crm.facebook.responder', 'crm.facebook.comentar']) { assert.ok(ACOES.some(x => x.tool === a)); assert.equal(typeof EXECUTORS[a], 'function'); }
+  for (const a of ['crm.facebook.publicar', 'crm.facebook.pagina', 'crm.facebook.responder', 'crm.facebook.comentar']) { assert.ok(ACOES.some(x => x.tool === a)); assert.equal(typeof EXECUTORS[a], 'function'); }
   assert.ok(TODAS_LEITURAS.some(l => l.tool === 'ler.facebook'));
 });
 
@@ -145,4 +145,16 @@ test('comentário da Página: ela lê só ele, convida para o Messenger, e preç
   assert.match(lido.sobre_o_canal, /chamar no Messenger da Página/); assert.doesNotMatch(text, /SEGREDO|segredo de outro|Instagram|Direct/);
   for (const texto of ['Custa R$ 200', 'Chama no 92 90000-0009', 'Veja www.x.com']) await assert.rejects(guardarRespostaComentario(db, p, { acao: 'responder', texto }), /Messenger/);
   await guardarRespostaComentario(db, p, { acao: 'responder', texto: 'Obrigada, Bia!' }); assert.equal(await comentarioAberto(db, ID), null);
+});
+
+test('editar a Página: a prévia mostra o antes e o depois, só o que muda, e nada grava antes do sim', async t => {
+  const env = ambiente(), pedidos = comHub(t, env, p => (p.tipo === 'fotos' ? { dados: { bio: 'Antiga', descricao: 'Igual', telefone: '', site: '', email: '' } } : { pagina: 'Manitinha', depois: { bio: 'Nova', site: 'https://x.com' }, nao_mudou: ['site'] }));
+  const r = await prepararDadosDaPagina(env, { perfil: 'manitinhaa', bio: 'Nova', descricao_da_pagina: 'Igual', site_da_pagina: 'https://x.com' });
+  assert.match(r.preview, /Bio hoje: Antiga\nBio nova: Nova/); assert.match(r.preview, /Site hoje: \(vazio\)\nSite novo: https:\/\/x\.com/); assert.doesNotMatch(r.preview, /Descrição/);
+  assert.deepEqual(r.payload.mudar, { bio: 'Nova', site: 'https://x.com' }); assert.deepEqual(r.payload.antes, { bio: 'Antiga', site: '' });
+  assert.deepEqual(pedidos.map(p => p.tipo), ['fotos']);
+  const dito = await editarDadosDaPagina(env, r.payload);
+  assert.match(dito, /Bio: Nova/); assert.match(dito, /não mudou: site/); assert.equal(pedidos[1].dados.acao, 'editar_pagina');
+  for (const d of [{}, { bio: 'Antiga' }, { bio: 'x'.repeat(101) }, { site_da_pagina: 'x.com' }, { email_da_pagina: 'x' }, { telefone_da_pagina: '123' }]) await assert.rejects(prepararDadosDaPagina(env, { perfil: 'manitinhaa', ...d }), undefined, JSON.stringify(d));
+  await assert.rejects(prepararDadosDaPagina(env, { perfil: 'outra', bio: 'x' }));
 });

@@ -201,3 +201,18 @@ test('vídeo: vai o arquivo, nunca um endereço para o Facebook buscar; o ensaio
   por(); c.chamadas.length = 0; const e = await c.fazer('fotos', 'maninhocriativos', { acao: 'ensaiar', ...v });
   assert.equal(e.situacao, 'feito', e.erro); assert.deepEqual(e.r.apagados, [true, true]); assert.ok(!c.chamadas.some(x => x.corpo?.upload_phase === 'finish')); assert.equal(c.chamadas.find(x => /\/videos$/.test(x.caminho)).corpo.get('published'), 'false');
 });
+
+test('dados da Página: grava só o pedido, confere lendo de novo, e recusa se mudou depois da prévia', async () => {
+  let pagina = { about: 'Antiga', description: 'Texto', emails: ['a@teste.com'] }, aceitar = true;
+  const c = await cenario(x => { if (x.caminho !== '/900') return null; if (x.metodo === 'POST') { if (aceitar) pagina = { ...pagina, ...x.corpo }; return { success: true }; } return { ...pagina }; });
+  assert.deepEqual((await c.fazer('fotos', 'maninhocriativos', { acao: 'dados' })).r.dados, { bio: 'Antiga', descricao: 'Texto', telefone: '', site: '', email: 'a@teste.com' });
+  const editar = (mudar, antes, perfil = 'maninhocriativos') => c.fazer('publicar', perfil, { acao: 'editar_pagina', mudar, antes });
+  const r = await editar({ bio: 'Nova', email: 'b@teste.com' }, { bio: 'Antiga', email: 'a@teste.com' });
+  assert.equal(r.situacao, 'feito', r.erro); assert.deepEqual(r.r.depois, { bio: 'Nova', email: 'b@teste.com' });
+  const envio = c.chamadas.find(x => x.metodo === 'POST'); assert.deepEqual(envio.corpo, { about: 'Nova', emails: ['b@teste.com'] }); assert.equal(envio.auth, 'Bearer tk-900');
+  c.chamadas.length = 0;
+  assert.match((await editar({ bio: 'Outra' }, { bio: 'Antiga' })).erro, /mudou depois da prévia/);
+  for (const m of [{}, { name: 'x' }, { bio: '' }, { bio: 'x'.repeat(101) }, { bio: 5 }]) assert.equal((await editar(m, { bio: 'Nova' })).situacao, 'erro', JSON.stringify(m));
+  assert.equal((await editar({ bio: 'x' }, { bio: 'Nova' }, 'outra')).situacao, 'erro'); assert.ok(!c.chamadas.some(x => x.metodo === 'POST'));
+  aceitar = false; assert.match((await editar({ bio: 'Outra' }, { bio: 'Nova' })).erro, /continua como estava/);
+});

@@ -125,3 +125,30 @@ export async function responderComentarioFacebook(env, p) {
   await pedirAoHub(env, 'publicar', p.perfil, { acao: 'responder_comentario', comentario_id: p.comentario_id, texto: p.texto, de_novo: true }, p.id);
   return 'Resposta publicada no comentário do Facebook.';
 }
+
+const ROTULO = { bio: 'Bio', descricao: 'Descrição', telefone: 'Telefone', site: 'Site', email: 'E-mail' };
+/** Bio, descrição e contatos da Página. A prévia mostra como está e como fica. */
+export async function prepararDadosDaPagina(env, d) {
+  const perfil = perfilDe(d.perfil), onde = naPagina(`facebook/${perfil}`).replace('na Página ', '');
+  const pedido = {
+    bio: requireText(d.bio, 'bio', { max: 100, required: false }), descricao: requireText(d.descricao_da_pagina, 'descricao_da_pagina', { max: 2000, required: false }),
+    telefone: requireText(d.telefone_da_pagina, 'telefone_da_pagina', { max: 40, required: false }), site: requireText(d.site_da_pagina, 'site_da_pagina', { max: 300, required: false }), email: requireText(d.email_da_pagina, 'email_da_pagina', { max: 120, required: false }),
+  };
+  if (pedido.site && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(pedido.site)) recusa('O site precisa do endereço inteiro, com https');
+  if (pedido.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pedido.email)) recusa('E-mail inválido');
+  if (pedido.telefone && pedido.telefone.replace(/\D/g, '').length < 10) recusa('Telefone incompleto: mande com DDD');
+  if (!Object.values(pedido).some(Boolean)) recusa('Diga o que muda: bio, descricao_da_pagina, telefone_da_pagina, site_da_pagina ou email_da_pagina.');
+  const { dados = {} } = await pedirAoHub(env, 'fotos', `facebook/${perfil}`, { acao: 'dados' });
+  const mudar = Object.fromEntries(Object.entries(pedido).filter(([k, v]) => v && v !== dados[k]));
+  if (!Object.keys(mudar).length) recusa('A Página já está assim. Não há o que mudar.');
+  return {
+    title: `Editar ${Object.keys(mudar).map(k => ROTULO[k].toLowerCase()).join(', ')} da Página ${onde}`, summary: 'Aparece para todo mundo.',
+    preview: `Página do Facebook: ${onde}${Object.entries(mudar).map(([k, v]) => `\n\n${ROTULO[k]} hoje: ${dados[k] ? `${dados[k].slice(0, 200)}${dados[k].length > 200 ? '…' : ''}` : '(vazio)'}\n${ROTULO[k]} nova: ${v}`).join('')}`.replace(/(Telefone|Site|E-mail) nova:/g, '$1 novo:'),
+    payload: { id: crypto.randomUUID(), perfil: `facebook/${perfil}`, mudar, antes: Object.fromEntries(Object.keys(mudar).map(k => [k, dados[k] || ''])) },
+  };
+}
+export async function editarDadosDaPagina(env, p) {
+  const r = await pedirAoHub(env, 'publicar', p.perfil, { acao: 'editar_pagina', mudar: p.mudar, antes: p.antes }, p.id);
+  const parou = r.nao_mudou || [], ficou = Object.entries(r.depois || {}).filter(([k]) => !parou.includes(k));
+  return `Página ${r.pagina} atualizada e conferida.${ficou.map(([k, v]) => `\n${ROTULO[k]}: ${v}`).join('')}${parou.length ? `\nO Facebook não mudou: ${parou.map(k => ROTULO[k].toLowerCase()).join(', ')}.` : ''}`;
+}

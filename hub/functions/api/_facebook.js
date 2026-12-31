@@ -199,15 +199,46 @@ export async function ensaiarPagina(env, perfil, dados) {
   return { pagina: p.nome, permissoes: data?.scopes || [], foto_aceita: true, foto_apagada: apagada, ...(apagada ? {} : { foto_id: foto }) };
 }
 
+// ── Dados da Página ── (no Instagram a Meta não deixa mudar bio, nome nem foto pela API)
+
+/** O nosso nome para cada campo da Meta, e o limite. `about` é a frase curta do topo; `description`, o texto maior. */
+const DADOS_DA_PAGINA = { bio: ['about', 100], descricao: ['description', 2000], telefone: ['phone', 40], site: ['website', 300], email: ['emails', 120] };
+async function lerDados(env, p) {
+  const r = await naPagina(env, p, 'GET', `/${p.paginaId}`, null, { fields: Object.values(DADOS_DA_PAGINA).map(([c]) => c).join(',') });
+  return Object.fromEntries(Object.entries(DADOS_DA_PAGINA).map(([k, [c]]) => [k, String((Array.isArray(r?.[c]) ? r[c][0] : r?.[c]) || '').trim()]));
+}
+export async function dadosDaPagina(env, perfil) {
+  const p = await acessoDaPagina(env, perfil);
+  return { pagina: p.nome, dados: await lerDados(env, p) };
+}
+/** Só grava se a Página ainda está como na prévia, e só diz que mudou depois de ler de novo. */
+export async function editarPagina(env, perfil, { mudar, antes }) {
+  const campos = Object.entries(mudar && typeof mudar === 'object' ? mudar : {});
+  if (!campos.length || campos.some(([k, v]) => !Object.hasOwn(DADOS_DA_PAGINA, k) || typeof v !== 'string' || !v.trim() || v.length > DADOS_DA_PAGINA[k][1])) throw new HttpError(400, 'Dados da Página inválidos. Nada foi mudado.');
+  const p = await acessoDaPagina(env, perfil), pausa = await pausaAtiva(env, { companyId: p.companyId });
+  if (pausa) throw new HttpError(409, pausa.motivo);
+  const atual = await lerDados(env, p);
+  if (campos.some(([k]) => atual[k] !== String(antes?.[k] ?? ''))) throw new HttpError(409, 'A Página mudou depois da prévia. Nada foi gravado: prepare de novo.');
+  try {
+    const r = await naPagina(env, p, 'POST', `/${p.paginaId}`, Object.fromEntries(campos.map(([k, v]) => [DADOS_DA_PAGINA[k][0], k === 'email' ? [v] : v])));
+    if (r?.success === false) throw new HttpError(422, 'O Facebook não aceitou a mudança.');
+  } catch (erro) { if (semResposta(erro)) erro.incerto = true; throw erro; }
+  const depois = await lerDados(env, p).catch(erro => { erro.incerto = true; throw erro; });
+  const iguais = campos.filter(([k, v]) => depois[k] === atual[k] && depois[k] !== v).map(([k]) => k);
+  if (iguais.length === campos.length) throw new HttpError(422, 'O Facebook recebeu o pedido, mas a Página continua como estava.');
+  return { pagina: p.nome, link: p.link, depois: Object.fromEntries(campos.map(([k]) => [k, depois[k]])), nao_mudou: iguais };
+}
+
 /** As publicações mais novas, com os comentários, e os números da Página. */
 export async function verPagina(env, perfil, dados) {
   const p = await acessoDaPagina(env, perfil), limite = Math.min(Math.max(Number(dados.quantas) || 8, 1), 20);
-  const [sobre, posts] = await Promise.all([
+  const [sobre, posts, cadastro] = await Promise.all([
     naPagina(env, p, 'GET', `/${p.paginaId}`, null, { fields: 'followers_count,fan_count' }).catch(() => ({})),
     naPagina(env, p, 'GET', `/${p.paginaId}/posts`, null, { limit: limite, fields: 'id,message,created_time,permalink_url,reactions.limit(0).summary(true),comments.limit(25).summary(true){id,message,from,created_time}' }),
+    lerDados(env, p).catch(() => null),
   ]);
   return {
-    pagina: p.nome, seguidores: sobre.followers_count ?? null, curtidas_da_pagina: sobre.fan_count ?? null,
+    pagina: p.nome, dados_da_pagina: cadastro, seguidores: sobre.followers_count ?? null, curtidas_da_pagina: sobre.fan_count ?? null,
     publicacoes: (posts?.data || []).map(x => ({
       id: String(x.id), texto: String(x.message || '').slice(0, 600), publicada_em: x.created_time || '', link: x.permalink_url || '', reacoes: x.reactions?.summary?.total_count ?? null, total_de_comentarios: x.comments?.summary?.total_count ?? null,
       comentarios: (x.comments?.data || []).map(c => ({ comentario_id: String(c.id), de: String(c.from?.name || '').slice(0, 80), da_pagina: String(c.from?.id || '') === p.paginaId, quando: c.created_time || '', texto: String(c.message || '').slice(0, 500) })),

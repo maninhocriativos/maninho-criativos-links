@@ -14,7 +14,7 @@ import {
 } from './crm-escrita.js';
 import { enviarEmail } from './manitinha-email.js';
 import { publicarNoInstagram, responderDirect } from './manitinha-instagram.js';
-import { publicarNoFacebook, responderComentarioFacebook, responderMessenger } from './manitinha-facebook.js';
+import { editarDadosDaPagina, publicarNoFacebook, responderComentarioFacebook, responderMessenger } from './manitinha-facebook.js';
 import { desmarcarPost, retomarLembretes } from './manitinha-posts.js';
 import { responderComentario } from './manitinha-comentarios.js';
 import { cancelarReuniao, guardarEnsino, marcarReuniao, remarcarReuniao } from './manitinha-extras.js';
@@ -54,6 +54,7 @@ export const ACOES = [
   { tool: 'crm.instagram.responder', rotulo: 'Responder no Direct quando você pedir', area: 'Manitinha' },
   { tool: 'crm.instagram.comentar', rotulo: 'Responder comentário quando você pedir', area: 'Manitinha' },
   { tool: 'crm.facebook.publicar', rotulo: 'Publicar no Facebook e trocar a capa e a foto da Página', area: 'Manitinha' },
+  { tool: 'crm.facebook.pagina', rotulo: 'Editar a bio, a descrição e os contatos da Página do Facebook', area: 'Manitinha' },
   { tool: 'crm.facebook.responder', rotulo: 'Responder no Messenger quando você pedir', area: 'Manitinha' },
   { tool: 'crm.facebook.comentar', rotulo: 'Responder comentário do Facebook quando você pedir', area: 'Manitinha' },
   { tool: 'crm.manitinha.conversa', rotulo: 'Travar, liberar ou arquivar uma conversa', area: 'Manitinha' },
@@ -446,6 +447,7 @@ export const EXECUTORS = {
   'crm.email.enviar': enviarEmail,
   'crm.instagram.publicar': publicarNoInstagram,
   'crm.facebook.publicar': publicarNoFacebook,
+  'crm.facebook.pagina': editarDadosDaPagina,
   'crm.facebook.responder': responderMessenger,
   'crm.facebook.comentar': responderComentarioFacebook,
   'crm.instagram.desmarcar': desmarcarPost,
