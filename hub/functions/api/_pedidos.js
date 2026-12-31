@@ -9,6 +9,7 @@
 import { HttpError } from '../../../functions/api/_utils.js';
 import { enviarAnexo, enviarResposta, validarTexto } from './_envio.js';
 import { comentarNaPagina, dadosDaPagina, editarPagina, ensaiarPagina, lerComentariosDaPagina, pedidoDoMessenger, publicarNaPagina, verPagina } from './_facebook.js';
+import { ACOES_DA_PAGINA, relatorioDaPagina } from './_facebook-mais.js';
 import { ambienteAtual, configMeta, empresaInterna, origemConfiavel, registrar } from './_hub.js';
 import { contaAutorizada, tokenDaConta } from './_instagram.js';
 import { aceitarCollab, acharReel, linkDaPublicacao, listarComentarios, listarPublicacoes, prepararPublicacao, publicarPreparada, responderComentario, rotuloDeIa, situacaoDaPublicacao } from './_meta.js';
@@ -237,8 +238,8 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
     if (pedido.tipo === 'fotos' && pedido.perfil === 'anuncios') { await fechar('feito', await atenderAnuncios(env, dados), null); return 'feito'; }
     if (pedido.perfil.startsWith('facebook/')) {
       const pagina = pedido.perfil.slice(9);
-      const r = pedido.tipo === 'direct' ? await pedidoDoMessenger(env, pagina, dados) : pedido.tipo === 'fotos' ? await (dados.acao === 'ensaiar' ? ensaiarPagina : dados.acao === 'comentarios' ? lerComentariosDaPagina : dados.acao === 'dados' ? dadosDaPagina : verPagina)(env, pagina, dados)
-        : dados.acao === 'responder_comentario' ? await comentarNaPagina(env, pagina, dados) : dados.acao === 'editar_pagina' ? await editarPagina(env, pagina, dados) : await publicarNaPagina(env, pagina, dados, { esperar, anterior: vez.anterior, anotar: x => fechar('fazendo', x, null) });
+      const r = pedido.tipo === 'direct' ? await pedidoDoMessenger(env, pagina, dados) : pedido.tipo === 'fotos' ? await (dados.acao === 'ensaiar' ? ensaiarPagina : dados.acao === 'comentarios' ? lerComentariosDaPagina : dados.acao === 'dados' ? dadosDaPagina : dados.acao === 'relatorio' ? relatorioDaPagina : verPagina)(env, pagina, dados)
+        : dados.acao === 'responder_comentario' ? await comentarNaPagina(env, pagina, dados) : dados.acao === 'editar_pagina' ? await editarPagina(env, pagina, dados) : Object.hasOwn(ACOES_DA_PAGINA, dados.acao || '') ? await ACOES_DA_PAGINA[dados.acao](env, pagina, dados) : await publicarNaPagina(env, pagina, dados, { esperar, anterior: vez.anterior, anotar: x => fechar('fazendo', x, null) });
       situacao = r.aguardando ? 'fazendo' : 'feito';
       await fechar(situacao, r, null);
       if (r.aguardando) return situacao;
@@ -267,7 +268,7 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
     if (!(erro instanceof HttpError)) console.error(JSON.stringify({ level: 'error', scope: 'hub:pedido', tipo: pedido.tipo, message: String(erro?.message || '').slice(0, 200) }));
   }
   // Já foi (ou não vai mais): o arquivo não precisa ficar guardado.
-  if (dados.chave && String(dados.chave).startsWith(PREFIXO_FOTO) && situacao !== 'incerto' && dados.acao !== 'ensaiar') await apagar(env, dados.chave);
-  if (pedido.tipo !== 'fotos') await registrar(env, { ator: pessoa ? 'crm' : 'manitinha', acao: pedido.tipo === 'direct' ? (pedido.perfil.startsWith('facebook/') ? 'responder_messenger' : 'responder_direct') : ['responder_comentario', 'editar_pagina'].includes(dados.acao) ? dados.acao : `publicar_${FORMATOS[dados.formato || 'feed'] || dados.formato}`, companyId: conta?.company_id ?? null, alvo: pedido.perfil, resultado: situacao === 'feito' ? 'ok' : 'erro' });
+  for (const chave of [dados.chave, ...(Array.isArray(dados.fotos) ? dados.fotos.map(f => f?.chave) : [])]) if (chave && String(chave).startsWith(PREFIXO_FOTO) && situacao !== 'incerto' && dados.acao !== 'ensaiar') await apagar(env, chave);
+  if (pedido.tipo !== 'fotos') await registrar(env, { ator: pessoa ? 'crm' : 'manitinha', acao: pedido.tipo === 'direct' ? (pedido.perfil.startsWith('facebook/') ? 'responder_messenger' : 'responder_direct') : dados.acao ? dados.acao : `publicar_${FORMATOS[dados.formato || 'feed'] || dados.formato}`, companyId: conta?.company_id ?? null, alvo: pedido.perfil, resultado: situacao === 'feito' ? 'ok' : 'erro' });
   return situacao;
 }

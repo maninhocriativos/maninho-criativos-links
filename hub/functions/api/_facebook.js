@@ -17,7 +17,7 @@ const CAMPOS_DO_WEBHOOK = 'messages,message_echoes';
 const FOTO_DO_ALBUM = /^https:\/\/crm\.maninhocriativos\.com\.br\/manitinha\/[a-z0-9-]+\.jpg$/;
 const PREFIXO = 'hub-midia/instagram/'; // pasta de passagem que já existe; a limpeza dela é do CRM
 const agora = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
-const semResposta = erro => /falar com a Meta/.test(String(erro?.message || '')) || !(erro instanceof HttpError);
+export const semResposta = erro => /falar com a Meta/.test(String(erro?.message || '')) || !(erro instanceof HttpError);
 
 const internaDe = async env => {
   const e = await env.DB.prepare('SELECT id FROM hub_companies WHERE slug = ?').bind(empresaInterna(env)).first();
@@ -44,7 +44,7 @@ export async function acessoDaPagina(env, perfil) {
   if (!p.token) throw new HttpError(409, 'A Meta não liberou o token desta Página. Gere a chave de novo com as permissões de Página e troque em Anúncios.');
   return p;
 }
-const naPagina = (env, p, metodo, caminho, corpo, params) => chamarGraph(env, { metodo, caminho, token: p.token, graphVersion: p.graphVersion, corpo, params });
+export const naPagina = (env, p, metodo, caminho, corpo, params) => chamarGraph(env, { metodo, caminho, token: p.token, graphVersion: p.graphVersion, corpo, params });
 
 /** Guarda as Páginas e liga o recebimento do Messenger. São duas inscrições: a do aplicativo e a de cada Página. */
 export async function ligarPaginas(env) {
@@ -135,9 +135,10 @@ async function videoNoFeed(env, p, dados, campos) {
  * 'enviada' quer dizer que o Facebook aceitou o vídeo e só falta terminar de preparar.
  */
 export async function publicarNaPagina(env, perfil, dados, { esperar, anterior, anotar }) {
-  const formato = dados.formato || 'feed', video = dados.video === true, texto = String(dados.legenda || '').trim().slice(0, 5000), temArquivo = Boolean(dados.chave || dados.url);
+  const formato = dados.formato || 'feed', video = dados.video === true, texto = String(dados.legenda || '').trim().slice(0, 5000), varias = Array.isArray(dados.fotos) ? dados.fotos : null, temArquivo = Boolean(dados.chave || dados.url || varias);
   if (!FORMATOS_FB.includes(formato) || (formato === 'reel' && !video) || (video && ['capa', 'perfil'].includes(formato)) || (!temArquivo && formato !== 'feed')) throw new HttpError(400, 'Formato de publicação inválido.');
   if (!temArquivo && !texto) throw new HttpError(400, 'Falta o texto ou o arquivo.');
+  if (varias && (formato !== 'feed' || video || varias.length < 2 || varias.length > 10)) throw new HttpError(400, 'Post com várias fotos é só no feed, de 2 a 10 fotos.');
   const p = await acessoDaPagina(env, perfil);
   const pausa = await pausaAtiva(env, { companyId: p.companyId });
   if (pausa) throw new HttpError(409, pausa.motivo);
@@ -173,6 +174,12 @@ export async function publicarNaPagina(env, perfil, dados, { esperar, anterior, 
       await esperar(4000);
     }
     return { aguardando: true, preparada: videoId, post_id: postId, enviada: true };
+  }
+  if (varias) {
+    // As fotos sobem escondidas, na ordem; só o post, no fim, aparece. Se uma for recusada, nada vai ao ar.
+    const ids = [];
+    for (const f of varias) ids.push(await fotoEscondida(env, p, await enderecoDoArquivo(env, p, { chave: f?.chave, url: f?.url })));
+    return pronto((await noAr(`/${p.paginaId}/feed`, { message: texto, attached_media: ids.map(id => ({ media_fbid: id })) })).id);
   }
   const url = await enderecoDoArquivo(env, p, dados);
   if (formato === 'feed') { const r = await noAr(`/${p.paginaId}/photos`, { url, caption: texto, published: true }); return pronto(r.post_id || r.id); }

@@ -15,6 +15,7 @@ import {
 import { enviarEmail } from './manitinha-email.js';
 import { publicarNoInstagram, responderDirect } from './manitinha-instagram.js';
 import { editarDadosDaPagina, publicarNoFacebook, responderComentarioFacebook, responderMessenger } from './manitinha-facebook.js';
+import { apagarOPost, chamarNoMessenger, corrigirPost, cuidarDoComentario } from './manitinha-facebook-mais.js';
 import { desmarcarPost, retomarLembretes } from './manitinha-posts.js';
 import { responderComentario } from './manitinha-comentarios.js';
 import { cancelarReuniao, guardarEnsino, marcarReuniao, remarcarReuniao } from './manitinha-extras.js';
@@ -55,6 +56,10 @@ export const ACOES = [
   { tool: 'crm.instagram.comentar', rotulo: 'Responder comentário quando você pedir', area: 'Manitinha' },
   { tool: 'crm.facebook.publicar', rotulo: 'Publicar no Facebook e trocar a capa e a foto da Página', area: 'Manitinha' },
   { tool: 'crm.facebook.pagina', rotulo: 'Editar a bio, a descrição e os contatos da Página do Facebook', area: 'Manitinha' },
+  { tool: 'crm.facebook.chamar', rotulo: 'Chamar no Messenger quem comentou na Página', area: 'Manitinha' },
+  { tool: 'crm.facebook.corrigir', rotulo: 'Corrigir o texto de um post do Facebook', area: 'Manitinha' },
+  { tool: 'crm.facebook.apagar', rotulo: 'Apagar um post do Facebook', area: 'Manitinha' },
+  { tool: 'crm.facebook.moderar', rotulo: 'Ocultar, apagar ou curtir comentário do Facebook', area: 'Manitinha' },
   { tool: 'crm.facebook.responder', rotulo: 'Responder no Messenger quando você pedir', area: 'Manitinha' },
   { tool: 'crm.facebook.comentar', rotulo: 'Responder comentário do Facebook quando você pedir', area: 'Manitinha' },
   { tool: 'crm.manitinha.conversa', rotulo: 'Travar, liberar ou arquivar uma conversa', area: 'Manitinha' },
@@ -448,6 +453,10 @@ export const EXECUTORS = {
   'crm.instagram.publicar': publicarNoInstagram,
   'crm.facebook.publicar': publicarNoFacebook,
   'crm.facebook.pagina': editarDadosDaPagina,
+  'crm.facebook.chamar': chamarNoMessenger,
+  'crm.facebook.corrigir': corrigirPost,
+  'crm.facebook.apagar': apagarOPost,
+  'crm.facebook.moderar': cuidarDoComentario,
   'crm.facebook.responder': responderMessenger,
   'crm.facebook.comentar': responderComentarioFacebook,
   'crm.instagram.desmarcar': desmarcarPost,

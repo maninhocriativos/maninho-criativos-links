@@ -216,3 +216,57 @@ test('dados da Página: grava só o pedido, confere lendo de novo, e recusa se m
   assert.equal((await editar({ bio: 'x' }, { bio: 'Nova' }, 'outra')).situacao, 'erro'); assert.ok(!c.chamadas.some(x => x.metodo === 'POST'));
   aceitar = false; assert.match((await editar({ bio: 'Outra' }, { bio: 'Nova' })).erro, /continua como estava/);
 });
+
+test('várias fotos: sobem escondidas na ordem, um post só; se uma falha nada vai ao ar, e os arquivos saem', async () => {
+  let n = 0, falhar = false;
+  const c = await cenario(x => (/\/photos$/.test(x.caminho) ? (++n === 2 && falhar ? { status: 400, corpo: { error: { message: 'foto ruim' } } } : { id: `f${n}` }) : /\/feed$/.test(x.caminho) ? { id: '900_9' } : null));
+  const fotos = ['a', 'b', 'c'].map(k => ({ chave: `hub-midia/instagram/${k}.jpg` })), por = () => fotos.forEach(f => c.r2.set(f.chave, JPG));
+  por(); const r = await c.fazer('publicar', 'maninhocriativos', { formato: 'feed', legenda: 'Três', fotos });
+  assert.equal(r.situacao, 'feito', r.erro); assert.equal(c.r2.size, 0);
+  assert.ok(c.chamadas.filter(x => /photos$/.test(x.caminho)).every(x => x.corpo.published === false));
+  assert.deepEqual(c.chamadas.find(x => /feed$/.test(x.caminho)).corpo, { message: 'Três', attached_media: [{ media_fbid: 'f1' }, { media_fbid: 'f2' }, { media_fbid: 'f3' }] });
+  n = 0; falhar = true; c.chamadas.length = 0; por();
+  assert.equal((await c.fazer('publicar', 'maninhocriativos', { formato: 'feed', fotos })).situacao, 'erro'); assert.ok(!c.chamadas.some(x => /feed$/.test(x.caminho)));
+  for (const d of [{ formato: 'story', fotos }, { formato: 'feed', fotos: [fotos[0]] }, { formato: 'feed', fotos: Array(11).fill(fotos[0]) }, { formato: 'feed', fotos: [{ chave: 'outra/a.jpg' }, fotos[0]] }]) assert.equal((await c.fazer('publicar', 'maninhocriativos', d)).situacao, 'erro');
+});
+
+test('chamar quem comentou: uma mensagem privada pelo comentário, a conversa fica guardada, e quem não pode não é chamado', async () => {
+  let pode = true, cair = false;
+  const c = await cenario(x => (x.caminho === '/900_1_7' ? { can_reply_privately: pode, from: { id: '5', name: 'Bia' } } : x.caminho === '/900/messages' ? (cair ? (() => { throw new Error('rede'); })() : { recipient_id: 'psid', message_id: 'm9' }) : null));
+  await c.chamar(ligar, 'POST', {});
+  const chamar = d => c.fazer('publicar', 'maninhocriativos', { acao: 'mensagem_privada', comentario_id: '900_1_7', texto: 'Oi, Bia!', ...d }), envios = () => c.chamadas.filter(x => x.caminho === '/900/messages');
+  assert.equal((await chamar()).situacao, 'feito'); assert.deepEqual(envios()[0].corpo, { recipient: { comment_id: '900_1_7' }, message: { text: 'Oi, Bia!' } });
+  const [conversa] = (await c.chamar(caixa)).dados.conversas; assert.equal(conversa.participante, 'Bia'); assert.equal(conversa.pode_responder, false, 'só depois que ela responder');
+  await c.chegar([{ ...msg({ mid: 'outro', text: 'Oi, Bia!', is_echo: true }), sender: { id: '900' }, recipient: { id: 'psid' } }]);
+  assert.equal((await c.chamar(mensagens, 'GET', undefined, { id: conversa.id })).dados.mensagens.length, 1, 'a cópia da Meta não dobra');
+  pode = false; assert.match((await chamar()).erro, /não deixa chamar/); assert.equal(envios().length, 1);
+  pode = true; cair = true; assert.equal((await chamar()).situacao, 'incerto');
+  for (const d of [{ texto: '' }, { comentario_id: '../me' }]) assert.equal((await chamar(d)).situacao, 'erro');
+});
+
+test('corrigir e apagar post: só o desta Página, com o texto conferido; comentário oculto sai da fila', async () => {
+  let texto = 'Antigo', aceitar = true;
+  const c = await cenario(x => { if (x.caminho === '/900_1' && x.metodo === 'POST') { if (aceitar) texto = x.corpo.message; return { success: true }; } return x.caminho === '/900_1' && x.metodo === 'GET' ? { message: texto, permalink_url: 'https://www.facebook.com/p' } : null; });
+  await c.chamar(ligar, 'POST', {});
+  const f = (acao, d) => c.fazer('publicar', 'maninhocriativos', { acao, ...d });
+  assert.equal((await f('editar_post', { post_id: '900_1', texto: 'Novo', antes: 'Antigo' })).situacao, 'feito'); assert.equal(texto, 'Novo');
+  assert.match((await f('editar_post', { post_id: '900_1', texto: 'X', antes: 'Antigo' })).erro, /mudou depois da prévia/);
+  aceitar = false; assert.match((await f('editar_post', { post_id: '900_1', texto: 'X', antes: 'Novo' })).erro, /continua como estava/);
+  c.chamadas.length = 0;
+  for (const id of ['901_1', '900', '900_1/../x', '']) assert.equal((await f('apagar_post', { post_id: id })).situacao, 'erro', id);
+  assert.ok(!c.chamadas.some(x => x.metodo !== 'GET'));
+  assert.equal((await f('apagar_post', { post_id: '900_1' })).situacao, 'feito'); assert.deepEqual(c.chamadas.filter(x => x.metodo === 'DELETE').map(x => x.caminho), ['/900_1']);
+  const guarda = id => c.env.DB.prepare("INSERT INTO hub_fb_comentarios (id, pagina_ref, publicacao_id, comentado_em) VALUES (?, 1, '900_2', datetime('now'))").bind(id).run();
+  c.chamadas.length = 0; for (const id of ['900_2_1', '900_2_2', '900_2_3']) await guarda(id);
+  for (const [fazer, id] of [['ocultar', '900_2_1'], ['apagar', '900_2_2'], ['curtir', '900_2_3'], ['mostrar', '900_2_3']]) assert.equal((await f('cuidar_comentario', { comentario_id: id, fazer })).situacao, 'feito', fazer);
+  assert.equal((await f('cuidar_comentario', { comentario_id: '900_2_3', fazer: 'constructor' })).situacao, 'erro');
+  assert.deepEqual(c.chamadas.filter(x => x.metodo !== 'GET').map(x => [x.metodo, x.caminho, x.corpo]), [['POST', '/900_2_1', { is_hidden: true }], ['DELETE', '/900_2_2', null], ['POST', '/900_2_3/likes', {}], ['POST', '/900_2_3', { is_hidden: false }]]);
+  assert.deepEqual((await c.env.DB.prepare('SELECT id FROM hub_fb_comentarios').all()).results.map(x => x.id), ['900_2_3']);
+});
+
+test('relatório: o número do período, o de antes, e o que a Meta não informa não vira zero', async () => {
+  const d = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 19) + '+0000';
+  const c = await cenario(x => { if (!/insights$/.test(x.caminho)) return x.params.fields === 'followers_count' ? { followers_count: 12 } : null; assert.equal(x.params.period, 'week'); return x.params.metric === 'page_media_view' ? { data: [{ values: [{ value: 10, end_time: d(8) }, { value: 30, end_time: d(1) }] }] } : x.params.metric === 'page_views_total' ? { status: 400, corpo: { error: { message: 'invalid metric' } } } : { data: [] }; });
+  const { r } = await c.fazer('fotos', 'maninhocriativos', { acao: 'relatorio', dias: 7 });
+  assert.equal(r.seguidores, 12); assert.equal(r.numeros.visualizacoes.valor, 30); assert.equal(r.numeros.visualizacoes.antes, 10); assert.equal(r.numeros.interacoes, null); assert.match(r.recusas[0], /visitas_ao_perfil/);
+});

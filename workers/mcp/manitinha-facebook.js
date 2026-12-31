@@ -60,7 +60,9 @@ export async function verFacebook(env, filtros) {
 
 export async function prepararPostFacebook(env, d, pedido = {}) {
   const perfil = perfilDe(d.perfil), formato = oneOf(d.formato || 'feed', FORMATOS_DO_FACEBOOK, 'formato'), hora = horaDoPost(d.publicar_em), texto = requireText(d.legenda, 'legenda', { max: 5000, required: false });
-  const quantos = [d.id_da_foto, d.foto_do_album, d.foto_do_drive, d.id_do_video, d.video_do_drive].filter(Boolean).length, video = Boolean(d.id_do_video || d.video_do_drive);
+  const varias = Array.isArray(d.varias_fotos) && d.varias_fotos.length ? d.varias_fotos : null;
+  if (varias && (formato !== 'feed' || varias.length < 2 || varias.length > 10)) recusa('Várias fotos no mesmo post é só no feed, de 2 a 10 fotos.');
+  const quantos = [d.id_da_foto, d.foto_do_album, d.foto_do_drive, d.id_do_video, d.video_do_drive, varias].filter(Boolean).length, video = Boolean(d.id_do_video || d.video_do_drive);
   if (quantos > 1) recusa('Informe só um arquivo: uma foto ou um vídeo.');
   if (!quantos && (formato !== 'feed' || !texto)) recusa(formato === 'feed' ? 'Falta o texto do post ou um arquivo.' : `Falta o arquivo para ${OQUE[formato]}. Peça a ele.`);
   if (d.collab) recusa('Collab é só do Instagram. No Facebook, prepare um post para cada Página.');
@@ -75,19 +77,29 @@ export async function prepararPostFacebook(env, d, pedido = {}) {
       if (segundos && (segundos < min || segundos > max)) recusa(`O vídeo tem ${segundos} segundos e o ${formato} do Facebook aceita de ${min} a ${max} segundos.${formato === 'reel' ? ' Mais comprido, dá para sair no feed.' : ''} Diga isso a ele.`);
       return segundos ? `${segundos} segundos` : 'duração não identificada';
     }));
+  } else if (varias) {
+    const itens = varias.map(f => ({ id_da_foto: f?.id_da_foto, foto_do_album: f?.foto_do_album, foto_do_drive: f?.foto_do_drive }));
+    if (itens.some(f => Object.values(f).filter(Boolean).length !== 1)) recusa('Cada item de varias_fotos leva uma foto: id_da_foto, foto_do_album ou foto_do_drive.');
+    if (new Set(itens.map(f => JSON.stringify(f))).size !== itens.length) recusa('Tem foto repetida na lista.');
+    // So 3 arquivos do Drive vao junto da previa: com mais, ele aprovaria foto que nao viu.
+    if (itens.filter(f => f.foto_do_drive).length > 3) recusa('Do Drive, até 3 fotos por post, porque é o que cabe na prévia dele. Mais que isso, peça para ele mandar as fotos aqui na conversa.');
+    const fotos = [];
+    for (const f of itens) fotos.push(await fotoDoDirect(env, f, pedido));
+    qual = fotos.map((f, i) => `\n${i + 1}. ${f.qual}`).join('');
+    midia = { fotos: fotos.map(f => ({ chave: f.chave })), drive: fotos.flatMap(f => f.extra.drive || []) };
   } else if (quantos) { const f = await fotoDoDirect(env, d, pedido); qual = f.qual; midia = { chave: f.chave, ...f.extra }; }
   const ia = video && d.feito_com_ia !== false, onde = naPagina(`facebook/${perfil}`);
   const aviso = { capa: 'Troca a capa de agora. A antiga continua nas fotos da Página.', perfil: 'Troca a foto de perfil de agora. A antiga continua nas fotos da Página.' }[formato] || '';
   return {
     title: `${hora ? 'Agendar' : ['capa', 'perfil'].includes(formato) ? 'Pôr' : 'Publicar'} ${OQUE[formato]} ${onde}`, summary: aviso || 'Aparece para todo mundo.',
-    preview: `${hora ? `Sai sozinho em: ${hora.dito}\n` : ''}Página do Facebook: ${onde.replace('na Página ', '')}\nOnde: ${{ feed: 'feed da Página', story: 'story, por 24 horas', reel: 'reel', capa: 'capa', perfil: 'foto de perfil' }[formato]}${quantos ? `\n${video ? 'Vídeo' : 'Foto'}: ${qual}` : ''}${texto ? `\nTexto: ${texto}` : ''}${ia && formato !== 'feed' ? '\nRótulo de IA: vou pedir ao Facebook' : ''}${aviso ? `\n${aviso}` : ''}`,
-    payload: { id: crypto.randomUUID(), perfil: `facebook/${perfil}`, legenda: texto, formato, ia, ...midia, ...(hora ? { quando: hora.utc, descricao: (quantos ? `${video ? 'Vídeo' : 'Foto'} ${qual}` : texto).slice(0, 200) } : {}) },
+    preview: `${hora ? `Sai sozinho em: ${hora.dito}\n` : ''}Página do Facebook: ${onde.replace('na Página ', '')}\nOnde: ${{ feed: 'feed da Página', story: 'story, por 24 horas', reel: 'reel', capa: 'capa', perfil: 'foto de perfil' }[formato]}${quantos ? `\n${video ? 'Vídeo' : varias ? `${varias.length} fotos, nesta ordem` : 'Foto'}: ${qual}` : ''}${texto ? `\nTexto: ${texto}` : ''}${ia && formato !== 'feed' ? '\nRótulo de IA: vou pedir ao Facebook' : ''}${aviso ? `\n${aviso}` : ''}`,
+    payload: { id: crypto.randomUUID(), perfil: `facebook/${perfil}`, legenda: texto, formato, ia, ...midia, ...(hora ? { quando: hora.utc, descricao: (quantos ? varias ? `${varias.length} fotos. ${texto}` : `${video ? 'Vídeo' : 'Foto'} ${qual}` : texto).slice(0, 200) } : {}) },
   };
 }
 export async function publicarNoFacebook(env, p) {
   if (p.quando) return guardarPost(env, p);
-  const { id, perfil, legenda, url, chave, formato, video, ia } = p, onde = naPagina(perfil);
-  const r = await pedirAoHub(env, 'publicar', perfil, { legenda, url, chave, formato, video, ia }, id, Boolean(video));
+  const { id, perfil, legenda, url, chave, fotos, formato, video, ia } = p, onde = naPagina(perfil);
+  const r = await pedirAoHub(env, 'publicar', perfil, { legenda, url, chave, fotos, formato, video, ia }, id, Boolean(video));
   if (r.preparando) return `O vídeo já está no Facebook, sendo preparado. Ainda não apareceu ${onde}: aviso quando estiver no ar.`;
   return `${{ feed: 'Post publicado', story: 'Story publicado', reel: 'Reel publicado', capa: 'Capa trocada', perfil: 'Foto de perfil trocada' }[formato]} ${onde}.${r.link ? ` Link: ${r.link}` : ''}`;
 }

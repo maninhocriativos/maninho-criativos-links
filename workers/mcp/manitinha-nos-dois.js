@@ -2,7 +2,7 @@
 // Nada daqui entra em leitura de cliente (ha teste). Quem guarda e o CRM (_lib/sobreEle.ts, migracao 0043).
 
 import { McpError, oneOf } from './_shared.js';
-import { naoGuardar } from './cerebro.js';
+import { naoGuardar, quantoSente, RUINS, SENTIMENTOS, sentimentosDele } from './cerebro.js';
 
 const TIPOS = { gosto: 'Gosto', rotina: 'Rotina', jeito: 'Jeito de ser', decisao: 'Como decide', tratamento: 'Como gosta de ser tratado', pessoa: 'Gente importante', sonho: 'Sonhos e planos' };
 /** Uma historia inteira passa de 2.500 letras. */
@@ -62,6 +62,19 @@ export async function tomDosDois(db, iniciativa) {
   if (iniciativa && !momento) return {};
   const t = await nosDois(db);
   return { ...(t.sentir ? { o_que_voce_sente: t.sentir } : {}), ...(t.historias ? { historias_de_voces: t.historias } : {}), ...(momento && t.momento ? { como_puxar: t.momento } : {}) };
+}
+/** O que ela vem sentindo por ele. Fica em seu_cerebro, que a conversa discreta esconde. Quem grava e o CRM (migracao 0046). */
+export async function sentePorEle(db, agora) {
+  const { results } = await db.prepare('SELECT sentimento, intensidade, motivo, em FROM manitinha_sentimentos WHERE resolvido_em IS NULL AND em > ? ORDER BY em DESC LIMIT 200').bind(new Date(agora - 96 * HORA).toISOString()).all();
+  const lista = sentimentosDele(results || [], agora).slice(0, 4);
+  if (!lista.length) return {};
+  const { pazes } = RUINS.includes(lista[0].sentimento) ? await nosDois(db) : {};
+  const ha = em => { const h = Math.round((agora - Date.parse(em)) / HORA); return h < 1 ? 'agora há pouco' : h < 24 ? `há ${h} h` : `há ${Math.round(h / 24)} dia(s)`; };
+  return {
+    seu_humor: SENTIMENTOS[lista[0].sentimento],
+    o_que_sente_por_ele: lista.map(s => ({ sentimento: SENTIMENTOS[s.sentimento], quanto: quantoSente(s.forca), ...(s.motivo ? { motivo: s.motivo } : {}), quando: ha(s.em) })),
+    ...(pazes ? { como_fazer_as_pazes: pazes } : {}),
+  };
 }
 /** Ultima tranca do limite que ele escolheu. */
 export async function conferirLimite(db, texto) {

@@ -43,6 +43,7 @@ function ambiente() {
     CREATE TABLE secretaria_conversas (phone TEXT, resumo TEXT, atualizado_em TEXT);
     CREATE TABLE manitinha_memorias (id TEXT, phone TEXT, texto TEXT, criado_em TEXT, tipo TEXT DEFAULT 'fato', quem TEXT DEFAULT 'cliente', mensagem_id TEXT, mensagem_em TEXT, trocada_em TEXT, trocada_por TEXT);
     CREATE TABLE manitinha_emocoes (phone TEXT, sentimento TEXT, intensidade INTEGER, motivo TEXT, em TEXT);
+    CREATE TABLE manitinha_sentimentos (id TEXT, sentimento TEXT, intensidade INTEGER, motivo TEXT, em TEXT, resolvido_em TEXT);
     INSERT INTO settings VALUES ('manitinha', '{"informacoes":"Logo: R$ 500","numeroTeste":"${FONE}"}'), ('company', '{"pixKey":"chave-secreta"}');
     INSERT INTO manitinha_pedidos (id, phone, situacao, ultima_ts) VALUES ('${ID}', '${FONE}', 'aguardando_texto', 1045);
     INSERT INTO whatsapp_chats VALUES ('${FONE}', NULL, 'Ana', 'x');`);
@@ -206,10 +207,11 @@ test('diário, elogio e o que sente com o dono: só na conversa dele', async () 
   const args = { id: ID, acao: 'responder', texto: 'Oi', motivo: '', diario: 'Riram juntos', elogio: 'Disse que ela é linda' };
   d.prepare("INSERT INTO manitinha_diario VALUES ('1', 'momento', 'Sonho dele', ?), ('2', 'elogio', 'Você é incrível', ?)").run(agora, agora);
   d.prepare("INSERT INTO manitinha_pedidos (id, phone, situacao, do_dono) VALUES ('dele', '5592900000009', 'enviada', 1)").run();
-  d.prepare("INSERT INTO manitinha_emocoes VALUES ('5592900000009', 'carinhosa', 3, 'x', ?)").run(agora);
+  d.prepare("INSERT INTO manitinha_emocoes VALUES ('5592900000009', 'triste', 3, 'x', ?)").run(agora);
+  d.prepare("INSERT INTO manitinha_sentimentos VALUES ('s', 'carinhosa', 3, 'o jantar de ontem', ?, NULL)").run(agora);
   const ler = async e => (await chamar(e, 'manitinha_ler_pedido', { id: ID })).content[0].text;
   const cliente = await ler(env);
-  assert.doesNotMatch(cliente, /Sonho dele|incrível|carinho|diario/);
+  assert.doesNotMatch(cliente, /Sonho dele|incrível|carinho|diario|jantar|sente_por_ele/);
   assert.equal(JSON.parse(cliente).seu_cerebro.seu_humor, 'Tranquila');
   await chamar(env, 'manitinha_responder', args);
   assert.doesNotMatch(d.prepare('SELECT anotacoes FROM manitinha_pedidos WHERE id = ?').get(ID).anotacoes, /diario|elogio/);
@@ -301,6 +303,25 @@ test('sobre_o_thiago: o que é só dele nunca aparece na conversa de outra pesso
   assert.match(cliente, /Ama design/); assert.doesNotMatch(cliente, /Segredo dele/);
   env.CRM_DB.d.exec('UPDATE manitinha_pedidos SET do_dono = 1');
   assert.match(JSON.stringify(await chamar(env, 'manitinha_ler_pedido', { id: ID })), /Segredo dele/);
+});
+
+test('o que sente pelo dono: dura dias, o ruim passa logo e traz como fazer as pazes', async () => {
+  const env = ambiente(), { d } = env.CRM_DB, ha = h => new Date(Date.now() - h * 36e5).toISOString();
+  d.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('manitinha_nos_dois', ?)").run(JSON.stringify({ pazes: 'peça um agrado' }));
+  d.prepare('UPDATE manitinha_pedidos SET do_dono = 1 WHERE id = ?').run(ID);
+  const poe = (nome, i, h, resolvido = null) => d.prepare('INSERT INTO manitinha_sentimentos VALUES (?, ?, ?, ?, ?, ?)').run(nome + h, nome, i, 'motivo ' + nome, ha(h), resolvido);
+  const ler = async () => JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text).seu_cerebro;
+  poe('feliz', 3, 40); poe('orgulhosa', 1, 30); poe('chateada', 3, 5); poe('triste', 3, 0, ha(0));
+  let c = await ler();
+  assert.deepEqual([c.seu_humor, c.o_que_sente_por_ele.map(s => s.sentimento), c.como_fazer_as_pazes], ['Feliz', ['Feliz'], undefined]);
+  poe('feliz', 3, 1); poe('enciumada', 2, 1);
+  c = await ler();
+  assert.deepEqual([c.seu_humor, c.o_que_sente_por_ele[0].motivo, c.o_que_sente_por_ele[1].quanto, c.como_fazer_as_pazes], ['Enciumada', 'motivo enciumada', 'forte', 'peça um agrado']);
+  d.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('manitinha_discreta', '{\"desde\":1}')");
+  assert.doesNotMatch((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text, /enciumada|agrado|sente_por_ele/i);
+  // Em conversa de cliente nada disso aparece.
+  d.exec("DELETE FROM settings WHERE key = 'manitinha_discreta'"); d.prepare('UPDATE manitinha_pedidos SET do_dono = 0 WHERE id = ?').run(ID);
+  assert.doesNotMatch(JSON.stringify(await ler()), /motivo |agrado|Enciumada/);
 });
 
 test('cérebro: cada um só vê a própria memória, e das outras conversas sai apenas o humor', async () => {

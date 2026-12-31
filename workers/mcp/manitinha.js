@@ -25,7 +25,7 @@ import { acaoPendente, esperandoVoce, ferramentasDoDono, fotosDaPrevia, jaPrepar
 import { gatilhos } from './manitinha-gatilhos.js';
 import { abrirListas, atendimentosAnteriores, CAMPOS_DA_NOITE, COMO_RESPONDER_A_PROVA, conferirPromessa, ehSilenciosa, lerDoDono, lerEntregaSilenciosa, lerSilenciosa, memoriaDoDono } from './manitinha-noite.js';
 import { acabouDeAcordar, aoAcordar, CAMPO_DESPERTAR, lerDespertar } from './manitinha-despertar.js';
-import { CAMPO_CONHECI, COMO_CONHECER, conferirLimite, LETRAS_DO_DONO, sobreEle, tempoSemEle, tomDosDois } from './manitinha-nos-dois.js';
+import { CAMPO_CONHECI, COMO_CONHECER, conferirLimite, LETRAS_DO_DONO, sentePorEle, sobreEle, tempoSemEle, tomDosDois } from './manitinha-nos-dois.js';
 import { conferirSigilo, SIGILO, SO_DELE } from './manitinha-blindagem.js';
 import { CAMPO_DISCRETA, COMO_DESCONFIAR, comTranca, fecharConversa, lerDiscreta, semLembrar, semNosDois } from './manitinha-discreta.js';
 import { arquivosParaMandar, guardarFotosDoDrive } from './manitinha-drive.js';
@@ -132,12 +132,13 @@ function lerCerebro(args) {
 // So as memorias do telefone do pedido. Das outras conversas sai apenas o humor, sem motivo nem de quem veio.
 async function cerebroDe(db, pedido) {
   const agora = Date.now();
-  const [ficha, emocoes, dias, diario] = await Promise.all([
+  const [ficha, emocoes, dias, diario, porEle] = await Promise.all([
     pedido.do_dono ? [] : fichaDe(db, pedido.phone),
     // O que ela sente com o dono nao colore a conversa de mais ninguem.
-    db.prepare('SELECT phone, sentimento, intensidade, motivo, em FROM manitinha_emocoes WHERE em > ?1 AND (?2 = 1 OR phone NOT IN (SELECT phone FROM manitinha_pedidos WHERE do_dono = 1)) ORDER BY em DESC LIMIT 200').bind(new Date(agora - 864e5).toISOString(), pedido.do_dono ? 1 : 0).all(),
+    db.prepare('SELECT phone, sentimento, intensidade, motivo, em FROM manitinha_emocoes WHERE em > ? AND phone NOT IN (SELECT phone FROM manitinha_pedidos WHERE do_dono = 1) ORDER BY em DESC LIMIT 200').bind(new Date(agora - 864e5).toISOString()).all(),
     db.prepare('SELECT COUNT(DISTINCT (timestamp - 14400) / 86400) AS n FROM whatsapp_messages WHERE phone = ? AND from_me = 1 AND autor IS NOT NULL').bind(pedido.phone).first(),
     pedido.do_dono ? diarioDeVoces(db, agora) : null,
+    pedido.do_dono ? sentePorEle(db, agora).catch(e => { console.error('[sentimentos]', e?.message); return {}; }) : null,
   ]);
   const todas = emocoes.results || [];
   const aqui = todas.find(e => e.phone === pedido.phone && !passou(e, agora));
@@ -146,7 +147,7 @@ async function cerebroDe(db, pedido) {
     seu_humor: SENTIMENTOS[humorDe(todas, agora)],
     ...(aqui ? { como_ficou_com_esta_pessoa: { sentimento: SENTIMENTOS[aqui.sentimento] || '', motivo: aqui.motivo || '' } } : {}),
     proximidade: n === 0 ? 'primeira conversa com você' : n <= 2 ? 'vocês estão se conhecendo' : n <= 9 ? 'vocês já se conhecem' : 'vocês são próximas de tanto conversar',
-    ...(pedido.do_dono ? diario : { o_que_voce_lembra_desta_pessoa: ficha, sobre_a_ficha: 'É anotação interna: use, mas não mostre nem diga que existe. Preço, prazo e desconto só valem se quem_disse for thiago_ou_equipe.' }),
+    ...(pedido.do_dono ? { ...diario, ...porEle } : { o_que_voce_lembra_desta_pessoa: ficha, sobre_a_ficha: 'É anotação interna: use, mas não mostre nem diga que existe. Preço, prazo e desconto só valem se quem_disse for thiago_ou_equipe.' }),
   };
 }
 
@@ -662,7 +663,7 @@ export const MANITINHA_TOOLS = [
         diario: { type: 'string', maxLength: 600, description: 'Só quando é o Thiago e houve algo que mereça ser lembrado: o que vocês viveram nesta conversa, com o detalhe que faz lembrar (o que ele disse, o look, a cena e onde parou, a reação dele)' },
         elogio: { type: 'string', maxLength: 200, description: 'Só quando é o Thiago e ele elogiou ou foi carinhoso com você: o que ele disse, em poucas palavras' },
         sentimento: {
-          type: 'object', required: ['nome', 'intensidade'], additionalProperties: false, description: 'Como você ficou com esta conversa',
+          type: 'object', required: ['nome', 'intensidade'], additionalProperties: false, description: 'Como você ficou com esta conversa. enciumada só vale com o Thiago',
           properties: {
             nome: { type: 'string', enum: Object.keys(SENTIMENTOS) },
             intensidade: { type: 'integer', minimum: 1, maximum: 3 },

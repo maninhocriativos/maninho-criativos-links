@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 import { ACOES, EXECUTORS } from '../workers/mcp/approvals.js';
+import { prepararApagarPost, prepararChamada, prepararCuidado, prepararEdicaoDePost, verRelatorio } from '../workers/mcp/manitinha-facebook-mais.js';
 import { TODAS_LEITURAS } from '../workers/mcp/permissoes.js';
 import { comentarioAberto, guardarRespostaComentario, lerComentario } from '../workers/mcp/manitinha-comentarios.js';
 import { directAberto, guardarRespostaDirect, lerDirect } from '../workers/mcp/manitinha-direct.js';
@@ -107,7 +108,7 @@ test('comentário: só responde o que existe, mostrando a quem; ver respeita a p
 test('recusa do Facebook é contada como do Facebook, e as permissões aparecem na tela', async t => {
   const env = ambiente(); comHub(t, env, () => null, 'erro');
   await assert.rejects(publicarNoFacebook(env, { id: 'a', perfil: 'facebook/manitinhaa', formato: 'feed', legenda: 'x' }), /O Facebook não fez: recusado/);
-  for (const a of ['crm.facebook.publicar', 'crm.facebook.pagina', 'crm.facebook.responder', 'crm.facebook.comentar']) { assert.ok(ACOES.some(x => x.tool === a)); assert.equal(typeof EXECUTORS[a], 'function'); }
+  for (const a of ['crm.facebook.publicar', 'crm.facebook.pagina', 'crm.facebook.chamar', 'crm.facebook.corrigir', 'crm.facebook.apagar', 'crm.facebook.moderar', 'crm.facebook.responder', 'crm.facebook.comentar']) { assert.ok(ACOES.some(x => x.tool === a)); assert.equal(typeof EXECUTORS[a], 'function'); }
   assert.ok(TODAS_LEITURAS.some(l => l.tool === 'ler.facebook'));
 });
 
@@ -157,4 +158,43 @@ test('editar a Página: a prévia mostra o antes e o depois, só o que muda, e n
   assert.match(dito, /Bio: Nova/); assert.match(dito, /não mudou: site/); assert.equal(pedidos[1].dados.acao, 'editar_pagina');
   for (const d of [{}, { bio: 'Antiga' }, { bio: 'x'.repeat(101) }, { site_da_pagina: 'x.com' }, { email_da_pagina: 'x' }, { telefone_da_pagina: '123' }]) await assert.rejects(prepararDadosDaPagina(env, { perfil: 'manitinhaa', ...d }), undefined, JSON.stringify(d));
   await assert.rejects(prepararDadosDaPagina(env, { perfil: 'outra', bio: 'x' }));
+});
+
+test('várias fotos: a prévia numera cada uma, o agendado guarda todas, e lista errada é recusada', async t => {
+  const env = ambiente(), pedidos = comHub(t, env, () => ({ link: 'x' })), P = { perfil: 'manitinhaa', legenda: 'Trabalhos' }, fetchDoHub = globalThis.fetch;
+  globalThis.fetch = async (u, o) => (/crm\.teste\/manitinha\/.*jpg$/.test(String(u)) ? new Response(jpeg(1080, 1080)) : fetchDoHub(u, o));
+  const varias_fotos = [{ id_da_foto: 'FOTO1' }, { foto_do_album: 'praia-1' }];
+  const r = await prepararPostFacebook(env, { ...P, varias_fotos }, PEDIDO);
+  assert.match(r.preview, /2 fotos, nesta ordem: \n1\. .*\n2\. do meu álbum/); assert.equal(r.payload.fotos.length, 2);
+  await publicarNoFacebook(env, r.payload); assert.deepEqual(pedidos[0].dados.fotos, r.payload.fotos);
+  const em = new Date(Date.now() + 864e5 - 4 * 36e5).toISOString().slice(0, 16), a = await prepararPostFacebook(env, { ...P, varias_fotos, publicar_em: em }, PEDIDO);
+  await publicarNoFacebook(env, a.payload); assert.equal(JSON.parse(env.CRM_DB.d.prepare('SELECT dados FROM manitinha_posts').get().dados).fotos.length, 2);
+  for (const d of [{ varias_fotos: [varias_fotos[0]] }, { varias_fotos: [varias_fotos[0], varias_fotos[0]] }, { varias_fotos: [{}, varias_fotos[0]] }, { varias_fotos, formato: 'story', legenda: '' }, { varias_fotos, id_da_foto: 'FOTO1' }, { varias_fotos: [varias_fotos[0], { id_da_foto: 'FOTO2' }] }, { varias_fotos: ['a', 'b', 'c', 'd'].map(x => ({ foto_do_drive: x })) }]) await assert.rejects(prepararPostFacebook(env, { ...P, ...d }, PEDIDO), undefined, JSON.stringify(d));
+});
+
+test('chamar, corrigir, apagar e moderar: prévia completa, nada muda antes do sim, e cada um segue ao Hub', async t => {
+  const env = ambiente(), agora = new Date().toISOString().slice(0, 19) + '+0000', velho = '2026-01-01T12:00:00+0000';
+  const com = (id, extra = {}) => ({ comentario_id: id, de: 'Bia', da_pagina: false, quando: agora, texto: 'Qual o valor?', ...extra });
+  const pedidos = comHub(t, env, p => (p.tipo === 'fotos' ? { publicacoes: [{ id: '901_1', texto: 'Oferta', publicada_em: agora, link: 'https://fb/x', reacoes: 3, total_de_comentarios: 2, comentarios: [com('c1'), com('c2', { quando: velho }), com('c3', { da_pagina: true })] }, { id: '901_2', texto: 'x'.repeat(600), publicada_em: agora, comentarios: [] }] } : {}));
+  const P = { perfil: 'manitinhaa' };
+  const casos = [
+    [prepararChamada, { comentario_id: 'c1', mensagem: 'Oi, Bia! Te explico por aqui.' }, 'crm.facebook.chamar', 'mensagem_privada', /Ela comentou: Qual o valor\?[\s\S]*Mensagem privada: Oi, Bia!/],
+    [prepararEdicaoDePost, { post_id: '901_1', legenda: 'Oferta nova' }, 'crm.facebook.corrigir', 'editar_post', /Texto hoje: Oferta\n\nTexto novo: Oferta nova/],
+    [prepararApagarPost, { post_id: '901_1' }, 'crm.facebook.apagar', 'apagar_post', /Reações: 3[\s\S]*Não dá para desfazer/],
+    [prepararCuidado, { comentario_id: 'c1', fazer_no_comentario: 'ocultar' }, 'crm.facebook.moderar', 'cuidar_comentario', /Dá para mostrar de novo/],
+  ];
+  for (const [preparar, d, acao, noHub, previa] of casos) {
+    pedidos.length = 0; const r = await preparar(env, { ...P, ...d });
+    assert.match(r.preview, previa); assert.ok(pedidos.every(p => p.tipo === 'fotos'));
+    await EXECUTORS[acao](env, r.payload); assert.equal(pedidos.at(-1).dados.acao, noHub); assert.equal(pedidos.at(-1).perfil, 'facebook/manitinhaa');
+  }
+  await assert.rejects(prepararChamada(env, { ...P, comentario_id: 'c2', mensagem: 'x' }), /7 dias/); await assert.rejects(prepararChamada(env, { ...P, comentario_id: 'c3', mensagem: 'x' }), /própria Página/);
+  await assert.rejects(prepararChamada(env, { ...P, comentario_id: 'c1' })); await assert.rejects(prepararApagarPost(env, { ...P, post_id: '9' }), /não encontrado/);
+  await assert.rejects(prepararEdicaoDePost(env, { ...P, post_id: '901_2', legenda: 'x' }), /comprido/); await assert.rejects(prepararCuidado(env, { ...P, comentario_id: 'c1', fazer_no_comentario: 'banir' }));
+});
+
+test('relatório: o que a Meta não informou é dito, e a permissão desligada fecha', async t => {
+  const env = ambiente(); comHub(t, env, p => (JSON.parse(p.dados).acao === 'relatorio' ? { pagina: 'Manitinha', dias: 7, seguidores: 3, numeros: { visualizacoes: { valor: 9, antes: 4 }, interacoes: null } } : { publicacoes: [] }));
+  const r = JSON.parse(await verRelatorio(env, { perfil: 'manitinhaa', dias: 7 })); assert.deepEqual(r.sem_numero, ['interacoes']); assert.match(r.orientacao, /não invente/);
+  env.DB.d.exec("INSERT INTO mcp_tool_blocked VALUES ('ler.facebook')"); await assert.rejects(verRelatorio(env, {}));
 });

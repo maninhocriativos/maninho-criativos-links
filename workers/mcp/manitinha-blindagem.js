@@ -35,11 +35,12 @@ export async function conferirSigilo(db, conteudo, { paraFora = false } = {}) {
   }
   const pedacos = lista.flatMap(trechosDe);
   if (!pedacos.length) return;
-  const [privado, diario, dele] = await Promise.all([
+  const [privado, diario, dele, sente] = await Promise.all([
     db.prepare("SELECT value ->> 'sobrePrivado' AS t FROM settings WHERE key = 'manitinha'").first(),
     db.prepare("SELECT texto AS t FROM manitinha_diario WHERE tipo = 'momento' ORDER BY criado_em DESC LIMIT 500").all(),
     db.prepare('SELECT texto AS t FROM manitinha_sobre_ele').all(),
+    db.prepare('SELECT motivo AS t FROM manitinha_sentimentos').all().catch(() => ({})),
   ]);
-  const secreto = new Set([privado, ...(diario.results || []), ...(dele.results || [])].flatMap(l => trechosDe(l?.t)));
+  const secreto = new Set([privado, ...(diario.results || []), ...(dele.results || []), ...(sente.results || [])].flatMap(l => trechosDe(l?.t)));
   if (pedacos.some(p => secreto.has(p))) recusa();
 }
