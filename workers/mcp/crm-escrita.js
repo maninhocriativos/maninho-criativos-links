@@ -132,7 +132,7 @@ function gravarMensagem(env, m, idDaCobranca, idDaMensagem, idDoRecibo = null) {
 }
 
 const fimDaMensagem = m => (m.scheduled_at ? ' A mensagem ao cliente ficou agendada.'
-  : ' A mensagem ao cliente entrou na fila e sai em cerca de um minuto; confira em crm_listar_mensagens.');
+  : ' A mensagem ao cliente entrou na fila e sai em cerca de um minuto (havendo várias, de 2 a 5 minutos entre uma e outra, para proteger o número); confira em crm_listar_mensagens.');
 
 export async function prepararMensagem(env, args) {
   const id = idTexto(args.id, 'crm_listar_cobrancas');
