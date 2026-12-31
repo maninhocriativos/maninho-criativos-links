@@ -179,7 +179,8 @@ test('comentário da Maninho no post da Manitinha: ela sabe que é da casa, e se
     return JSON.parse((await lerComentario(env, { perfil, comentario_id: 'C9', canal: { pedidos: 'manitinha_comentarios', comentarios: 'hub_comentarios', conversa: 'Direct', onde: String, de: a => '@' + a } }, {})).text);
   };
   const casa = await ler('maninhocriativos', 'manitinhaa'); assert.match(casa.quem_e, /Thiago, o seu dono e criador/); assert.equal(casa.quem_escreve, 'cliente');
-  assert.equal((await ler('ana', 'manitinhaa')).quem_e, undefined); assert.equal((await ler('maninhocriativos', 'maninhocriativos')).quem_e, undefined);
+  assert.match((await ler('tthisilva', 'manitinhaa')).quem_e, /@tthisilva é o perfil dele.*no seu post/); assert.match((await ler('tthisilva', 'maninhocriativos')).quem_e, /num post da Maninho/);
+  assert.equal((await ler('tthisilva_', 'manitinhaa')).quem_e, undefined); assert.equal((await ler('ana', 'manitinhaa')).quem_e, undefined); assert.equal((await ler('maninhocriativos', 'maninhocriativos')).quem_e, undefined);
 });
 
 test('dono vê e responde comentários só dos dois perfis; a prévia diz que é público', async () => {
