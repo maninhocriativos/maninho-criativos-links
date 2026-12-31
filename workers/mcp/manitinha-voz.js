@@ -66,7 +66,7 @@ export function suaVoz(vez, doDono) {
   }
   if (!vez.ligada) return 'O Thiago desligou os seus áudios no CRM, em Assistente Claude, aba Voz. Responda por escrito. Se ele pedir áudio, diga onde ligar.';
   // O aplicativo pode estar com a lista antiga de campos: a leitura tambem conta.
-  const RECADO = ' Recado em áudio a cliente você também consegue, na hora ou agendado: mensagem_ao_cliente ou responder_conversa com em_audio: true, um para cada pessoa, até 5 por vez.';
+  const RECADO = ' Recado em áudio a cliente você também consegue, na hora ou agendado: mensagem_ao_cliente ou responder_conversa com em_audio: true, um para cada pessoa, até 5 por vez. No Direct do Instagram também: responder_direct com em_audio: true.';
   const agora = vez.deve && !vez.chamou ? `As suas últimas ${vez.escritas} respostas foram por escrito: esta precisa ir em fala.` : vez.chamou ? 'Ele mandou áudio ou falou em áudio agora: responda em fala, a não ser que tenha pedido por escrito.'
     : vez.pode ? 'Agora cabe um áudio: se esta resposta for conversa, carinho, novidade ou explicação, mande em fala, sem ele pedir.'
       : 'Você falou há pouco: esta vai melhor por escrito, para não cansar.';

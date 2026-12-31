@@ -9,7 +9,7 @@ import { ACOES } from '../workers/mcp/approvals.js';
 import { TODAS_LEITURAS } from '../workers/mcp/permissoes.js';
 import { directAberto, guardarRespostaDirect, lerDirect } from '../workers/mcp/manitinha-direct.js';
 import { guardarRespostaComentario, prepararRespostaComentario, verComentarios } from '../workers/mcp/manitinha-comentarios.js';
-import { segundosDoVideo, medidasDoJpeg, prepararPublicacao, prepararRespostaDirect, publicarNoInstagram, verDirect, verPublicacoes } from '../workers/mcp/manitinha-instagram.js';
+import { segundosDoVideo, medidasDoJpeg, prepararPublicacao, prepararRespostaDirect, publicarNoInstagram, responderDirect, verDirect, verPublicacoes } from '../workers/mcp/manitinha-instagram.js';
 
 const d1 = d => ({ d, prepare: q => { let v = []; const o = { bind: (...x) => { v = x.map(y => (y === undefined ? null : y)); return o; }, first: async () => d.prepare(q).get(...v) ?? null, all: async () => ({ results: d.prepare(q).all(...v) }), run: async () => ({ meta: { changes: Number(d.prepare(q).run(...v).changes) } }) }; return o; } });
 const ID = '11111111-2222-4333-8444-555555555555', DONO = '5592900000009', COM = '99999999-2222-4333-8444-555555555555';
@@ -188,4 +188,25 @@ test('rótulo de IA: a prévia diz, vai no pedido e a resposta conta se o Instag
   globalThis.fetch = async () => { env.DB.d.prepare("UPDATE hub_pedidos SET situacao = 'feito', resultado = ? WHERE situacao = 'a_fazer'").run(JSON.stringify({ rotulo_ia: true })); return new Response('{}'); };
   assert.match(await publicarNoInstagram(env, { ...p.payload, id: 'ia1' }), /com o rótulo de IA/);
   assert.equal(JSON.parse(env.DB.d.prepare("SELECT dados FROM hub_pedidos WHERE id = 'ia1'").get().dados).ia, true);
+});
+
+test('direct: áudio e foto só com prévia; o CRM gera a voz antes de o Hub enviar', async () => {
+  const env = ambiente(), rede = globalThis.fetch, chamadas = [];
+  env.CRM_DB.d.exec('ALTER TABLE instagram_leituras ADD COLUMN criado_em TEXT');
+  globalThis.fetch = async (url, o) => {
+    chamadas.push(new URL(url).pathname); const { id } = JSON.parse(o.body);
+    if (String(url).startsWith('https://hub.teste')) env.DB.d.prepare("UPDATE hub_pedidos SET situacao = 'feito', resultado = '{\"mensagem_id\":77}' WHERE id = ?").run(id);
+    return new Response('{}');
+  };
+  try {
+    const a = await prepararRespostaDirect(env, { conversa_direct: 10, mensagem: 'Oi, Ana! Feliz ano novo!', em_audio: true });
+    assert.match(a.preview, /Em áudio, na minha voz:/); assert.doesNotMatch(a.preview, /virtual/); assert.equal(chamadas.length, 0);
+    assert.equal(await responderDirect(env, a.payload), 'Áudio enviado no Direct.');
+    assert.deepEqual(chamadas, ['/api/manitinha/fala', '/api/interno/pedido']);
+    assert.equal(env.CRM_DB.d.prepare("SELECT texto FROM instagram_leituras WHERE conversa = 10 AND id = '77'").get().texto, 'Oi, Ana! Feliz ano novo!');
+    const f = await prepararRespostaDirect(env, { conversa_direct: 10, id_da_foto: 'FOTO1' });
+    assert.ok(env.guardadas.has(f.payload.chave)); assert.equal(await responderDirect(env, f.payload), 'Foto enviada no Direct.');
+    for (const d of [{ em_audio: true, mensagem: 'veja https://x.com' }, { em_audio: true, id_da_foto: 'FOTO1', mensagem: 'Oi' }, { id_da_foto: 'FOTO2' }, { foto_do_drive: 'x' }, { video_do_drive: 'x' }, { em_audio: true }]) await assert.rejects(prepararRespostaDirect(env, { conversa_direct: 10, ...d }));
+    await assert.rejects(prepararRespostaDirect(env, { conversa_direct: 11, em_audio: true, mensagem: 'Oi' }), /24 horas/);
+  } finally { globalThis.fetch = rede; }
 });

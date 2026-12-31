@@ -7,11 +7,11 @@
 // chamada com o mesmo id continua de onde parou. 'publicando' é gravado antes do último passo, para nunca sair duas vezes.
 
 import { HttpError } from '../../../functions/api/_utils.js';
-import { enviarResposta } from './_envio.js';
+import { enviarAnexo, enviarResposta, validarTexto } from './_envio.js';
 import { ambienteAtual, configMeta, empresaInterna, origemConfiavel, registrar } from './_hub.js';
 import { contaAutorizada, tokenDaConta } from './_instagram.js';
 import { aceitarCollab, acharReel, linkDaPublicacao, listarComentarios, listarPublicacoes, prepararPublicacao, publicarPreparada, responderComentario, rotuloDeIa, situacaoDaPublicacao } from './_meta.js';
-import { apagar, publicar } from './_midia.js';
+import { apagar, publicar, tipoReal } from './_midia.js';
 import { pausaAtiva } from './_seguranca.js';
 import { atenderAnuncios } from './_vigia.js';
 
@@ -51,7 +51,20 @@ async function responderDirect(env, conta, dados, comum) {
       WHERE c.id = ? AND c.ig_account_id = ?`
   ).bind(Number(dados.conversa_id) || 0, conta.id).first();
   if (!conversa) throw new HttpError(404, 'Conversa não encontrada neste perfil.');
-  const r = await enviarResposta(env, { empresa: { id: conta.company_id }, conversa, texto: dados.texto, ...comum });
+  const empresa = { id: conta.company_id };
+  if (dados.chave || dados.falar) {
+    if (!String(dados.chave || '').startsWith(PREFIXO_FOTO)) throw new HttpError(dados.chave ? 403 : 422, dados.chave ? 'Arquivo fora da pasta de envio.' : 'O áudio não ficou pronto. Nada foi enviado.');
+    // Em áudio o texto é o que foi falado; com foto, é uma segunda mensagem, porque o Direct não tem legenda.
+    const depois = !dados.falar && dados.texto ? validarTexto(dados.texto) : '';
+    const arquivo = await env.MIDIA.get(dados.chave);
+    if (!arquivo) throw new HttpError(404, 'O arquivo não está mais guardado. Nada foi enviado.');
+    const corpo = await arquivo.arrayBuffer();
+    const r = await enviarAnexo(env, { empresa, conversa, corpo, mime: tipoReal(corpo, '', dados.falar ? 'audio' : ''), origem: origemConfiavel(env), ...comum });
+    // O arquivo já chegou: se o texto falhar, isto não vira "não enviado".
+    const foi = !depois || await enviarResposta(env, { empresa, conversa, texto: depois, ...comum }).then(() => true, () => false);
+    return { mensagem_id: r.id, enviado_em: r.ocorrido_em, midia: r.midia_tipo, ...(foi ? {} : { texto_falhou: true }) };
+  }
+  const r = await enviarResposta(env, { empresa, conversa, texto: dados.texto, ...comum });
   return { mensagem_id: r.id, enviado_em: r.ocorrido_em };
 }
 

@@ -44,6 +44,23 @@ test('direct: envia uma vez pela conversa certa, e a rota não devolve conteúdo
   assert.equal(p.situacao, 'feito'); assert.ok(JSON.parse(p.resultado).mensagem_id > 0);
 });
 
+test('direct com áudio ou foto: a Meta busca por endereço temporário, a foto leva o texto depois e o arquivo de passagem some', async () => {
+  const c = await cenario(() => ({ message_id: `m${Math.random()}` }));
+  const r2 = new Map([['hub-midia/instagram/a.wav', new TextEncoder().encode('RIFF0000WAVEfmt ').buffer], ['hub-midia/instagram/f.jpg', new Uint8Array([0xff, 0xd8, 0xff, 0xe0]).buffer]]);
+  c.env.MIDIA = { get: async k => (r2.has(k) ? { arrayBuffer: async () => r2.get(k) } : null), put: async (k, v) => { r2.set(k, v); }, delete: async k => { r2.delete(k); } };
+  const conversa_id = await c.conversa(c.contas[0]), fazer = async dados => { const id = await c.pedir('direct', 'maninhocriativos', { conversa_id, ...dados }); const s = await executarPedido(c.env, id, { esperar }); return [s, await c.ver(id)]; };
+  assert.equal((await fazer({ texto: 'Feliz ano novo!', falar: true, chave: 'hub-midia/instagram/a.wav' }))[0], 'feito');
+  assert.equal(c.chamadas.length, 1, 'o que foi falado não vai também por escrito');
+  assert.equal(c.chamadas[0].corpo.message.attachment.type, 'audio'); assert.match(c.chamadas[0].corpo.message.attachment.payload.url, /\/midia-publica\//);
+  assert.equal((await fazer({ texto: 'Olha essa', chave: 'hub-midia/instagram/f.jpg' }))[0], 'feito');
+  assert.deepEqual(c.chamadas.slice(1).map(x => x.corpo.message.attachment?.type ?? x.corpo.message.text), ['image', 'Olha essa']);
+  assert.ok(!r2.has('hub-midia/instagram/a.wav') && !r2.has('hub-midia/instagram/f.jpg'));
+  for (const [dados, erro] of [[{ texto: 'x', falar: true }, /não ficou pronto/], [{ texto: '', chave: 'outra/pasta.jpg' }, /fora da pasta/], [{ texto: '', chave: 'hub-midia/instagram/sumiu.jpg' }, /não está mais guardado/]]) {
+    const [s, p] = await fazer(dados); assert.equal(s, 'erro'); assert.match(p.erro, erro);
+  }
+  assert.equal(c.chamadas.length, 3);
+});
+
 test('perfil fora da lista, de outra empresa, conversa de outro perfil, janela fechada, pedido velho ou id ruim: nada sai', async () => {
   const c = await cenario(() => ({ message_id: 'm1' }));
   const minha = await c.conversa(c.contas[0], 30), outra = await c.conversa(c.contas[1]);
