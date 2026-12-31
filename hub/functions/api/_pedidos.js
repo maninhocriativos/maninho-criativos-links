@@ -8,7 +8,7 @@
 
 import { HttpError } from '../../../functions/api/_utils.js';
 import { enviarAnexo, enviarResposta, validarTexto } from './_envio.js';
-import { comentarNaPagina, ensaiarPagina, pedidoDoMessenger, publicarNaPagina, verPagina } from './_facebook.js';
+import { comentarNaPagina, ensaiarPagina, lerComentariosDaPagina, pedidoDoMessenger, publicarNaPagina, verPagina } from './_facebook.js';
 import { ambienteAtual, configMeta, empresaInterna, origemConfiavel, registrar } from './_hub.js';
 import { contaAutorizada, tokenDaConta } from './_instagram.js';
 import { aceitarCollab, acharReel, linkDaPublicacao, listarComentarios, listarPublicacoes, prepararPublicacao, publicarPreparada, responderComentario, rotuloDeIa, situacaoDaPublicacao } from './_meta.js';
@@ -237,7 +237,7 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
     if (pedido.tipo === 'fotos' && pedido.perfil === 'anuncios') { await fechar('feito', await atenderAnuncios(env, dados), null); return 'feito'; }
     if (pedido.perfil.startsWith('facebook/')) {
       const pagina = pedido.perfil.slice(9);
-      const r = pedido.tipo === 'direct' ? await pedidoDoMessenger(env, pagina, dados) : pedido.tipo === 'fotos' ? await (dados.acao === 'ensaiar' ? ensaiarPagina : verPagina)(env, pagina, dados)
+      const r = pedido.tipo === 'direct' ? await pedidoDoMessenger(env, pagina, dados) : pedido.tipo === 'fotos' ? await (dados.acao === 'ensaiar' ? ensaiarPagina : dados.acao === 'comentarios' ? lerComentariosDaPagina : verPagina)(env, pagina, dados)
         : dados.acao === 'responder_comentario' ? await comentarNaPagina(env, pagina, dados) : await publicarNaPagina(env, pagina, dados, { esperar, anterior: vez.anterior, anotar: x => fechar('fazendo', x, null) });
       situacao = r.aguardando ? 'fazendo' : 'feito';
       await fechar(situacao, r, null);

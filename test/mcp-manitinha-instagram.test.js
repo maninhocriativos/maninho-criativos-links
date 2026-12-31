@@ -8,7 +8,7 @@ import { handleRpc } from '../workers/mcp/mcp.js';
 import { ACOES } from '../workers/mcp/approvals.js';
 import { TODAS_LEITURAS } from '../workers/mcp/permissoes.js';
 import { directAberto, guardarRespostaDirect, lerDirect } from '../workers/mcp/manitinha-direct.js';
-import { guardarRespostaComentario, prepararRespostaComentario, verComentarios } from '../workers/mcp/manitinha-comentarios.js';
+import { comentarioAberto, guardarRespostaComentario, prepararRespostaComentario, verComentarios } from '../workers/mcp/manitinha-comentarios.js';
 import { segundosDoVideo, medidasDoJpeg, prepararPublicacao, prepararRespostaDirect, publicarNoInstagram, responderDirect, verDirect, verPublicacoes } from '../workers/mcp/manitinha-instagram.js';
 
 const d1 = d => ({ d, prepare: q => { let v = []; const o = { bind: (...x) => { v = x.map(y => (y === undefined ? null : y)); return o; }, first: async () => d.prepare(q).get(...v) ?? null, all: async () => ({ results: d.prepare(q).all(...v) }), run: async () => ({ meta: { changes: Number(d.prepare(q).run(...v).changes) } }) }; return o; } });
@@ -165,7 +165,7 @@ test('comentário: sempre cliente, sem ferramenta do dono, e nada de preço, con
   globalThis.fetch = async () => new Response('{}');
   const lido = JSON.parse((await chamar('manitinha_ler_pedido', {})).content[0].text); assert.equal(lido.quem_escreve, 'cliente'); assert.equal(lido.comentario.de, '@ana'); assert.doesNotMatch(JSON.stringify(lido), /SEGREDO|chave-secreta/);
   for (const [n, a] of [['manitinha_consultar', { consulta: 'instagram_comentarios' }], ['manitinha_preparar', { acao: 'responder_comentario', dados: { comentario_id: 'C1', mensagem: 'x' } }]]) assert.equal((await chamar(n, a)).isError, true, n);
-  const p = { id: COM };
+  const p = await comentarioAberto(env.CRM_DB, COM);
   for (const texto of ['Fica R$ 200', 'Custa 150 reais', 'Veja https://x.com', 'Chama no (92) 90000-0009', 'me@exemplo.com', 'a'.repeat(301), '']) await assert.rejects(guardarRespostaComentario(env.CRM_DB, p, { acao: 'responder', texto }), texto);
   await assert.rejects(guardarRespostaComentario(env.CRM_DB, p, { acao: 'passar_para_o_thiago' }));
   assert.equal((await chamar('manitinha_responder', { acao: 'responder', texto: 'Obrigada, Ana!' })).isError, undefined);

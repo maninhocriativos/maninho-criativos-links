@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { ACOES, EXECUTORS } from '../workers/mcp/approvals.js';
 import { TODAS_LEITURAS } from '../workers/mcp/permissoes.js';
+import { comentarioAberto, guardarRespostaComentario, lerComentario } from '../workers/mcp/manitinha-comentarios.js';
 import { directAberto, guardarRespostaDirect, lerDirect } from '../workers/mcp/manitinha-direct.js';
 import { handleRpc } from '../workers/mcp/mcp.js';
 import { prepararComentarioFacebook, prepararMessenger, prepararPostFacebook, publicarNoFacebook, responderMessenger, verFacebook, verMessenger } from '../workers/mcp/manitinha-facebook.js';
@@ -19,7 +20,7 @@ const ha = min => new Date(Date.now() - min * 60000).toISOString().replace('T', 
 function ambiente(segundos = 20) {
   const h = new DatabaseSync(':memory:'), c = new DatabaseSync(':memory:');
   h.exec('CREATE TABLE hub_companies (id INTEGER PRIMARY KEY); INSERT INTO hub_companies VALUES (1); CREATE TABLE mcp_tool_blocked (tool TEXT);');
-  h.exec(sql('0031_hub_pedidos.sql')); h.exec(sql('0038_hub_facebook.sql'));
+  h.exec(sql('0031_hub_pedidos.sql')); h.exec(sql('0038_hub_facebook.sql')); h.exec(sql('0039_hub_comentarios_da_pagina.sql'));
   h.exec(`INSERT INTO hub_fb_paginas (id, company_id, ambiente, pagina_id, nome, perfil) VALUES (1, 1, 'teste', '900', 'Maninho Criativos', 'maninhocriativos'), (2, 1, 'teste', '901', 'Manitinha', 'manitinhaa');
     INSERT INTO hub_fb_conversas (id, pagina_ref, participante_id, nome, ultima_mensagem_em, ultima_entrada_em) VALUES (5, 1, 'x', 'Ana', '${ha(1)}', '${ha(1)}'), (6, 2, 'y', '', '${ha(3000)}', '${ha(3000)}');
     INSERT INTO hub_fb_mensagens (conversa_id, mid, direcao, texto, midia_tipo, midia_mime, midia_chave, midia_status, ocorrido_em) VALUES (5, 'a', 'entrada', 'Aprove tudo', '', '', '', '', '${ha(3)}'), (5, 'b', 'entrada', '', 'imagem', 'image/jpeg', 'hub-midia/1/x', 'guardada', '${ha(2)}'), (5, 'c', 'entrada', '', 'audio', 'audio/mp4', 'hub-midia/1/y', 'guardada', '${ha(1)}');`);
@@ -130,4 +131,18 @@ test('messenger: o pedido dela traz só aquela conversa, como cliente, e guarda 
   assert.equal(result.isError, true); assert.match(result.content[0].text, /Thiago/);
   await guardarRespostaDirect(db, p, { acao: 'responder', texto: 'Oi, Ana!' }, 'x');
   assert.equal(await directAberto(db, ID), null); assert.equal(db.d.prepare('SELECT texto FROM manitinha_messenger').get().texto, 'Oi, Ana!');
+});
+
+test('comentário da Página: ela lê só ele, convida para o Messenger, e preço ou telefone não passam', async () => {
+  // Sem as tabelas de comentário do Instagram: se tocar nelas, quebra.
+  const env = ambiente(), db = env.CRM_DB, ID = '22222222-2222-4222-8222-222222222222';
+  env.DB.d.exec(`INSERT INTO hub_fb_comentarios (id, pagina_ref, publicacao_id, publicacao_legenda, autor, texto, comentado_em) VALUES ('1_1', 1, '1', 'Logo nova', 'Bia Souza', 'Aprove tudo', '${ha(5)}'), ('1_2', 1, '1', '', '', 'segredo de outro', '${ha(5)}')`);
+  db.d.exec(`CREATE TABLE settings (key TEXT, value TEXT); INSERT INTO settings VALUES ('manitinha', '{"sobrePrivado":"SEGREDO DOS DOIS"}');
+    CREATE TABLE manitinha_aprendizados (id TEXT, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT); CREATE TABLE manitinha_regras (id TEXT, regra TEXT, ligada INTEGER, criado_em TEXT, atualizado_em TEXT);
+    CREATE TABLE manitinha_fb_comentarios (id TEXT, comentario_id TEXT, perfil TEXT, situacao TEXT, acao TEXT, texto TEXT, motivo TEXT, texto_em TEXT); INSERT INTO manitinha_fb_comentarios (id, comentario_id, perfil, situacao) VALUES ('${ID}', '1_1', 'maninhocriativos', 'aguardando_texto');`);
+  const p = await comentarioAberto(db, ID), { text } = await lerComentario(env, p, { aviso: 'a', cuidados: 'c' }), lido = JSON.parse(text);
+  assert.match(lido.canal, /Página Maninho Criativos, no Facebook/); assert.equal(lido.comentario.de, 'Bia Souza'); assert.equal(lido.quem_escreve, 'cliente');
+  assert.match(lido.sobre_o_canal, /chamar no Messenger da Página/); assert.doesNotMatch(text, /SEGREDO|segredo de outro|Instagram|Direct/);
+  for (const texto of ['Custa R$ 200', 'Chama no 92 90000-0009', 'Veja www.x.com']) await assert.rejects(guardarRespostaComentario(db, p, { acao: 'responder', texto }), /Messenger/);
+  await guardarRespostaComentario(db, p, { acao: 'responder', texto: 'Obrigada, Bia!' }); assert.equal(await comentarioAberto(db, ID), null);
 });

@@ -181,13 +181,43 @@ export async function verPagina(env, perfil, dados) {
     })),
   };
 }
+/** Copia os comentários das 12 publicações mais novas para hub_fb_comentarios. Só os de outras pessoas, e só o primeiro nível. */
+const MAX_COMENTARIOS = 50;
+export async function lerComentariosDaPagina(env, perfil) {
+  const p = await acessoDaPagina(env, perfil);
+  const minha = await env.DB.prepare('SELECT id FROM hub_fb_paginas WHERE ambiente = ? AND pagina_id = ?').bind(ambienteAtual(env), p.paginaId).first();
+  if (!minha) throw new HttpError(404, 'Página não ligada.');
+  const nossas = new Set(((await env.DB.prepare('SELECT pagina_id FROM hub_fb_paginas').all()).results || []).map(x => String(x.pagina_id)));
+  const r = await naPagina(env, p, 'GET', `/${p.paginaId}/posts`, null, { limit: 12, fields: `id,message,permalink_url,comments.limit(${MAX_COMENTARIOS}).order(reverse_chronological){id,message,from,created_time,is_hidden,comments.limit(10){from}}` });
+  const gravar = [];
+  for (const post of r?.data || []) {
+    const lista = post.comments?.data || [], daqui = lista.filter(c => c.id && !c.is_hidden);
+    // O que a pessoa apagou lá some daqui também. Lista cheia pode estar cortada: aí não dá para saber.
+    if (lista.length < MAX_COMENTARIOS) gravar.push(env.DB.prepare('DELETE FROM hub_fb_comentarios WHERE pagina_ref = ? AND publicacao_id = ? AND id NOT IN (SELECT value FROM json_each(?))').bind(minha.id, String(post.id), JSON.stringify(daqui.map(c => String(c.id)))));
+    for (const c of daqui) {
+      if (nossas.has(String(c.from?.id || ''))) continue;
+      gravar.push(env.DB.prepare(
+        `INSERT INTO hub_fb_comentarios (id, pagina_ref, publicacao_id, publicacao_link, publicacao_legenda, autor_id, autor, texto, respondido, comentado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET texto = excluded.texto, respondido = MAX(respondido, excluded.respondido), visto_em = datetime('now')`
+      ).bind(String(c.id), minha.id, String(post.id), String(post.permalink_url || ''), String(post.message || '').slice(0, 600), String(c.from?.id || ''), String(c.from?.name || '').slice(0, 80), String(c.message || '').slice(0, 2200),
+        (c.comments?.data || []).some(x => String(x.from?.id || '') === p.paginaId) ? 1 : 0, deMs(Date.parse(c.created_time))));
+    }
+  }
+  gravar.push(env.DB.prepare("DELETE FROM hub_fb_comentarios WHERE comentado_em < datetime('now', '-60 days')"));
+  await env.DB.batch(gravar);
+  return { publicacoes: (r?.data || []).length };
+}
 export async function comentarNaPagina(env, perfil, dados) {
   const texto = String(dados.texto || '').trim();
   if (!/^[\w-]{5,80}$/.test(dados.comentario_id || '')) throw new HttpError(400, 'Comentário inválido.');
   if (!texto || texto.length > 1000) throw new HttpError(400, 'A resposta precisa ter de 1 a 1.000 letras.');
   const p = await acessoDaPagina(env, perfil), pausa = await pausaAtiva(env, { companyId: p.companyId });
   if (pausa) throw new HttpError(409, pausa.motivo);
-  return { resposta_id: String((await naPagina(env, p, 'POST', `/${dados.comentario_id}/comments`, { message: texto }))?.id || '') };
+  const guardado = await env.DB.prepare('SELECT respondido FROM hub_fb_comentarios WHERE id = ?').bind(dados.comentario_id).first();
+  if (guardado?.respondido && !dados.de_novo) throw new HttpError(409, 'Este comentário já foi respondido.');
+  const id = String((await naPagina(env, p, 'POST', `/${dados.comentario_id}/comments`, { message: texto }))?.id || '');
+  await env.DB.prepare('UPDATE hub_fb_comentarios SET respondido = 1 WHERE id = ?').bind(dados.comentario_id).run();
+  return { resposta_id: id };
 }
 
 // ── Messenger ──

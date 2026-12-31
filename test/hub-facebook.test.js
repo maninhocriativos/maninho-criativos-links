@@ -172,3 +172,19 @@ test('sem chave a tela diz o que falta, e quem não é o dono não entra', async
   const outro = await criarSessao(c.env, { email: 'x@teste.com', papelPlataforma: 'plataforma', empresaAtiva: c.interna });
   assert.equal((await c.chamar(caixa, 'GET', undefined, {}, outro)).status, 403);
 });
+
+test('comentários da Página: guarda só os dos outros, uma vez, some o apagado, e não responde duas vezes', async () => {
+  const c1 = (id, extra = {}) => ({ id, message: 'Lindo', from: { id: '5', name: 'Bia' }, created_time: '2026-12-31T12:00:00+0000', ...extra });
+  let lista = [c1('900_1_1'), c1('900_1_2', { from: undefined }), c1('900_1_3', { from: { id: '901', name: 'Manitinha' } }), c1('900_1_4', { comments: { data: [{ from: { id: '900' } }] } }), c1('900_1_5', { is_hidden: true })];
+  const c = await cenario(x => (x.caminho === '/900/posts' ? { data: [{ id: '900_1', message: 'Post', permalink_url: 'https://www.facebook.com/p', comments: { data: lista } }] } : x.metodo !== 'GET' && /comments$/.test(x.caminho) ? { id: 'c9' } : null));
+  await c.chamar(ligar, 'POST', {});
+  // As datas do teste sao fixas: a limpeza de 60 dias nao pode levar o que ele confere.
+  const perto = new Date(Date.now() - 3600e3).toISOString(); lista = lista.map(x => ({ ...x, created_time: perto }));
+  const ver = async () => (await c.env.DB.prepare('SELECT id, autor, respondido FROM hub_fb_comentarios ORDER BY id').all()).results.map(x => [x.id, x.autor, x.respondido]);
+  assert.equal((await c.fazer('fotos', 'maninhocriativos', { acao: 'comentarios' })).situacao, 'feito');
+  assert.deepEqual(await ver(), [['900_1_1', 'Bia', 0], ['900_1_2', '', 0], ['900_1_4', 'Bia', 1]]);
+  const responder = extra => c.fazer('publicar', 'maninhocriativos', { acao: 'responder_comentario', comentario_id: '900_1_1', texto: 'Obrigada!', ...extra });
+  assert.equal((await responder()).r.resposta_id, 'c9'); assert.match((await responder()).erro, /já foi respondido/); assert.equal((await responder({ de_novo: true })).situacao, 'feito');
+  lista = lista.filter(x => x.id !== '900_1_2'); await c.fazer('fotos', 'maninhocriativos', { acao: 'comentarios' });
+  assert.deepEqual(await ver(), [['900_1_1', 'Bia', 1], ['900_1_4', 'Bia', 1]]);
+});
