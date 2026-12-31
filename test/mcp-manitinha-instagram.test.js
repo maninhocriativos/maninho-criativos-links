@@ -179,3 +179,13 @@ test('dono vê e responde comentários só dos dois perfis; a prévia diz que é
   assert.match((await prepararRespostaComentario(env, { comentario_id: 'C2', mensagem: 'x' })).preview, /já tem uma resposta/); await assert.rejects(prepararRespostaComentario(env, { comentario_id: 'C3', mensagem: 'x' }), /não encontrado/);
   env.DB.d.exec("INSERT INTO mcp_tool_blocked VALUES ('ler.instagram.comentarios')"); await assert.rejects(verComentarios(env, {}), /desligou/);
 });
+
+test('rótulo de IA: a prévia diz, vai no pedido e a resposta conta se o Instagram marcou', async () => {
+  const env = ambiente(); globalThis.fetch = async () => new Response('{}');
+  const video = d => prepararPublicacao(env, { perfil: 'manitinhaa', formato: 'reel', id_do_video: 'VIDEO1', ...d }, { id: ID });
+  const p = await video({}); assert.equal(p.payload.ia, true); assert.match(p.preview, /Rótulo de IA do Instagram: sim/);
+  const nao = await video({ feito_com_ia: false }); assert.equal(nao.payload.ia, false); assert.match(nao.preview, /Rótulo de IA do Instagram: não/);
+  globalThis.fetch = async () => { env.DB.d.prepare("UPDATE hub_pedidos SET situacao = 'feito', resultado = ? WHERE situacao = 'a_fazer'").run(JSON.stringify({ rotulo_ia: true })); return new Response('{}'); };
+  assert.match(await publicarNoInstagram(env, { ...p.payload, id: 'ia1' }), /com o rótulo de IA/);
+  assert.equal(JSON.parse(env.DB.d.prepare("SELECT dados FROM hub_pedidos WHERE id = 'ia1'").get().dados).ia, true);
+});

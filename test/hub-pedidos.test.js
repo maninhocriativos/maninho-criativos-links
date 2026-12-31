@@ -203,3 +203,31 @@ test('responder comentário: uma vez, só do próprio perfil, e falta de permiss
   const id = await s.pedir('fotos', 'maninhocriativos', { acao: 'comentarios' }); await executarPedido(s.env, id, { esperar });
   assert.match((await s.ver(id)).erro, /instagram_manage_comments/);
 });
+
+test('rótulo de IA: vai em reel com collab e em story, também no post agendado antes da regra; foto só se pedir', async () => {
+  const meta = c => (c.params.fields === 'is_ai_generated' ? { is_ai_generated: true } : c.caminho === '/102/collaboration_invites' ? { success: true } : publicacao()(c));
+  const criado = async (dados) => {
+    const c = await cenario(meta, true), id = await c.pedir('publicar', 'maninhocriativos', dados);
+    assert.equal(await executarPedido(c.env, id, { esperar }), 'feito');
+    return [c.chamadas.find(x => x.caminho === '/100/media' && x.corpo).corpo, JSON.parse((await c.ver(id)).resultado)];
+  };
+  // Sem o campo `ia`: é assim que os posts já agendados estão guardados.
+  const [reel, r] = await criado({ chave: VIDEO, video: true, legenda: 'x', formato: 'reel', collab: true });
+  assert.equal(reel.is_ai_generated, true); assert.deepEqual(reel.collaborators, ['manitinhaa']); assert.equal(r.rotulo_ia, true);
+  assert.equal((await criado({ chave: VIDEO, video: true, formato: 'story' }))[0].is_ai_generated, true);
+  assert.ok(!('is_ai_generated' in (await criado({ chave: VIDEO, video: true, formato: 'reel', ia: false }))[0]));
+  assert.ok(!('is_ai_generated' in (await criado({ url: DO_ALBUM }))[0]));
+  assert.equal((await criado({ url: DO_ALBUM, ia: true }))[0].is_ai_generated, true);
+});
+
+test('ensaio: prepara com o rótulo e confere, sem publicar, sem convidar e sem apagar o arquivo', async () => {
+  const c = await cenario(publicacao(), true), apagados = [];
+  const apagar = c.env.MIDIA?.delete?.bind(c.env.MIDIA);
+  if (apagar) c.env.MIDIA.delete = async k => { apagados.push(k); return apagar(k); };
+  const id = await c.pedir('fotos', 'maninhocriativos', { acao: 'ensaiar', chave: VIDEO, video: true, formato: 'reel', collab: true });
+  assert.equal(await executarPedido(c.env, id, { esperar }), 'feito');
+  assert.equal(c.chamadas[0].corpo.is_ai_generated, true);
+  assert.ok(!c.chamadas.some(x => /media_publish|collaboration_invites/.test(x.caminho)));
+  assert.deepEqual(apagados, []);
+  assert.equal(JSON.parse((await c.ver(id)).resultado).situacao, 'FINISHED');
+});

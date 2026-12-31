@@ -19,10 +19,10 @@ export function horaDoPost(valor, agora = Date.now()) {
   return { utc: new Date(ms).toISOString(), dito: dizer(ms) };
 }
 
-export async function guardarPost(env, { id, perfil, formato, quando, descricao, legenda, url, chave, video, collab }) {
+export async function guardarPost(env, { id, perfil, formato, quando, descricao, legenda, url, chave, video, collab, ia }) {
   if (Date.parse(quando) <= Date.now()) throw new Error('A hora marcada já passou. Nada foi agendado: prepare de novo com outra hora ou sem ela.');
   await crmDb(env).prepare('INSERT INTO manitinha_posts (id, perfil, formato, descricao, dados, quando, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, perfil, formato, descricao || '', JSON.stringify({ legenda, url, chave, formato, video, collab }), quando, new Date().toISOString()).run();
+    .bind(id, perfil, formato, descricao || '', JSON.stringify({ legenda, url, chave, formato, video, collab, ia }), quando, new Date().toISOString()).run();
   return `Agendado para ${dizer(Date.parse(quando))}, no @${perfil}. O sistema publica sozinho e avisa quando estiver no ar.`;
 }
 

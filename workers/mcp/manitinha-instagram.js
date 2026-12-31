@@ -242,17 +242,19 @@ export async function prepararPublicacao(env, d, pedido = {}) {
     const visto = await oQueAparece(env.CRM_DB, d.id_do_video || d.video_do_drive);
     qual += visto ? `\nO que aparece: ${visto}` : '\nAinda não assisti a este vídeo: confira se é o certo';
   }
+  // Rótulo de IA: vídeo leva sempre, salvo se ele disser que não foi feito com IA; foto, só se ele disser que foi.
+  const ia = video ? d.feito_com_ia !== false : d.feito_com_ia === true;
   const onde = { feed: 'Aparece no feed para todo mundo.', story: 'Fica 24 horas no story, para todo mundo.', reel: 'Aparece em Reels e no feed, para todo mundo.' }[formato];
   return {
     title: `${hora ? 'Agendar' : 'Publicar'} ${{ feed: 'foto', story: 'story', reel: 'reel' }[formato]} no @${perfil}${com ? ` em collab com @${com}` : ''}`, summary: onde,
-    preview: `${hora ? `Sai sozinho em: ${hora.dito}\n` : ''}Perfil: @${perfil}${com ? `\nCollab com: @${com} (o mesmo post aparece nos dois perfis; eu aceito o convite)` : ''}\nOnde: ${{ feed: 'feed', story: 'story, por 24 horas', reel: 'reel, que também aparece no feed' }[formato]}\n${video ? 'Vídeo' : 'Foto'}: ${qual}${formato === 'story' ? '' : `\nLegenda: ${legenda || '(sem legenda)'}`}${nota ? `\nAtenção: ${nota}` : ''}`,
-    payload: { id: crypto.randomUUID(), perfil, legenda, formato, ...midia, ...(com ? { collab: true } : {}), ...(hora ? { quando: hora.utc, descricao: `${com ? `Collab com @${com}. ` : ''}${video ? 'Vídeo' : 'Foto'} ${qual}`.slice(0, 200) } : {}) }, qual,
+    preview: `${hora ? `Sai sozinho em: ${hora.dito}\n` : ''}Perfil: @${perfil}${com ? `\nCollab com: @${com} (o mesmo post aparece nos dois perfis; eu aceito o convite)` : ''}\nOnde: ${{ feed: 'feed', story: 'story, por 24 horas', reel: 'reel, que também aparece no feed' }[formato]}\n${video ? 'Vídeo' : 'Foto'}: ${qual}${formato === 'story' ? '' : `\nLegenda: ${legenda || '(sem legenda)'}`}${video || ia ? `\nRótulo de IA do Instagram: ${ia ? 'sim' : 'não, porque você disse que não é IA'}` : ''}${nota ? `\nAtenção: ${nota}` : ''}`,
+    payload: { id: crypto.randomUUID(), perfil, legenda, formato, ia, ...midia, ...(com ? { collab: true } : {}), ...(hora ? { quando: hora.utc, descricao: `${com ? `Collab com @${com}. ` : ''}${video ? 'Vídeo' : 'Foto'} ${qual}`.slice(0, 200) } : {}) }, qual,
   };
 }
 export async function publicarNoInstagram(env, p) {
   if (p.quando) return guardarPost(env, p);
-  const { id, perfil, legenda, url, chave, formato = 'feed', video, collab } = p;
-  const r = await pedirAoHub(env, 'publicar', perfil, { legenda, url, chave, formato, video, collab }, id, Boolean(video));
+  const { id, perfil, legenda, url, chave, formato = 'feed', video, collab, ia } = p;
+  const r = await pedirAoHub(env, 'publicar', perfil, { legenda, url, chave, formato, video, collab, ia }, id, Boolean(video));
   if (r.preparando) return `O vídeo já está no Instagram, sendo preparado. Ainda não apareceu no @${perfil}: aviso quando estiver no ar.`;
-  return `${{ feed: 'Foto publicada', story: 'Story publicado', reel: 'Reel publicado' }[formato]} no @${perfil}.${r.collab === 'aceito' ? ` Collab com @${r.collab_com} já aceito: aparece nos dois perfis.` : r.collab ? ` O convite de collab foi para o @${r.collab_com}, mas não consegui confirmar o aceite: falta aceitar no aplicativo do Instagram, entrando nesse perfil.` : ''}${r.link ? ` Link: ${r.link}` : ''}`;
+  return `${{ feed: 'Foto publicada', story: 'Story publicado', reel: 'Reel publicado' }[formato]} no @${perfil}.${r.collab === 'aceito' ? ` Collab com @${r.collab_com} já aceito: aparece nos dois perfis.` : r.collab ? ` O convite de collab foi para o @${r.collab_com}, mas não consegui confirmar o aceite: falta aceitar no aplicativo do Instagram, entrando nesse perfil.` : ''}${r.rotulo_ia === true ? ' Saiu com o rótulo de IA.' : r.rotulo_ia === false ? ' Atenção: o Instagram não mostra o rótulo de IA neste post. Dá para marcar no aplicativo, em editar.' : ''}${r.link ? ` Link: ${r.link}` : ''}`;
 }

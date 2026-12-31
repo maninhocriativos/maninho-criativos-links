@@ -294,13 +294,15 @@ export async function acharReel(env, { igUserId, token, graphVersion, autor, cod
 }
 
 /** Primeiro passo: a Meta busca a foto e prepara. Ainda não aparece para ninguém. */
-export async function prepararPublicacao(env, { igUserId, token, graphVersion, url, legenda, formato = 'feed', video = false, colaboradores = [] }) {
+export async function prepararPublicacao(env, { igUserId, token, graphVersion, url, legenda, formato = 'feed', video = false, colaboradores = [], ia = false }) {
   // Story não tem legenda; vídeo no feed é sempre reel (regra da Meta desde 2022).
   const corpo = formato === 'story' ? { media_type: 'STORIES', ...(video ? { video_url: url } : { image_url: url }) }
     : formato === 'reel' ? { media_type: 'REELS', video_url: url, caption: legenda, share_to_feed: true }
       : { image_url: url, caption: legenda };
   // Collab: só feed e reel. O outro perfil recebe um convite, aceito em aceitarCollab.
   if (colaboradores.length && formato !== 'story') corpo.collaborators = colaboradores;
+  // Rótulo de IA do Instagram (vale para feed, reel e story). Só se declara ao criar: depois de publicado, a API não muda.
+  if (ia) corpo.is_ai_generated = true;
   const dados = await chamarGraph(env, {
     metodo: 'POST', caminho: `/${encodeURIComponent(igUserId)}/media`, graphVersion, token,
     corpo,
@@ -335,6 +337,12 @@ export async function aceitarCollab(env, { igUserId, publicacaoId, token, graphV
 export async function linkDaPublicacao(env, { id, token, graphVersion }) {
   const dados = await chamarGraph(env, { caminho: `/${encodeURIComponent(id)}`, graphVersion, token, params: { fields: 'permalink' } });
   return String(dados?.permalink || '');
+}
+
+/** O que o Instagram diz do rótulo depois de publicado: true, false, ou null quando ele não informa. */
+export async function rotuloDeIa(env, { id, token, graphVersion }) {
+  const dados = await chamarGraph(env, { caminho: `/${encodeURIComponent(id)}`, graphVersion, token, params: { fields: 'is_ai_generated' } });
+  return typeof dados?.is_ai_generated === 'boolean' ? dados.is_ai_generated : null;
 }
 
 const CAMPOS_COMENTARIO = 'id,text,username,from,timestamp,hidden,parent_id,replies.limit(25){username}';

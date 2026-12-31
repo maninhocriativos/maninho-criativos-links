@@ -10,7 +10,7 @@ import { HttpError } from '../../../functions/api/_utils.js';
 import { enviarResposta } from './_envio.js';
 import { ambienteAtual, configMeta, empresaInterna, origemConfiavel, registrar } from './_hub.js';
 import { contaAutorizada, tokenDaConta } from './_instagram.js';
-import { aceitarCollab, acharReel, linkDaPublicacao, listarComentarios, listarPublicacoes, prepararPublicacao, publicarPreparada, responderComentario, situacaoDaPublicacao } from './_meta.js';
+import { aceitarCollab, acharReel, linkDaPublicacao, listarComentarios, listarPublicacoes, prepararPublicacao, publicarPreparada, responderComentario, rotuloDeIa, situacaoDaPublicacao } from './_meta.js';
 import { apagar, publicar } from './_midia.js';
 import { pausaAtiva } from './_seguranca.js';
 import { atenderAnuncios } from './_vigia.js';
@@ -134,6 +134,8 @@ async function publicarNoPerfil(env, conta, acesso, dados, { esperar, anterior, 
   if (!formato || (formato === 'feed' && video) || (formato === 'reel' && !video)) throw new HttpError(400, 'Formato de publicação inválido.');
   if (dados.collab && formato === 'story') throw new HttpError(400, 'O Instagram não aceita collab em story.');
   await semPausa(env, conta);
+  // Vídeo dos dois perfis é feito com IA: sai com o rótulo, a menos que o dono diga que não é. Foto, só se ele disser que é.
+  const ia = typeof dados.ia === 'boolean' ? dados.ia : video;
   const parceiro = dados.collab ? await parceiroDoCollab(env, conta, { ambiente, graphVersion: acesso.graphVersion }) : null;
   let preparada = anterior?.preparada;
   if (!preparada) {
@@ -145,8 +147,18 @@ async function publicarNoPerfil(env, conta, acesso, dados, { esperar, anterior, 
       if (!origem) throw new HttpError(503, 'A origem HTTPS do Hub não está configurada.');
       url = (await publicar(env, { chave: dados.chave, mime: video ? 'video/mp4' : 'image/jpeg', companyId: conta.company_id, origem })).url;
     } else if (video || !FOTO_DO_ALBUM.test(url)) throw new HttpError(403, 'Endereço de foto não permitido.');
-    preparada = await prepararPublicacao(env, { ...acesso, url, formato, video, legenda: String(dados.legenda || '').slice(0, 2200), colaboradores: parceiro ? [parceiro.perfil] : [] });
+    preparada = await prepararPublicacao(env, { ...acesso, url, formato, video, legenda: String(dados.legenda || '').slice(0, 2200), colaboradores: parceiro ? [parceiro.perfil] : [], ia });
     await anotar({ preparada });
+  }
+  if (dados.acao === 'ensaiar') {
+    // Confere se a Meta aceita o post como ele vai sair. Nada é publicado, e o que ficou preparado vence sozinho em 24 horas.
+    let situacao = '';
+    for (let volta = 1; volta <= 5; volta++) {
+      situacao = await situacaoDaPublicacao(env, { ...acesso, preparada });
+      if (situacao !== 'IN_PROGRESS') break;
+      await esperar(4000);
+    }
+    return { ensaio: true, preparada, situacao, ia };
   }
   const voltas = video ? 4 : 8;
   for (let volta = 1; ; volta++) {
@@ -166,7 +178,8 @@ async function publicarNoPerfil(env, conta, acesso, dados, { esperar, anterior, 
   // Só este passo põe no ar: sem resposta, não dá para saber.
   catch (erro) { if (semResposta(erro)) erro.incerto = true; throw erro; }
   const link = id ? await linkDaPublicacao(env, { ...acesso, id }).catch(() => '') : '';
-  return { publicacao_id: id, link, ...(parceiro ? { collab: await aceitarConvite(env, parceiro, id, esperar), collab_com: parceiro.perfil } : {}) };
+  const rotulo = id && ia ? await rotuloDeIa(env, { ...acesso, id }).catch(() => null) : null;
+  return { publicacao_id: id, link, ia, ...(rotulo === null ? {} : { rotulo_ia: rotulo }), ...(parceiro ? { collab: await aceitarConvite(env, parceiro, id, esperar), collab_com: parceiro.perfil } : {}) };
 }
 
 const lerJson = t => { try { return JSON.parse(t || '{}'); } catch { return {}; } };
@@ -216,7 +229,9 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
     else {
       const autorizada = await contaAutorizada(env, { companyId: conta.company_id, contaId: conta.id, ambiente });
       const acesso = { igUserId: autorizada.ig_user_id, token: await tokenDaConta(env, autorizada), graphVersion };
-      if (dados.acao === 'achar_reel') resultado = await acharReel(env, { ...acesso, autor: dados.autor, codigo: dados.codigo }) || {};
+      // Ensaio vem com tipo 'fotos': o CRM só acompanha e avisa o dono sobre o que é 'publicar'.
+      if (pedido.tipo === 'fotos' && dados.acao === 'ensaiar') resultado = await publicarNoPerfil(env, conta, acesso, dados, { esperar, ambiente, anterior: dados.preparada ? { preparada: String(dados.preparada) } : null, anotar: async () => {} });
+      else if (dados.acao === 'achar_reel') resultado = await acharReel(env, { ...acesso, autor: dados.autor, codigo: dados.codigo }) || {};
       else if (pedido.tipo === 'fotos') resultado = dados.acao === 'comentarios' ? await lerComentarios(env, conta, acesso) : await verFotos(env, acesso, dados);
       else if (dados.acao === 'responder_comentario') resultado = await responderNoComentario(env, conta, acesso, dados);
       else resultado = await publicarNoPerfil(env, conta, acesso, dados, { esperar, ambiente, anterior: vez.anterior, anotar: r => fechar('fazendo', r, null) });
@@ -229,7 +244,7 @@ export async function executarPedido(env, id, { esperar = dormir } = {}) {
     if (!(erro instanceof HttpError)) console.error(JSON.stringify({ level: 'error', scope: 'hub:pedido', tipo: pedido.tipo, message: String(erro?.message || '').slice(0, 200) }));
   }
   // Já foi (ou não vai mais): o arquivo não precisa ficar guardado.
-  if (dados.chave && String(dados.chave).startsWith(PREFIXO_FOTO) && situacao !== 'incerto') await apagar(env, dados.chave);
+  if (dados.chave && String(dados.chave).startsWith(PREFIXO_FOTO) && situacao !== 'incerto' && dados.acao !== 'ensaiar') await apagar(env, dados.chave);
   if (pedido.tipo !== 'fotos') await registrar(env, { ator: pessoa ? 'crm' : 'manitinha', acao: pedido.tipo === 'direct' ? 'responder_direct' : dados.acao === 'responder_comentario' ? 'responder_comentario' : `publicar_${FORMATOS[dados.formato || 'feed'] || 'foto'}`, companyId: conta?.company_id ?? null, alvo: pedido.perfil, resultado: situacao === 'feito' ? 'ok' : 'erro' });
   return situacao;
 }
