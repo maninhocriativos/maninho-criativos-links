@@ -167,7 +167,7 @@ async function buscar(env, pedido, args) {
     ...(peloSentido.length ? { pelo_sentido: peloSentido, como_usar: 'pelo_sentido pode trazer o que só parece com o assunto: confira antes de afirmar.' } : {}),
     ...(gravadas.length ? { memoria_gravada: gravadas.map(g => ({ id: g.id, o_que: g.texto, desde: dia(g.atualizado_em) })) } : {}),
     ...(assuntos.length ? { assuntos: assuntos.map(a => a.linha) } : {}),
-    ...(resumos.length ? { [pedido.do_dono && !args.telefone ? 'resumos_dos_dias' : 'atendimentos_anteriores']: resumos.map(r => ({ [r.tipo === 'semana' ? 'semana_de' : 'dia']: r.dia, resumo: r.texto })) } : {}),
+    ...(resumos.length ? { [pedido.do_dono && !args.telefone ? 'resumos_dos_dias' : 'atendimentos_anteriores']: resumos.map(r => ({ [{ semana: 'semana_de', mes: 'mes_de', ano: 'ano_de' }[r.tipo] || 'dia']: r.dia, resumo: r.texto })) } : {}),
     ...(momentos.length ? { diario_de_voces: momentos.map(d => ({ dia: dia(d.criado_em), o_que_viveram: d.texto })) } : {}),
     ficha: ficha.slice(0, 15).map(m => ({ ...linhaDaFicha(m), ...(geral ? { cliente: m.nome || 'sem nome' } : {}) })),
     pendencias: pend.slice(0, 10).map(i => ({ ...linhaDaPendencia({ ...i, depende_de: i.depende_de || 'agenda' }), ...(i.situacao === 'feito' ? { resolvida: true } : {}) })),

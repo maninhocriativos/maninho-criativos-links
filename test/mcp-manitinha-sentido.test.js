@@ -14,7 +14,7 @@ function ambiente(achados = [], noPeriodo = [], perguntas = []) {
   b.exec(`CREATE TABLE manitinha_pessoas (id TEXT, phone TEXT, dono INTEGER); INSERT INTO manitinha_pessoas VALUES ('p1', 'x', 1), ('p2', 'y', 0);
     CREATE TABLE manitinha_lembrancas (id TEXT, pessoa TEXT, tipo TEXT DEFAULT 'fato', texto TEXT, aconteceu_em TEXT DEFAULT '2026-12-28T12:00:00Z', quem TEXT DEFAULT 'disse', importancia INTEGER DEFAULT 3, situacao TEXT DEFAULT 'valendo', origem TEXT DEFAULT 'privado', origem_id TEXT, usos INTEGER DEFAULT 0, usada_em TEXT);
     CREATE TABLE manitinha_diario (id TEXT, texto TEXT); CREATE TABLE manitinha_sobre_ele (id TEXT, texto TEXT);
-    CREATE TABLE manitinha_resumos (phone TEXT, tipo TEXT, dia TEXT, texto TEXT);
+    CREATE TABLE manitinha_resumos (phone TEXT, tipo TEXT, dia TEXT, texto TEXT); CREATE TABLE manitinha_periodos (phone TEXT, tipo TEXT, dia TEXT, texto TEXT, momentos TEXT DEFAULT '[]');
     CREATE TABLE manitinha_trechos (id TEXT, pessoa TEXT, de_ts INTEGER, de_id TEXT, ate_ts INTEGER, ate_id TEXT);
     CREATE TABLE manitinha_vetores (id TEXT, pessoa TEXT, fonte TEXT, fonte_id TEXT);
     CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER DEFAULT 0);
@@ -99,4 +99,15 @@ test('a pergunta guardada acha o fato que o texto nao achou; a fraca nao, e a de
   assert.deepEqual((await a.achar('qual o meu estado de origem?')).map(x => x.id), ['a']);
   const x = ambiente([], [], [p('x.0', 0.9)]); x.por('x', 'De cliente', { pessoa: 'p2' });
   await assert.rejects(x.achar('qual o meu estado de origem?'), LugarErrado);
+});
+
+test('falou do mes ou do ano: o resumo daquele periodo vem primeiro, com o que marcou', async () => {
+  const a = ambiente();
+  for (const [tipo, d, x] of [['dia', '2026-12-05', 'Um dia'], ['semana', '2026-12-07', 'Uma semana']]) a.b.prepare('INSERT INTO manitinha_resumos VALUES (?, ?, ?, ?)').run(DONO, tipo, d, x);
+  const p = a.b.prepare('INSERT INTO manitinha_periodos VALUES (?, ?, ?, ?, ?)');
+  p.run(DONO, 'mes', '2026-12-01', 'Fechou o site', '[{"dia":"2026-12-20","texto":"Primeira venda"}]'); p.run(DONO, 'ano', '2026-01-01', 'O ano da mudança', '[]'); p.run('outro', 'mes', '2026-12-01', 'DE OUTRA PESSOA', '[]');
+  const mes = mostrar(await a.achar('como foi aquilo?', { periodo: periodoCitado('em dezembro', AGORA) }));
+  assert.equal(mes[0].e_o_mes_de, '2026-12'); assert.match(mes[0].resumo, /Fechou o site Marcou: 2026-12-20 Primeira venda/);
+  const ano = mostrar(await a.achar('como foi aquilo?', { periodo: periodoCitado('ano passado', AGORA) }));
+  assert.equal(ano[0].e_o_ano_de, '2026'); assert.doesNotMatch(JSON.stringify([mes, ano]), /OUTRA PESSOA/);
 });

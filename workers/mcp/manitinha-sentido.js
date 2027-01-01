@@ -6,6 +6,7 @@
 import { semAcento } from './manitinha-memoria.js';
 import { diaCitado, raizes } from './manitinha-gatilhos.js';
 import { LugarErrado } from './manitinha-partes.js';
+import { COM_MOMENTOS } from './manitinha-tempo.js';
 
 const MODELO = '@cf/baai/bge-m3';
 // Medido em 2027-01-01 com 20 perguntas reais: a resposta certa fica perto de 0,58 e o que nao tem resposta, abaixo de 0,48.
@@ -85,6 +86,7 @@ function pedaco(linhas, pistas) {
  * As lembrancas da pessoa do pedido que combinam com `pergunta`. Hoje so existe para o dono.
  * `desdeTs`: a mensagem mais antiga que ela ja ve, para nao repetir a conversa. `periodo`: [de, ate] em segundos.
  */
+const RESUMOS = `SELECT tipo || '|' || dia AS id, tipo, dia, phone, texto FROM manitinha_resumos UNION ALL SELECT tipo || '|' || dia, tipo, dia, phone, ${COM_MOMENTOS} FROM manitinha_periodos`;
 export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infinity, periodo = null, agora = Date.now(), max = MAX, letras = LETRAS } = {}) {
   const db = env.CRM_DB;
   if (!pedido.do_dono) throw new LugarErrado('busca por sentido fora da conversa do dono');
@@ -102,7 +104,7 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
   const [[geral, noPeriodo, perguntas], fatos, resumos, falas] = await Promise.all([
     noIndice(),
     db.prepare(`SELECT 'lembranca|' || a.id AS chave, ${TEXTO} AS texto FROM ${DE} WHERE a.pessoa = ? AND a.situacao = 'valendo' AND a.tipo NOT IN ('instrucao', 'tratamento') LIMIT 20000`).bind(pessoa).all(),
-    db.prepare("SELECT 'resumo|' || tipo || '|' || dia AS chave, texto FROM manitinha_resumos WHERE phone = ?").bind(pedido.phone).all(),
+    db.prepare(`SELECT 'resumo|' || id AS chave, texto FROM (${RESUMOS}) WHERE phone = ?`).bind(pedido.phone).all(),
     db.prepare(
       `SELECT x.id AS trecho, substr(COALESCE(NULLIF(l.texto, ''), m.body), 1, 600) AS texto FROM whatsapp_messages m
          LEFT JOIN manitinha_leituras l ON l.phone = m.phone AND l.timestamp = m.timestamp AND l.id = m.id AND l.estado = 'pronta'
@@ -124,7 +126,9 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
   const vale = lista => [...new Set(lista.filter(x => x.forte || (sentido.get(x.chave) ?? 0) >= QUASE).map(x => x.chave))];
   const comPalavra = [vale(porPalavra(pistas, [...(fatos.results || []), ...(resumos.results || [])].filter(x => x.texto))), vale(porPalavra(pistas, (falas.results || []).map(x => ({ ...x, chave: `trecho|${x.trecho}` }))))];
   // Falou de um periodo: os resumos daqueles dias vao sempre, mesmo que a frase nao diga o assunto ("lembra do natal?").
-  const doPeriodo = periodo ? (resumos.results || []).map(x => x.chave).filter(c => dentro(Date.parse(`${c.slice(-10)}T16:00:00Z`) / 1000)).sort().reverse().slice(0, 8) : [];
+  // Periodo longo: o ano e os meses antes das semanas e dos dias.
+  const dura = periodo ? (periodo[1] - periodo[0]) / DIA : 0, ordem = dura > 45 ? ['ano', 'mes', 'semana', 'dia'] : dura > 10 ? ['mes', 'semana', 'dia', 'ano'] : ['dia', 'semana', 'mes', 'ano'];
+  const doPeriodo = periodo ? (resumos.results || []).map(x => x.chave).filter(c => dentro(Date.parse(`${c.slice(-10)}T16:00:00Z`) / 1000)).sort((a, b) => ordem.indexOf(a.split('|')[1]) - ordem.indexOf(b.split('|')[1]) || b.localeCompare(a)).slice(0, 8) : [];
   const nota = juntarPorPosicao([[doPeriodo, PESO_PERIODO], [lista(geral), 1], [[...pelaPergunta].sort((a, b) => b[1] - a[1]).map(([id]) => `lembranca|${id}`), 1], [lista(noPeriodo), PESO_PERIODO], [comPalavra[0], PESO_PALAVRA], [comPalavra[1], PESO_PALAVRA]]);
   if (!nota.size) return [];
 
@@ -132,10 +136,10 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
   const ids = fonte => JSON.stringify([...nota.keys()].filter(c => c.startsWith(`${fonte}|`)).map(c => c.slice(fonte.length + 1)));
   const [l, r, x] = await Promise.all([
     db.prepare(`SELECT a.id, ${TEXTO} AS texto, a.tipo, a.quem, a.importancia, a.origem, CAST(strftime('%s', a.aconteceu_em) AS INTEGER) AS ts FROM ${DE} WHERE a.pessoa = ?1 AND a.situacao IN ('valendo', 'arquivo') AND a.id IN (SELECT value FROM json_each(?2))`).bind(pessoa, ids('lembranca')).all(),
-    db.prepare("SELECT tipo || '|' || dia AS id, tipo, texto, CAST(strftime('%s', dia || 'T16:00:00Z') AS INTEGER) AS ts FROM manitinha_resumos WHERE phone = ?1 AND tipo || '|' || dia IN (SELECT value FROM json_each(?2))").bind(pedido.phone, ids('resumo')).all(),
+    db.prepare(`SELECT id, tipo, texto, CAST(strftime('%s', dia || 'T16:00:00Z') AS INTEGER) AS ts FROM (${RESUMOS}) WHERE phone = ?1 AND id IN (SELECT value FROM json_each(?2))`).bind(pedido.phone, ids('resumo')).all(),
     db.prepare('SELECT id, de_ts AS ts, de_id, ate_ts, ate_id FROM manitinha_trechos WHERE pessoa = ?1 AND ate_ts < ?2 AND id IN (SELECT value FROM json_each(?3))').bind(pessoa, Number.isFinite(desdeTs) ? desdeTs : 9e12, ids('trecho')).all(),
   ]);
-  const peso = i => 1 + 0.06 * ((i.importancia || 3) - 3) + 0.06 * Math.exp(-Math.max(0, agora / 1000 - i.ts) / (30 * DIA));
+  const peso = i => i.fonte === 'resumo' && dura > 10 ? 1.02 : 1 + 0.06 * ((i.importancia || 3) - 3) + 0.06 * Math.exp(-Math.max(0, agora / 1000 - i.ts) / (30 * DIA));
   const achados = [...(l.results || []).map(i => ({ ...i, fonte: 'lembranca' })), ...(r.results || []).map(i => ({ ...i, fonte: 'resumo' })), ...(x.results || []).map(i => ({ ...i, fonte: 'trecho' }))]
     .map(i => ({ ...i, chave: `${i.fonte}|${i.id}` })).filter(i => dentro(i.ts) || !(noPeriodo.length || doPeriodo.length))
     .map(i => ({ ...i, nota: nota.get(i.chave) * peso(i) })).sort((a, b) => b.nota - a.nota);
@@ -153,6 +157,7 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
     vistos.add(igual); usadas += texto.length + 60;
     saida.push({
       id: i.id, fonte: i.fonte, semelhanca: sentido.get(i.chave) ?? pelaPergunta.get(i.id) ?? null, quando: local(i.ts), ha_quanto_tempo: haQuanto(i.ts, agora), texto,
+      ...(i.fonte === 'resumo' ? { tipo: i.tipo } : {}),
       ...(i.fonte === 'lembranca' ? { tipo: i.tipo, quem: i.quem, origem: i.origem } : {}),
     });
     if (saida.length >= max) break;
@@ -163,7 +168,7 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
 /** No formato que ela le. */
 export const mostrar = achados => achados.map(a => ({
   dia: a.quando, ha_quanto_tempo: a.ha_quanto_tempo,
-  ...(a.fonte === 'trecho' ? { conversa_de_voces: a.texto } : a.fonte === 'resumo' ? { resumo: a.texto } : ['diario', 'elogio'].includes(a.origem) ? { o_que_viveram: a.texto } : { o_que: a.texto, ...(a.quem === 'percebi' ? { so_percebi: true } : {}) }),
+  ...(a.fonte === 'trecho' ? { conversa_de_voces: a.texto } : a.fonte === 'resumo' ? { ...({ semana: { e_a_semana_de: a.quando }, mes: { e_o_mes_de: a.quando.slice(0, 7) }, ano: { e_o_ano_de: a.quando.slice(0, 4) } }[a.tipo] || {}), resumo: a.texto } : ['diario', 'elogio'].includes(a.origem) ? { o_que_viveram: a.texto } : { o_que: a.texto, ...(a.quem === 'percebi' ? { so_percebi: true } : {}) }),
 }));
 
 /**

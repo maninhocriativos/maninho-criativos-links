@@ -30,6 +30,7 @@ import { conferirSigilo, SIGILO, SO_DELE } from './manitinha-blindagem.js';
 import { CAMPO_DISCRETA, COMO_DESCONFIAR, comTranca, fecharConversa, lerDiscreta, semLembrar, semNosDois } from './manitinha-discreta.js';
 import { arquivosParaMandar, guardarFotosDoDrive } from './manitinha-drive.js';
 import { comParte } from './manitinha-partes.js';
+import { parteLigada } from './manitinha-sim.js';
 import { memoriaArrumada } from './manitinha-lembrancas.js';
 import { gatilhosPeloSentido } from './manitinha-sentido.js';
 import { arrumarPortugues, ESCRITA } from './portugues.js';
@@ -157,14 +158,17 @@ async function cerebroDe(db, pedido) {
 const DIARIO_LETRAS = 9000;
 // Os ultimos momentos e alguns antigos sorteados, para ela poder lembrar de algo de longe.
 async function diarioDeVoces(db, agora) {
-  const [recentes, elogios] = await Promise.all([
+  const [recentes, elogios, ...partes] = await Promise.all([
     db.prepare("SELECT id, texto, criado_em FROM manitinha_diario WHERE tipo = 'momento' ORDER BY criado_em DESC, rowid DESC LIMIT 40").all(),
     db.prepare("SELECT texto, criado_em AS em FROM manitinha_diario WHERE tipo = 'elogio' ORDER BY criado_em DESC, rowid DESC LIMIT 30").all(),
+    parteLigada(db, 'tempo'), parteLigada(db, 'sentido'),
   ]);
+  // Com as duas partes ligadas, o diario nao vai quase inteiro: vao os das ultimas 24 horas, nunca menos de 8, e a busca traz os outros.
+  const poucos = partes.every(Boolean), umDia = new Date(agora - 864e5).toISOString();
   // O trabalho agora tem resumo proprio: aqui vao os momentos mais novos que cabem. Os outros voltam pelos gatilhos e pela busca.
   let letras = 0;
-  const novos = (recentes.results || []).filter(p => (letras += p.texto.length) <= DIARIO_LETRAS), ditos = elogios.results || [];
-  const antigos = !novos.length ? [] : (await db.prepare("SELECT texto, criado_em FROM manitinha_diario WHERE tipo = 'momento' AND criado_em < ? ORDER BY RANDOM() LIMIT 6").bind(novos.at(-1).criado_em).all()).results || [];
+  const novos = (recentes.results || []).filter((p, i) => !poucos || i < 8 || p.criado_em > umDia).filter(p => (letras += p.texto.length) <= DIARIO_LETRAS), ditos = elogios.results || [];
+  const antigos = poucos || !novos.length ? [] : (await db.prepare("SELECT texto, criado_em FROM manitinha_diario WHERE tipo = 'momento' AND criado_em < ? ORDER BY RANDOM() LIMIT 6").bind(novos.at(-1).criado_em).all()).results || [];
   return {
     carinho: carinhoDe(ditos, agora),
     ultimos_elogios_dele: ditos.slice(0, 5).map(e => ({ dia: paraLocal(Date.parse(e.em)).slice(0, 10), o_que_ele_disse: e.texto })),
@@ -526,7 +530,7 @@ async function responder(env, args) {
   // Trabalho interno: guarda e fecha. O texto dela, se vier, e jogado fora: daqui nunca sai mensagem.
   if (doDono && ehSilenciosa(pedido.iniciativa)) {
     const tarefa = json(pedido.iniciativa), licoes = tarefa.tipo === APRENDER ? await lerLicoes(db, tarefa, args) : null;
-    const entrega = licoes ? licoes.notas : await lerEntregaSilenciosa(db, tarefa, args);
+    const entrega = licoes ? licoes.notas : await lerEntregaSilenciosa(db, tarefa, args, pedido.phone);
     const { meta } = await db.prepare(
       `UPDATE manitinha_pedidos SET acao = 'passar_para_o_thiago', texto = '(sem resposta)', motivo = 'Memória', anotacoes = ?, texto_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
         WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL`).bind(JSON.stringify(entrega), id).run();

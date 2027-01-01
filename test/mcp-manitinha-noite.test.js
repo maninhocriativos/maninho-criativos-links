@@ -32,6 +32,7 @@ function ambiente() {
   cria('secretaria_itens', 'id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT, depende_de TEXT, prazo TEXT, criado_em TEXT');
   // Iguais as da migracao 0036 do CRM.
   cria('manitinha_resumos', 'phone TEXT, tipo TEXT, dia TEXT, texto TEXT, anterior TEXT, perguntas TEXT, criado_em TEXT, atualizado_em TEXT, PRIMARY KEY (phone, tipo, dia)');
+  cria('manitinha_periodos', "phone TEXT, tipo TEXT, dia TEXT, texto TEXT, momentos TEXT DEFAULT '[]', fontes TEXT DEFAULT '[]', anterior TEXT, criado_em TEXT, atualizado_em TEXT, PRIMARY KEY (phone, tipo, dia)");
   cria('manitinha_assuntos', "id TEXT PRIMARY KEY, titulo TEXT, situacao TEXT DEFAULT 'aberto', dados TEXT DEFAULT '{}', falta TEXT DEFAULT '', mudou TEXT DEFAULT '[]', criado_em TEXT, atualizado_em TEXT");
   cria('manitinha_evolucao', "id TEXT PRIMARY KEY, tipo TEXT, titulo TEXT, detalhe TEXT, chave TEXT, situacao TEXT DEFAULT 'aberto', ultima_em TEXT, vezes INTEGER DEFAULT 1, licao TEXT DEFAULT ''");
   cria('manitinha_posts', "id TEXT PRIMARY KEY, perfil TEXT, formato TEXT, descricao TEXT DEFAULT '', dados TEXT, quando TEXT, situacao TEXT DEFAULT 'agendado', resultado TEXT, criado_em TEXT, enviando_em TEXT");
@@ -310,4 +311,52 @@ test('releitura da noite: vê o que já sabe dele e um item torto não derruba o
   const r = await c.usar('responder', 1, { acao: 'ficar_quieta', texto: '', motivo: '', resumo_do_dia: 'Falou do jeito dele de trabalhar.', assuntos: [], perguntas_do_dia: [{ pergunta: `De que ele falou em ${D}?`, resposta: 'texto comprido' }],
     conheci: [{ texto: 'No trabalho, prefere texto curto', tipo: 'jeito', como: 'disse' }, { texto: 'Toma remédio de noite' }, { id: 'nada', texto: 'x y z w' }] });
   assert.equal(r.erro, false, r.texto); assert.deepEqual(c.guardado(1).notas.conheci.map(x => x.texto), ['No trabalho, prefere texto curto']);
+});
+
+test('semana, mes e ano: le a fonte certa, recusa numero inventado e momento de outro mes', async () => {
+  const c = ambiente(), quieta = { acao: 'ficar_quieta', texto: '', motivo: '' };
+  c.resumo('2026-11-23', 'Fechou o site por R$ 1.500,00', { tipo: 'semana' }); c.resumo('2026-11-24', 'Dia coberto pela semana'); c.resumo('2026-11-30', 'Dia solto'); c.resumo('2026-11-25', 'DE CLIENTE', { phone: CLIENTE });
+  c.pedido(1, { iniciativa: { tipo: 'resumo_do_mes', dia: '2026-11-01' } });
+  const l = (await c.usar('ler_pedido', 1)).json();
+  assert.deepEqual([l.mes, l.ate, l.semanas.length, l.dias.map(d => d.resumo)], ['novembro de 2026', '2026-11-30', 1, ['Dia solto']]); assert.doesNotMatch(JSON.stringify(l), /DE CLIENTE/);
+  const mandar = (n, resumo, mais = {}) => c.usar('responder', n, { ...quieta, resumo_do_dia: resumo, ...mais });
+  assert.match((await mandar(1, 'Fechou o site.')).texto, /momentos_marcantes/);
+  assert.match((await mandar(1, 'Fechou o site por R$ 2.500.', { momentos_marcantes: [] })).texto, /2500/);
+  assert.match((await mandar(1, 'Fechou o site.', { momentos_marcantes: [{ dia: '2026-12-02', texto: 'Site no ar' }] })).texto, /não é deste mês/);
+  assert.ok((await mandar(1, 'x'.repeat(1201), { momentos_marcantes: [] })).erro);
+  assert.equal((await mandar(1, 'Fechou o site por R$ 1500 na semana de 23/11.', { momentos_marcantes: [{ dia: '2026-11-24', texto: 'Site fechado' }] })).erro, false);
+  assert.deepEqual(c.guardado(1).notas.momentos_marcantes, [{ dia: '2026-11-24', texto: 'Site fechado' }]);
+  c.b.prepare("INSERT INTO manitinha_periodos (phone, tipo, dia, texto, momentos) VALUES (?, 'mes', '2026-11-01', 'Novembro do site', '[]')").run(DONO);
+  c.pedido(2, { iniciativa: { tipo: 'resumo_do_ano', dia: '2026-01-01' } });
+  assert.equal((await c.usar('ler_pedido', 2)).json().meses[0].resumo, 'Novembro do site');
+  assert.equal((await mandar(2, 'O ano do site.')).erro, false);
+});
+
+test('semana antiga sai das conversas de trabalho, sem a conversa dos dois nem quem ficou sem resposta', async () => {
+  const c = ambiente();
+  c.fala('2026-10-06', '10:00', 'Quero um logo', { phone: CLIENTE }); c.fala('2026-10-06', '10:05', 'Fechado por 300', { phone: CLIENTE, dela: 1 });
+  c.fala('2026-10-07', '10:00', 'PROPAGANDA', { phone: '559299999999' }); c.fala('2026-10-07', '10:00', 'SO DELE');
+  c.pedido(1, { iniciativa: { tipo: 'resumo_da_semana', dia: '2026-10-05', passado: true } });
+  const t = (await c.usar('ler_pedido', 1)).texto;
+  assert.match(t, /06\/10 pessoa: Quero um logo/); assert.match(t, /equipe: Fechado por 300/); assert.doesNotMatch(t, /PROPAGANDA|SO DELE/);
+});
+
+test('parte ligada: 7 dias, 4 semanas, 3 meses e o ano; desligada, como antes; e some na conversa discreta', async () => {
+  const c = ambiente();
+  for (const n of [1, 6, 9, 14]) c.resumo(dia(n), `dia ${n}`);
+  for (const n of [10, 24, 31, 38, 45]) c.resumo(dia(n), `semana ${n}`, { tipo: 'semana' });
+  const p = c.b.prepare('INSERT INTO manitinha_periodos (phone, tipo, dia, texto) VALUES (?, ?, ?, ?)');
+  for (const m of ['2026-08-01', '2026-09-01', '2026-10-01', '2026-11-01']) p.run(DONO, 'mes', m, `mes ${m}`);
+  p.run(DONO, 'ano', '2025-01-01', 'ano'); p.run(CLIENTE, 'mes', '2026-11-01', 'DE CLIENTE');
+  c.pedido(1); c.fala(HOJE, '00:00', 'Oi');
+  let l = (await c.usar('ler_pedido', 1)).json();
+  assert.equal(l.resumos_dos_meses, undefined); assert.equal(l.resumos_dos_dias.length, 4); assert.equal(l.resumos_das_semanas.length, 4);
+  const partes = v => { c.b.exec("DELETE FROM settings WHERE key = 'manitinha_partes'"); c.b.prepare("INSERT INTO settings (key, value) VALUES ('manitinha_partes', ?)").run(JSON.stringify(v)); };
+  partes({ tempo: { dono: true } });
+  l = (await c.usar('ler_pedido', 1)).json();
+  assert.deepEqual(l.resumos_dos_dias.map(d => d.resumo), ['dia 1', 'dia 6', 'dia 14']); // o 9 ja esta na semana 10
+  assert.deepEqual([l.resumos_das_semanas.length, l.resumos_dos_meses.length, l.resumos_dos_meses[0].mes, l.resumo_do_ano.ano], [4, 3, 'novembro de 2026', '2025']);
+  assert.doesNotMatch(JSON.stringify(l), /DE CLIENTE/);
+  c.b.prepare("INSERT INTO settings (key, value) VALUES ('manitinha_discreta', '{\"desde\":0}')").run();
+  l = (await c.usar('ler_pedido', 1)).json(); assert.equal(l.resumos_dos_meses, undefined); assert.equal(l.resumo_do_ano, undefined);
 });
