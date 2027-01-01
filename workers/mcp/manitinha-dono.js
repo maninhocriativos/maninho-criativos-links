@@ -23,6 +23,7 @@ import { acharConversa, prepararBaixa, reais } from './crm.js';
 import { anexosDe, ehVideo, faltamFotos, fotoDaMensagem, FOTOS_DESDE, json, juntarFotos } from './manitinha-fotos.js';
 import { consultarFicha } from './manitinha-memoria.js';
 import { lerRespostas } from './manitinha-escolha.js';
+import { anotarRecusa, ehExigente, lerConfirmacao, MOTIVOS, parteLigada } from './manitinha-sim.js';
 import { PONTOS, prepararRegra } from './manitinha-regras.js';
 import { homonimos } from './manitinha-contexto.js';
 import { conferirFerramenta } from './permissoes.js';
@@ -167,9 +168,19 @@ export async function previaDoPedido(env, id) {
 /** As fotos do Drive que estao na previa deste pedido: vao junto, para ele ver o que aprova. */
 export const fotosDaPrevia = async (env, id) => listaDe(await pendentes(env), DO_DONO + id).flatMap(a => json(a.payload)?.drive || []);
 
+/** Recusou o "sim": a mesma previa volta nesta resposta, para ele nao ter de pedir tudo de novo. */
+async function repetirPrevia(env, id, lista, motivo) {
+  await anotarRecusa(env.CRM_DB, id, lista.map(a => a.tool), motivo).catch(e => console.error('[sim]', e?.message));
+  // Foto do Drive pode nao estar mais guardada: essa ela prepara de novo.
+  if (temDrive(lista)) return;
+  await env.DB.batch(lista.map(a => env.DB.prepare("UPDATE mcp_actions SET requested_by = ?, created_at = datetime('now') WHERE id = ? AND status = 'pending' AND decided_at IS NULL").bind(DO_DONO + id, a.id)));
+  throw new McpError(`Nada foi feito: ${MOTIVOS[motivo]}. Conte isso a ele em uma frase, com as suas palavras. A mesma prévia já volta sozinha no fim da sua resposta: não prepare de novo nem copie. Só se ele pediu mudança, prepare com a mudança e recomecar: true.`, 'sem_confirmacao');
+}
+
 /** Ja mexeu em algo neste pedido? Entao outra rotina nao pode recomecar: faria duas vezes. */
 export const jaPreparou = async (env, id) => Boolean(await env.DB.prepare('SELECT 1 FROM mcp_actions WHERE requested_by IN (?, ?) LIMIT 1').bind(DO_DONO + id, `direto-manitinha:${id}`).first());
 
+const temDrive = lista => lista.some(a => json(a.payload)?.drive?.length);
 // A lista mais recente de um pedido anterior.
 async function esperando(env, id) {
   const outras = (await pendentes(env)).filter(a => a.requested_by !== DO_DONO + id);
@@ -452,25 +463,49 @@ async function semLembrete(env, a) {
 async function decidir(env, id, args, session) {
   const atual = await pedidoDoDono(env, id);
   const quer = oneOf(args.decisao, ['confirmar', 'cancelar'], 'decisao');
+  const nova = await parteLigada(env.CRM_DB, 'sim');
   const lista = await esperando(env, id);
+  if (!lista.length && nova && quer === 'confirmar') {
+    const velhas = (await env.DB.prepare(
+      `SELECT ${COLUNAS} FROM mcp_actions WHERE status = 'pending' AND decided_at IS NULL AND requested_by LIKE 'manitinha:%' AND created_at > datetime('now', '-1 day') AND expires_at > datetime('now') AND requested_by <> ? ORDER BY rowid DESC LIMIT 20`
+    ).bind(DO_DONO + id).all()).results || [];
+    if (velhas.length) await repetirPrevia(env, id, listaDe(velhas, velhas[0].requested_by), 'venceu');
+  }
   if (!lista.length) throw new McpError('Não há nada esperando confirmação, ou já passou de 30 minutos. Se ele ainda quiser, prepare de novo.', 'nada_pendente');
   const tirar = a => reject(env, a.id, 'Thiago (pelo WhatsApp)').catch(() => {});
   if (quer === 'cancelar') {
     for (const a of lista) await tirar(a);
     return 'Cancelado. Nada foi feito.';
   }
-  const anterior = await env.CRM_DB.prepare(`SELECT p.phone, p.situacao, p.texto, m.timestamp AS enviado FROM manitinha_pedidos p
+  const anterior = await env.CRM_DB.prepare(`SELECT p.phone, p.situacao, p.texto, p.mensagem_id, m.timestamp AS enviado FROM manitinha_pedidos p
        LEFT JOIN whatsapp_messages m ON m.id = p.mensagem_id AND m.from_me = 1 WHERE p.id = ? LIMIT 1`).bind(lista[0].requested_by.slice(DO_DONO.length)).first();
+  // O envio pode ter sido cortado antes de anotar a previa no pedido (30 segundos da Cloudflare). Se a mensagem esta na conversa, ele viu.
+  if (nova && anterior && !anterior.enviado) {
+    const m = await env.CRM_DB.prepare('SELECT id, timestamp FROM whatsapp_messages WHERE phone = ? AND from_me = 1 AND timestamp > ? AND timestamp <= ? AND instr(body, ?) > 0 ORDER BY timestamp DESC LIMIT 1')
+      .bind(anterior.phone, Math.floor(Date.now() / 1000) - (VALIDADE_MIN + 5) * 60, atual.ultima_ts, blocoDaPrevia(lista)).first();
+    if (m) Object.assign(anterior, { enviado: m.timestamp, mensagem_id: m.id });
+  }
   // Ele tem de ter visto exatamente esta lista, nesta conversa.
   if (anterior?.situacao !== 'enviada' || anterior.phone !== atual.phone || !anterior.enviado || !anterior.texto?.includes(blocoDaPrevia(lista))) {
+    if (nova && anterior?.phone === atual.phone) await repetirPrevia(env, id, lista, 'sem_previa');
     throw new McpError('A prévia não chegou ao Thiago, ou a lista mudou depois. Prepare de novo para ele ver antes.', 'sem_previa');
   }
   const { results } = await env.CRM_DB.prepare(
-    `SELECT m.body, m.media, m.media ->> 'tipo' AS tipo, l.texto AS ouvido FROM whatsapp_messages m
+    `SELECT m.body, m.media, m.media ->> 'tipo' AS tipo, l.texto AS ouvido, m.timestamp, m.quoted FROM whatsapp_messages m
        LEFT JOIN manitinha_leituras l ON l.phone = m.phone AND l.timestamp = m.timestamp AND l.id = m.id AND l.estado = 'pronta'
       WHERE m.phone = ? AND m.from_me = 0 AND m.timestamp >= ? AND m.timestamp <= ? ORDER BY m.timestamp, m.id`
   ).bind(atual.phone, anterior.enviado, atual.ultima_ts).all();
-  const falas = results || [], escolha = lerRespostas(falas, lista.length);
+  const falas = results || [];
+  let escolha = lerRespostas(falas, lista.length), lida = null;
+  if (nova) {
+    try { lida = lerConfirmacao(falas.map(f => ({ ...f, responde_a: json(f.quoted)?.id })), lista.length, ehExigente(lista)); } catch (e) { console.error('[sim]', e?.message); }
+    // Ela perguntou outra coisa entre a previa e o "sim": so vale se ele respondeu marcando a previa.
+    if (lida?.escolha && lida.responde_a !== anterior.mensagem_id && await env.CRM_DB.prepare(
+      "SELECT 1 FROM whatsapp_messages WHERE phone = ? AND from_me = 1 AND timestamp > ? AND timestamp < ? AND id <> ? AND instr(body, '?') > 0 LIMIT 1"
+    ).bind(atual.phone, anterior.enviado, lida.em, anterior.mensagem_id || '').first()) lida = { motivo: 'outra_pergunta' };
+    if (lida) escolha = lida.escolha;
+    if (lida?.motivo) await repetirPrevia(env, id, lista, lida.motivo);
+  }
   if (!escolha?.length) {
     throw new McpError(`Ele ainda não confirmou com um "sim" claro, escrito ou em áudio. Nada foi feito. ${lista.length > 1 ? 'Se ficou dúvida sobre quais ações, pergunte. ' : ''}Se ele pediu mudança, prepare com a mudança. Se era um sim junto com outro assunto, prepare a mesma ação de novo agora, para a prévia voltar, e peça só o "sim". Sem preparar de novo, o próximo "sim" não vale.`, 'sem_confirmacao');
   }

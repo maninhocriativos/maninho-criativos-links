@@ -1,7 +1,7 @@
 // O que o dono respondeu a uma previa: "sim", "sim, menos a 2", "so a 1 e a 3" ou "nao", escrito ou em audio.
 // Quem le e o servidor, com regra fechada. Na duvida devolve null, e nada roda.
 
-const semAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export const semAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const partir = t => t.replace(/[^\p{L}\p{N}\s?]/gu, ' ').trim().split(/\s+/).filter(Boolean);
 
 const SIM = new Set('sim s pode confirmo confirmado autorizo manda mande faz faca'.split(' '));
@@ -16,9 +16,9 @@ export function ehSim(texto) {
 const FALADO = new Set('oi ola entao beleza perfeito certinho tudo bem obrigado obrigada valeu vai la com certeza fazer confirmar pra mim mim o a'.split(' '));
 // Apontar para a previa ("manda pra ele, essa mesmo") so vale quando ha uma acao so.
 const APONTA = new Set('que ele ela eles elas essa esse isso dai mesmo mesma aqui'.split(' '));
-const MUDA = /\d|\b(nao|nem|mas|porem|so que|espera|calma|antes|depois|amanha|mud\w*|troc\w*|alter\w*|corrig\w*|coloc\w*|bot[ae]\w*|tir[ae]\w*|acrescent\w*|adicion\w*|cancel\w*|deix\w*|outr[oa]s?|errad[oa]|em vez|ao inves|se)\b/;
+export const MUDA = /\d|\b(nao|nem|mas|porem|so que|espera|calma|antes|depois|amanha|mud\w*|troc\w*|alter\w*|corrig\w*|coloc\w*|bot[ae]\w*|tir[ae]\w*|acrescent\w*|adicion\w*|cancel\w*|deix\w*|outr[oa]s?|errad[oa]|em vez|ao inves|se)\b/;
 // "Pode fazer, ta?" e um sim; "pode fazer?" e uma pergunta.
-const frases = t => semAcento(t).replace(/\b(ta|ta bom|ok|viu|ne|beleza)\s*\?/g, '$1.').split(/(?<=[.!?…])\s+/);
+export const frases = t => semAcento(t).replace(/\b(ta|ta bom|ok|viu|ne|beleza)\s*\?/g, '$1.').split(/(?<=[.!?…])\s+/);
 export function ehSimFalado(texto) {
   const [primeira = '', ...resto] = frases(texto), palavras = partir(primeira);
   return palavras.length <= 12 && palavras.some(p => SIM.has(p)) && palavras.every(p => SIM.has(p) || ENFEITE.has(p) || FALADO.has(p) || APONTA.has(p)) && !MUDA.test(resto.join(' '));
@@ -29,7 +29,7 @@ const ORDEM = { primeira: 1, primeiro: 1, segunda: 2, segundo: 2, terceira: 3, t
 const TIRA = new Set(['menos', 'exceto', 'tirando', 'fora']), SO = new Set(['so', 'somente', 'apenas']), TODAS = new Set(['todas', 'todos', 'tudo']);
 const LIGA = new Set('a o as os e acao acoes numero numeros'.split(' '));
 const NEGA = new Set(['nao', 'cancela', 'cancelar', 'deixa', 'n']);
-const RESTRINGE = /\b(menos|exceto|tirando|fora|so|somente|apenas|sem|uma?|dois|duas|tres|quatro|cinco|primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|quint[oa]|ultim[oa])\b/;
+export const RESTRINGE = /\b(menos|exceto|tirando|fora|so|somente|apenas|sem|uma?|dois|duas|tres|quatro|cinco|primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|quint[oa]|ultim[oa])\b/;
 
 /** Uma frase inteira, sem sobra: palavra fora da lista vira duvida. */
 function lerFrase(frase, n) {

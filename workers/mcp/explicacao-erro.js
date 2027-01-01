@@ -13,6 +13,13 @@
 
 const PADROES = [
   {
+    quando: /^Confirma(ç|c)ão recusada/i,
+    titulo: "Ela não aceitou o seu “sim”",
+    significado: "Você respondeu a uma prévia da Manitinha, e o sistema preferiu perguntar de novo a executar na dúvida. O motivo está na mensagem. Nada foi feito naquela hora.",
+    oQueFazer: "A prévia voltou na resposta dela: confirme de novo se ainda quiser. Se o seu “sim” estava claro, leve este registro para corrigir a leitura.",
+    gravidade: "baixa"
+  },
+  {
     quando: /no such table|no such column|has no column named/i,
     titulo: "O banco está atrás do código",
     significado: "O código publicado usa uma tabela ou coluna que ainda não existe no banco de produção.",
