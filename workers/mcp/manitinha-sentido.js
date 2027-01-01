@@ -6,6 +6,8 @@
 import { semAcento } from './manitinha-memoria.js';
 import { diaCitado, raizes } from './manitinha-gatilhos.js';
 import { LugarErrado } from './manitinha-partes.js';
+import { marcarRepetidas, mensagensEsquecidas } from './manitinha-aprender.js';
+import { parteLigada } from './manitinha-sim.js';
 import { COM_MOMENTOS } from './manitinha-tempo.js';
 
 const MODELO = '@cf/baai/bge-m3';
@@ -70,6 +72,7 @@ function porPalavra(pistas, itens) {
 
 /** So o pedaco da conversa em volta do que ele falou, com as mensagens inteiras. */
 function pedaco(linhas, pistas) {
+  if (!linhas.length) return '';
   const nota = linhas.map(l => [...raizes(l.texto)].filter(p => pistas.has(p)).length), melhor = nota.indexOf(Math.max(...nota));
   let de = melhor, ate = melhor, letras = linhas[melhor].texto.length;
   while (de > 0 || ate < linhas.length - 1) {
@@ -106,12 +109,13 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
     db.prepare(`SELECT 'lembranca|' || a.id AS chave, ${TEXTO} AS texto FROM ${DE} WHERE a.pessoa = ? AND a.situacao = 'valendo' AND a.tipo NOT IN ('instrucao', 'tratamento') LIMIT 20000`).bind(pessoa).all(),
     db.prepare(`SELECT 'resumo|' || id AS chave, texto FROM (${RESUMOS}) WHERE phone = ?`).bind(pedido.phone).all(),
     db.prepare(
-      `SELECT x.id AS trecho, substr(COALESCE(NULLIF(l.texto, ''), m.body), 1, 600) AS texto FROM whatsapp_messages m
+      `SELECT x.id AS trecho, m.id, m.phone, substr(COALESCE(NULLIF(l.texto, ''), m.body), 1, 600) AS texto FROM whatsapp_messages m
          LEFT JOIN manitinha_leituras l ON l.phone = m.phone AND l.timestamp = m.timestamp AND l.id = m.id AND l.estado = 'pronta'
          JOIN manitinha_trechos x ON x.pessoa = ?1 AND (m.timestamp, m.id) >= (x.de_ts, x.de_id) AND (m.timestamp, m.id) <= (x.ate_ts, x.ate_id)
         WHERE m.phone = ?2 AND m.timestamp >= ?3 AND m.timestamp < ?4 ORDER BY m.timestamp DESC LIMIT ?5`
     ).bind(pessoa, pedido.phone, periodo?.[0] ?? 0, Math.min(periodo?.[1] ?? 9e12, Number.isFinite(desdeTs) ? desdeTs : 9e12), MENSAGENS).all(),
   ]);
+  const fora = await mensagensEsquecidas(db), fica = m => !fora.has(`${pedido.phone}|${m.id}`);
   const notas = new Map([...geral, ...noPeriodo].map(m => [m.id, m.score]));
   const donos = (await db.prepare('SELECT id, pessoa, fonte || \'|\' || fonte_id AS chave FROM manitinha_vetores WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify([...notas.keys()])).all()).results || [];
   // Cada fato vale pela melhor das perguntas dele.
@@ -124,7 +128,7 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
   const lista = l => l.filter(m => m.score >= (l === noPeriodo ? NOTA_MINIMA - 0.06 : NOTA_MINIMA) && chaveDe.has(m.id)).map(m => chaveDe.get(m.id));
   // "quem" e "quanto" aparecem em tudo: so a palavra vale se o sentido chegou perto, ou se bateu metade do que ele disse.
   const vale = lista => [...new Set(lista.filter(x => x.forte || (sentido.get(x.chave) ?? 0) >= QUASE).map(x => x.chave))];
-  const comPalavra = [vale(porPalavra(pistas, [...(fatos.results || []), ...(resumos.results || [])].filter(x => x.texto))), vale(porPalavra(pistas, (falas.results || []).map(x => ({ ...x, chave: `trecho|${x.trecho}` }))))];
+  const comPalavra = [vale(porPalavra(pistas, [...(fatos.results || []), ...(resumos.results || [])].filter(x => x.texto))), vale(porPalavra(pistas, (falas.results || []).filter(fica).map(x => ({ ...x, chave: `trecho|${x.trecho}` }))))];
   // Falou de um periodo: os resumos daqueles dias vao sempre, mesmo que a frase nao diga o assunto ("lembra do natal?").
   // Periodo longo: o ano e os meses antes das semanas e dos dias.
   const dura = periodo ? (periodo[1] - periodo[0]) / DIA : 0, ordem = dura > 45 ? ['ano', 'mes', 'semana', 'dia'] : dura > 10 ? ['mes', 'semana', 'dia', 'ano'] : ['dia', 'semana', 'mes', 'ano'];
@@ -145,10 +149,10 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
     .map(i => ({ ...i, nota: nota.get(i.chave) * peso(i) })).sort((a, b) => b.nota - a.nota);
 
   const quais = achados.filter(i => i.fonte === 'trecho').slice(0, TRECHOS), vistos = new Set();
-  const textos = new Map(await Promise.all(quais.map(async t => [t.id, pedaco((await db.prepare(
-    `SELECT m.from_me, substr(COALESCE(NULLIF(l.texto, ''), m.body), 1, 600) AS texto FROM whatsapp_messages m LEFT JOIN manitinha_leituras l ON l.phone = m.phone AND l.timestamp = m.timestamp AND l.id = m.id AND l.estado = 'pronta'
+  const textos = new Map(await Promise.all(quais.map(async t => [t.id, pedaco(((await db.prepare(
+    `SELECT m.id, m.from_me, substr(COALESCE(NULLIF(l.texto, ''), m.body), 1, 600) AS texto FROM whatsapp_messages m LEFT JOIN manitinha_leituras l ON l.phone = m.phone AND l.timestamp = m.timestamp AND l.id = m.id AND l.estado = 'pronta'
       WHERE m.phone = ?1 AND (m.timestamp, m.id) >= (?2, ?3) AND (m.timestamp, m.id) <= (?4, ?5) AND COALESCE(NULLIF(l.texto, ''), m.body) <> '' ORDER BY m.timestamp, m.id`
-  ).bind(pedido.phone, t.ts, t.de_id, t.ate_ts, t.ate_id).all()).results || [{ texto: '' }], pistas)])));
+  ).bind(pedido.phone, t.ts, t.de_id, t.ate_ts, t.ate_id).all()).results || []).filter(fica), pistas)])));
   const saida = [];
   let usadas = 0;
   for (const i of achados) {
@@ -166,7 +170,8 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
 }
 
 /** No formato que ela le. */
-export const mostrar = achados => achados.map(a => ({
+export const mostrar = (achados, comId = false) => achados.map(a => ({
+  ...(comId && a.fonte === 'lembranca' ? { id: a.id } : {}),
   dia: a.quando, ha_quanto_tempo: a.ha_quanto_tempo,
   ...(a.fonte === 'trecho' ? { conversa_de_voces: a.texto } : a.fonte === 'resumo' ? { ...({ semana: { e_a_semana_de: a.quando }, mes: { e_o_mes_de: a.quando.slice(0, 7) }, ano: { e_o_ano_de: a.quando.slice(0, 4) } }[a.tipo] || {}), resumo: a.texto } : ['diario', 'elogio'].includes(a.origem) ? { o_que_viveram: a.texto } : { o_que: a.texto, ...(a.quem === 'percebi' ? { so_percebi: true } : {}) }),
 }));
@@ -183,7 +188,10 @@ export async function gatilhosPeloSentido(env, pedido, novas, ultimas, antes, { 
   const achados = await acharPeloSentido(env, pedido, pergunta, { desdeTs, periodo: periodoCitado(dito, agora), agora });
   if (!achados.length) return antes;
   const usadas = achados.filter(a => a.fonte === 'lembranca').map(a => a.id);
+  const conversa = await parteLigada(env.CRM_DB, 'conversar');
+  const antesDisto = conversa ? new Map(((await env.CRM_DB.prepare('SELECT id, usada_em FROM manitinha_lembrancas WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(usadas)).all()).results || []).map(l => [l.id, l.usada_em])) : new Map();
+  const comId = await parteLigada(env.CRM_DB, 'aprender');
   await env.CRM_DB.prepare('UPDATE manitinha_lembrancas SET usos = usos + 1, usada_em = ?1 WHERE id IN (SELECT value FROM json_each(?2))').bind(new Date(agora).toISOString(), JSON.stringify(usadas)).run().catch(() => {});
   const { do_diario: _a, de_conversas_antigas: _b, fala_de_algo_antigo: _c, como_usar: _d, ...resto } = g;
-  return { gatilhos_de_memoria: { como_usar: COMO_USAR, lembrancas: mostrar(achados), ...resto } };
+  return { gatilhos_de_memoria: { como_usar: COMO_USAR, lembrancas: (await marcarRepetidas(env.CRM_DB, mostrar(achados, true), antesDisto, agora)).map(({ id, ...l }) => (comId && id ? { id, ...l } : l)), ...resto } };
 }

@@ -3,6 +3,7 @@
 //
 // Tudo preso ao telefone do pedido. O diario so entra quando quem escreve e o dono (quem decide e o CRM).
 
+import { mensagensEsquecidas } from './manitinha-aprender.js';
 import { semAcento } from './manitinha-memoria.js';
 
 const COMUNS = new Set(`voce voces para pra pro com como mais muito muita quando onde porque isso isto esse essa esses essas aquele aquela aquilo hoje ontem anteontem amanha agora depois antes entao tambem ainda sobre fazer faz fazendo feito quero quer pode poder tenho tem tinha estou esta estao estava nada tudo todo toda todos todas algum alguma alguem coisa coisas gente aqui dela dele deles delas minha minhas meus nosso nossa seus suas outro outra outros outras mesmo mesma sera seria foram fosse sim nao bom boa dia tarde noite amor thi thiago manitinha oi ola obrigado obrigada beleza cara mano vamos vai vou deixa manda mandar mande fala falar falou disse dizer conta contar contou lembra lembrar lembro sabe saber acho ficou ficar fica novo nova certo`.split(' '));
@@ -67,7 +68,7 @@ export function gatilhosDoDirect(itens, ditas, { desdeTs, quem, agora = Date.now
 export async function gatilhos(db, pedido, ditas, { desdeTs, jaVe = [], agora = Date.now() }) {
   const texto = ditas.join(' '), pistas = raizes(texto), dia = diaCitado(texto, agora), passado = PASSADO.test(semAcento(texto)), dono = Boolean(pedido.do_dono);
   const quem = m => (m.from_me ? (m.autor || dono ? 'manitinha' : 'equipe') : dono ? 'thiago' : 'cliente');
-  const [antigas, diario, ficha, recentes] = await Promise.all([
+  const [antigas, diario, ficha, recentes, fora] = await Promise.all([
     pistas.size || dia ? db.prepare(
       `SELECT m.id, substr(COALESCE(NULLIF(l.texto, ''), m.body), 1, 500) AS texto, m.timestamp, m.from_me, m.autor FROM whatsapp_messages m
          LEFT JOIN manitinha_leituras l ON l.phone = m.phone AND l.timestamp = m.timestamp AND l.id = m.id AND l.estado = 'pronta'
@@ -76,8 +77,9 @@ export async function gatilhos(db, pedido, ditas, { desdeTs, jaVe = [], agora = 
     // So do cliente: a ficha dele, com o que ja mudou, e onde o atendimento parou.
     dono ? { results: [] } : db.prepare('SELECT texto, tipo, quem, trocada_em, criado_em FROM manitinha_memorias WHERE phone = ? ORDER BY trocada_em IS NULL DESC, criado_em DESC LIMIT 500').bind(pedido.phone).all(),
     dono ? { results: [] } : db.prepare("SELECT substr(body, 1, 500) AS texto, timestamp, from_me, autor FROM whatsapp_messages WHERE phone = ? AND body <> '' AND timestamp <= ? ORDER BY timestamp DESC, id DESC LIMIT 60").bind(pedido.phone, pedido.ultima_ts ?? Math.floor(agora / 1000)).all(),
+    mensagensEsquecidas(db),
   ]);
-  const doDiario = diario.results || [], vistos = new Set(jaVe), daConversa = antigas.results || [];
+  const doDiario = diario.results || [], vistos = new Set(jaVe), daConversa = (antigas.results || []).filter(m => !fora.has(`${pedido.phone}|${m.id}`));
   const noDia = lista => (dia ? lista.filter(x => local(Date.parse(x.criado_em)) === dia) : []);
   // No diario vale repetir o que ja esta na leitura: em 120 lembrancas, esta e a que importa agora.
   const lembrancas = [...new Set([...noDia(doDiario).slice(0, 6), ...combinam(pistas, doDiario, NO_DIARIO)])].slice(0, NO_DIARIO);

@@ -12,6 +12,7 @@ import { acharConversa } from './crm.js';
 import { conferirFerramenta } from './permissoes.js';
 import { nomeLimpo } from './portugues.js';
 import { guardadoParaBusca } from './manitinha-noite.js';
+import { mensagensEsquecidas } from './manitinha-aprender.js';
 import { READ_TOOLS } from './tools-read.js';
 
 export const TIPOS = { combinado: 'Combinado', decisao: 'Decisão', preferencia: 'Preferência', pedido: 'Pedido dele', fato: 'Sobre a pessoa' };
@@ -117,7 +118,8 @@ async function buscar(env, pedido, args) {
   if (!palavras.length) throw new McpError('Campo inválido: procurar. Mande uma ou mais palavras.', 'campo_invalido');
   const desde = lerPeriodo(args.desde, 'desde', false), ate = lerPeriodo(args.ate, 'ate', true);
 
-  const naConversa = async junto => (await db.prepare(
+  const fora = await mensagensEsquecidas(db);
+  const naConversa = async junto => ((await db.prepare(
     `SELECT * FROM (
        SELECT m.phone, m.id, m.timestamp, m.from_me, m.autor, m.media ->> 'tipo' AS tipo, m.body, l.texto AS lido, COALESCE(NULLIF(c.apelido, ''), c.name, c.push_name) AS nome,
               ${semAcentoSql("m.body || ' ' || COALESCE(m.media ->> 'nome', '') || ' ' || COALESCE(l.texto, '')")} AS alvo
@@ -125,7 +127,7 @@ async function buscar(env, pedido, args) {
          LEFT JOIN whatsapp_chats c ON c.phone = m.phone
         WHERE m.phone NOT LIKE '%@%' AND (?1 IS NULL OR m.phone = ?1) AND m.timestamp >= ?2 AND m.timestamp < ?3)
       WHERE ${palavras.map((_, i) => `instr(alvo, ?${i + 4}) > 0`).join(junto ? ' AND ' : ' OR ')} ORDER BY timestamp DESC LIMIT 60`
-  ).bind(phone, desde ?? 0, ate ?? 99999999999, ...palavras).all()).results || [];
+  ).bind(phone, desde ?? 0, ate ?? 99999999999, ...palavras).all()).results || []).filter(m => !fora.has(`${m.phone}|${m.id}`));
   let achadas = await naConversa(true), parecido = false;
 
   const dentro = iso => { const s = Date.parse(iso) / 1000; return (!desde || s >= desde) && (!ate || s < ate); };
@@ -147,7 +149,7 @@ async function buscar(env, pedido, args) {
     [achadas, ficha, pend, resumos, assuntos] = [await naConversa(false), naFicha(false), nosItens(false), nosResumos(false), nosAssuntos(false)];
   }
   // O diario dos dois so entra na busca que ele faz, nunca na conversa de cliente.
-  const momentos = pedido.do_dono && !args.telefone ? ((await db.prepare("SELECT texto, criado_em FROM manitinha_diario ORDER BY criado_em DESC LIMIT 3000").all()).results || []).filter(d => bate(d.texto, !parecido) && dentro(d.criado_em)).slice(0, 15) : [];
+  const momentos = pedido.do_dono && !args.telefone ? ((await db.prepare("SELECT id, texto, criado_em FROM manitinha_diario ORDER BY criado_em DESC LIMIT 3000").all()).results || []).filter(d => bate(d.texto, !parecido) && dentro(d.criado_em)).slice(0, 15) : [];
   const gravadas = pedido.do_dono && !args.telefone ? ((await db.prepare('SELECT id, texto, atualizado_em FROM manitinha_gravadas ORDER BY atualizado_em DESC LIMIT 500').all().catch(() => ({}))).results || []).filter(g => bate(g.texto, false)).slice(0, 15) : [];
   const naoLidos = phone ? (await db.prepare(
     `SELECT COUNT(*) AS n FROM whatsapp_messages m WHERE m.phone = ?1 AND m.timestamp >= ?2 AND m.timestamp < ?3 AND m.media ->> 'tipo' IN ('audio', 'documento')
@@ -156,7 +158,7 @@ async function buscar(env, pedido, args) {
   const deQuem = m => (!m.from_me ? (m.phone === pedido.phone && pedido.do_dono ? 'thiago' : 'cliente') : m.autor ? 'manitinha' : 'thiago_ou_equipe');
   const geral = pedido.do_dono && !phone;
   // Pelo sentido, so na memoria dos dois. Cliente indicado por telefone continua so por palavra.
-  const peloSentido = geral ? await comParte(db, 'sentido', 'dono', async () => mostrar(await acharPeloSentido(env, pedido, pedida, { periodo: desde || ate ? [desde ?? 0, ate ?? 99999999999] : periodoCitado(pedida) })), []) : [];
+  const peloSentido = geral ? await comParte(db, 'sentido', 'dono', async () => mostrar(await acharPeloSentido(env, pedido, pedida, { periodo: desde || ate ? [desde ?? 0, ate ?? 99999999999] : periodoCitado(pedida) }), true), []) : [];
   const nada = !achadas.length && !ficha.length && !pend.length && !momentos.length && !resumos.length && !assuntos.length && !gravadas.length && !peloSentido.length;
   return JSON.stringify({
     procurei_por: palavras.join(' + '), ...(nome ? { na_conversa_de: nome } : {}),
@@ -168,7 +170,7 @@ async function buscar(env, pedido, args) {
     ...(gravadas.length ? { memoria_gravada: gravadas.map(g => ({ id: g.id, o_que: g.texto, desde: dia(g.atualizado_em) })) } : {}),
     ...(assuntos.length ? { assuntos: assuntos.map(a => a.linha) } : {}),
     ...(resumos.length ? { [pedido.do_dono && !args.telefone ? 'resumos_dos_dias' : 'atendimentos_anteriores']: resumos.map(r => ({ [{ semana: 'semana_de', mes: 'mes_de', ano: 'ano_de' }[r.tipo] || 'dia']: r.dia, resumo: r.texto })) } : {}),
-    ...(momentos.length ? { diario_de_voces: momentos.map(d => ({ dia: dia(d.criado_em), o_que_viveram: d.texto })) } : {}),
+    ...(momentos.length ? { diario_de_voces: momentos.map(d => ({ id: d.id, dia: dia(d.criado_em), o_que_viveram: d.texto })) } : {}),
     ficha: ficha.slice(0, 15).map(m => ({ ...linhaDaFicha(m), ...(geral ? { cliente: m.nome || 'sem nome' } : {}) })),
     pendencias: pend.slice(0, 10).map(i => ({ ...linhaDaPendencia({ ...i, depende_de: i.depende_de || 'agenda' }), ...(i.situacao === 'feito' ? { resolvida: true } : {}) })),
     conversas: achadas.slice(0, MAX_TRECHOS).map(m => ({

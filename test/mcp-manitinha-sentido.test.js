@@ -13,7 +13,7 @@ function ambiente(achados = [], noPeriodo = [], perguntas = []) {
   const b = new DatabaseSync(':memory:'), pedidos = [];
   b.exec(`CREATE TABLE manitinha_pessoas (id TEXT, phone TEXT, dono INTEGER); INSERT INTO manitinha_pessoas VALUES ('p1', 'x', 1), ('p2', 'y', 0);
     CREATE TABLE manitinha_lembrancas (id TEXT, pessoa TEXT, tipo TEXT DEFAULT 'fato', texto TEXT, aconteceu_em TEXT DEFAULT '2026-12-28T12:00:00Z', quem TEXT DEFAULT 'disse', importancia INTEGER DEFAULT 3, situacao TEXT DEFAULT 'valendo', origem TEXT DEFAULT 'privado', origem_id TEXT, usos INTEGER DEFAULT 0, usada_em TEXT);
-    CREATE TABLE manitinha_diario (id TEXT, texto TEXT); CREATE TABLE manitinha_sobre_ele (id TEXT, texto TEXT);
+    CREATE TABLE manitinha_diario (id TEXT, texto TEXT); CREATE TABLE manitinha_sobre_ele (id TEXT, texto TEXT); CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE manitinha_resumos (phone TEXT, tipo TEXT, dia TEXT, texto TEXT); CREATE TABLE manitinha_periodos (phone TEXT, tipo TEXT, dia TEXT, texto TEXT, momentos TEXT DEFAULT '[]');
     CREATE TABLE manitinha_trechos (id TEXT, pessoa TEXT, de_ts INTEGER, de_id TEXT, ate_ts INTEGER, ate_id TEXT);
     CREATE TABLE manitinha_vetores (id TEXT, pessoa TEXT, fonte TEXT, fonte_id TEXT);

@@ -31,6 +31,7 @@ import { CAMPO_DISCRETA, COMO_DESCONFIAR, comTranca, fecharConversa, lerDiscreta
 import { arquivosParaMandar, guardarFotosDoDrive } from './manitinha-drive.js';
 import { comParte } from './manitinha-partes.js';
 import { parteLigada } from './manitinha-sim.js';
+import { CAMPOS_DE_APRENDER, comImpressoes, COMO_APRENDER, COMO_CONFIRMAR_ANTES, COMO_CONVERSAR, lerEsquecer, mensagensEsquecidas } from './manitinha-aprender.js';
 import { memoriaArrumada } from './manitinha-lembrancas.js';
 import { gatilhosPeloSentido } from './manitinha-sentido.js';
 import { arrumarPortugues, ESCRITA } from './portugues.js';
@@ -168,11 +169,11 @@ async function diarioDeVoces(db, agora) {
   // O trabalho agora tem resumo proprio: aqui vao os momentos mais novos que cabem. Os outros voltam pelos gatilhos e pela busca.
   let letras = 0;
   const novos = (recentes.results || []).filter((p, i) => !poucos || i < 8 || p.criado_em > umDia).filter(p => (letras += p.texto.length) <= DIARIO_LETRAS), ditos = elogios.results || [];
-  const antigos = poucos || !novos.length ? [] : (await db.prepare("SELECT texto, criado_em FROM manitinha_diario WHERE tipo = 'momento' AND criado_em < ? ORDER BY RANDOM() LIMIT 6").bind(novos.at(-1).criado_em).all()).results || [];
+  const antigos = poucos || !novos.length ? [] : (await db.prepare("SELECT id, texto, criado_em FROM manitinha_diario WHERE tipo = 'momento' AND criado_em < ? ORDER BY RANDOM() LIMIT 6").bind(novos.at(-1).criado_em).all()).results || [];
   return {
     carinho: carinhoDe(ditos, agora),
     ultimos_elogios_dele: ditos.slice(0, 5).map(e => ({ dia: paraLocal(Date.parse(e.em)).slice(0, 10), o_que_ele_disse: e.texto })),
-    diario_de_voces: [...novos, ...antigos].map(p => ({ dia: paraLocal(Date.parse(p.criado_em)).slice(0, 10), o_que_viveram: p.texto })),
+    diario_de_voces: [...novos, ...antigos].map(p => ({ id: p.id, dia: paraLocal(Date.parse(p.criado_em)).slice(0, 10), o_que_viveram: p.texto })),
   };
 }
 
@@ -347,11 +348,14 @@ async function lerPedido(env, args) {
     pedido.do_dono && !iniciativa ? acabouDeAcordar(db, pedido).catch(e => { console.error('[despertar]', e?.message); return null; }) : null,
     pedido.do_dono ? lerDiscreta(db) : null, // Sem captura de erro: na duvida, nao abre.
   ]);
-  const arrumada = pedido.do_dono ? await comParte(db, 'arrumada', 'dono', () => memoriaArrumada(db, guardado.o_que_sei_dele || [], config?.privado), null) : null;
+  const [aprende, conversa2] = pedido.do_dono ? await Promise.all([parteLigada(db, 'aprender'), parteLigada(db, 'conversar')]) : [false, false];
+  const arrumada = pedido.do_dono ? await comParte(db, 'arrumada', 'dono', () => memoriaArrumada(db, guardado.o_que_sei_dele || [], config?.privado, { perdeForca: aprende }), null) : null;
+  const sabe = aprende ? await comParte(db, 'aprender', 'dono', () => comImpressoes(db, arrumada?.o_que_sei_dele || guardado.o_que_sei_dele || [], id, { oferece: !iniciativa && !discreta }), null) : null;
+  const esquecidas = await mensagensEsquecidas(db);
   const temPix = Boolean(chavePix);
   const nome = String(contato?.nome || '').trim();
   // Discreta: o que os dois conversaram antes nao vai.
-  const mensagens = (achadas.results || []).filter(m => !discreta || m.timestamp >= discreta.desde).reverse();
+  const mensagens = (achadas.results || []).filter(m => !discreta || m.timestamp >= discreta.desde).filter(m => !esquecidas.has(`${pedido.phone}|${m.id}`)).reverse();
   const leituras = new Map((lidas.results || []).map(l => [l.id, l]));
   const porId = new Map(mensagens.map(m => [m.id, m]));
   // O mesmo corte do CRM: depois da ultima resposta dela e dentro de uma hora.
@@ -447,7 +451,7 @@ async function lerPedido(env, args) {
       escrita: ESCRITA,
       ...(pedido.do_dono ? { de_quem_voce_e: SO_DELE } : {}),
       ...(voz ? { sua_voz: voz } : {}),
-      ...(pedido.do_dono && !iniciativa ? { confira: CONFIRA, como_conhecer: COMO_CONHECER, como_desconfiar: COMO_DESCONFIAR, ...tempoSemEle(mensagens, novas) } : {}),
+      ...(pedido.do_dono && !iniciativa ? { confira: CONFIRA, como_conhecer: sabe ? COMO_CONHECER.replace(COMO_CONFIRMAR_ANTES, '') + COMO_APRENDER : COMO_CONHECER, ...(conversa2 ? { como_lembrar: COMO_CONVERSAR } : {}), ...(sabe?.pode_confirmar ? { pode_confirmar: sabe.pode_confirmar } : {}), como_desconfiar: COMO_DESCONFIAR, ...tempoSemEle(mensagens, novas) } : {}),
       ...(pedido.do_dono && !iniciativa && pediuParaGravar(novas.flatMap(m => [m.body, json(m.media)?.tipo === 'audio' ? leituras.get(m.id)?.texto : ''])) ? { pediu_para_gravar: ORIENTACAO } : {}),
       ...citadas,
       ...(iniciativa ? { iniciativa } : {}),
@@ -465,6 +469,7 @@ async function lerPedido(env, args) {
       ...(temPix ? { pode_mandar_pix: 'O padrão é o link, que aceita Pix e cartão. Se a pessoa só perguntar se pode ser por Pix, diga que pelo link dá. Se ela não conseguiu pagar (deu erro, não abre, travou, mandou print do erro) ou não quer usar o link: entenda o que houve e resolva você, na hora, sem pedir para tentar de novo. Use passar_para_o_thiago com mandar_pix. Em texto, com as suas palavras e falando do que ela contou, diga que vai mandar o Pix do Thiago num QR Code para ela pagar direto por ele. O sistema manda o cartão com o QR Code e o valor e, na mensagem seguinte, o código para copiar. Nunca escreva a chave nem o valor.' } : {}),
       ...guardado,
       ...(arrumada ? { o_que_sei_dele: arrumada.o_que_sei_dele, como_usar_o_que_sei: arrumada.como_usar_o_que_sei } : {}),
+      ...(sabe ? { o_que_sei_dele: sabe.lista } : {}),
       seu_cerebro: cerebro,
       ...lembrado,
       ...(album ? { seu_album: album } : {}),
@@ -574,7 +579,8 @@ async function responder(env, args) {
   const doDespertar = await lerDespertar(db, pedido, args, { calada });
   const memoria = calada ? null : await lerMemoria(env, args, doDono);
   const daNoite = doDono && !calada ? await lerDoDono(db, args) : null;
-  const lembrancas = { ...memoria, ...daNoite?.campos, ...gravada?.campos }, recibo = [gravada?.recibo, memoria?.recibo, daNoite?.recibo].filter(Boolean).join('\n');
+  const esquecer = doDono && !calada ? await lerEsquecer(db, args, pedido) : null;
+  const lembrancas = { ...memoria, ...daNoite?.campos, ...gravada?.campos, ...esquecer?.campos }, recibo = [esquecer?.recibo, gravada?.recibo, memoria?.recibo, daNoite?.recibo].filter(Boolean).join('\n');
   delete lembrancas.recibo;
   const comRecibo = t => (recibo ? `${t}\n\n${recibo}` : t);
   const texto = pix ? `${frase}\n\n${pix}` : previa ? `${comRecibo(escrito)}\n\n${previa}` : comRecibo(escrito);
@@ -662,6 +668,7 @@ export const MANITINHA_TOOLS = [
         ...CAMPO_DESPERTAR,
         ...CAMPOS_DE_MEMORIA,
         ...CAMPOS_DA_NOITE,
+        ...CAMPOS_DE_APRENDER,
         ...CAMPO_DE_ATENDIMENTO,
         ...CAMPO_CONHECI,
         ...CAMPO_DISCRETA,

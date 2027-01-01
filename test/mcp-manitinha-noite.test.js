@@ -360,3 +360,48 @@ test('parte ligada: 7 dias, 4 semanas, 3 meses e o ano; desligada, como antes; e
   c.b.prepare("INSERT INTO settings (key, value) VALUES ('manitinha_discreta', '{\"desde\":0}')").run();
   l = (await c.usar('ler_pedido', 1)).json(); assert.equal(l.resumos_dos_meses, undefined); assert.equal(l.resumo_do_ano, undefined);
 });
+
+// Partes "aprender" e "conversar".
+function ambienteDeAprender(partes = { aprender: { dono: true } }) {
+  const c = ambiente();
+  c.b.exec(`CREATE UNIQUE INDEX IF NOT EXISTS settings_chave ON settings (key); CREATE TABLE manitinha_impressoes (sobre_id TEXT, dia TEXT); CREATE TABLE manitinha_mensagens_esquecidas (phone TEXT, mensagem_id TEXT, em TEXT);
+    CREATE TABLE IF NOT EXISTS manitinha_pessoas (id TEXT, phone TEXT, dono INTEGER); CREATE TABLE IF NOT EXISTS manitinha_lembrancas (id TEXT, pessoa TEXT, tipo TEXT, texto TEXT, alcance TEXT, origem TEXT, origem_id TEXT, situacao TEXT DEFAULT 'valendo');
+    INSERT INTO manitinha_pessoas VALUES ('p1', '${DONO}', 1), ('p2', '${CLIENTE}', 0);`);
+  c.b.prepare("INSERT INTO settings (key, value) VALUES ('manitinha_partes', ?)").run(JSON.stringify(partes));
+  c.sei = (id, texto, como = 'percebi', dias = 1) => { c.b.prepare("INSERT INTO manitinha_sobre_ele (id, tipo, texto, como, atualizado_em) VALUES (?, 'gosto', ?, ?, 'x')").run(id, texto, como); for (let i = 0; i < dias; i++) c.b.prepare('INSERT INTO manitinha_impressoes VALUES (?, ?)').run(id, dia(i)); };
+  c.lembranca = (id, origem_id, alcance, pessoa = 'p1') => c.b.prepare("INSERT INTO manitinha_lembrancas (id, pessoa, tipo, texto, alcance, origem, origem_id) VALUES (?, ?, 'fato', 't', ?, 'diario', ?)").run(id, pessoa, alcance, origem_id);
+  return c;
+}
+test('impressao so vira jeito depois de 3 dias, e ela confirma no maximo uma por dia', async () => {
+  const c = ambienteDeAprender(); c.sei('a', 'Gosta de cafe', 'percebi', 3); c.sei('b', 'Prefere audio', 'percebi', 2); c.sei('d', 'Nao gosta de frio', 'percebi', 1); c.sei('e', 'Ama praia', 'disse', 0);
+  c.pedido(1); c.fala(HOJE, '00:00', 'Oi');
+  const l = (await c.usar('ler_pedido', 1)).json(), por = Object.fromEntries(l.o_que_sei_dele.map(x => [x.id, x]));
+  assert.equal(por.a.so_percebi, undefined); assert.equal(por.a.visto_em_dias, 3); assert.equal(por.b.so_percebi, true); assert.equal(por.e.so_percebi, undefined);
+  assert.equal(l.pode_confirmar.id, 'b'); assert.match(l.como_conhecer, /três dias diferentes/); assert.equal(l.como_lembrar, undefined);
+  assert.equal((await c.usar('ler_pedido', 1)).json().pode_confirmar.id, 'b', 'o mesmo pedido, lido de novo');
+  c.b.exec("UPDATE manitinha_pedidos SET texto = 'x'"); c.pedido(2);
+  assert.equal((await c.usar('ler_pedido', 2)).json().pode_confirmar, undefined, 'outra conversa no mesmo dia');
+});
+test('esquecer: o particular espera o sim dele, o resto sai na hora, e de cliente nunca', async () => {
+  const c = ambienteDeAprender(); c.lembranca('l1', 'o1', 'dono'); c.lembranca('l2', 'o2', 'particular'); c.lembranca('l3', 'o3', 'pessoa', 'p2');
+  const base = { acao: 'responder', texto: 'Esqueci.', motivo: '' };
+  c.pedido(1); c.fala(HOJE, '00:00', 'esquece isso');
+  assert.match((await c.usar('responder', 1, { ...base, esquecer_de_vez: ['l3'] })).texto, /não achei/);
+  assert.match((await c.usar('responder', 1, { ...base, esquecer_de_vez: ['o2'] })).texto, /só de vocês dois/);
+  assert.match((await c.usar('responder', 1, { ...base, esquecer_de_vez: ['o2'] })).texto, /só de vocês dois/, 'insistir no mesmo pedido nao vale');
+  assert.equal((await c.usar('responder', 1, { ...base, esquecer_de_vez: ['l1'], mensagens_esquecidas: ['f1'] })).erro, false);
+  assert.deepEqual([c.guardado(1).notas.esquecer_de_vez, c.guardado(1).notas.mensagens_esquecidas], [['l1'], ['f1']]); assert.match(c.guardado(1).texto, /continua no seu WhatsApp/);
+  const ts = Math.floor(Date.now() / 1000);
+  c.b.prepare("UPDATE manitinha_pedidos SET situacao = 'enviada', ultima_ts = ?").run(ts - 50);
+  c.b.prepare("UPDATE settings SET value = json_set(value, '$.ts', ?, '$.ids', json('[\"o2\"]')) WHERE key = 'manitinha_esquecer'").run(ts - 50);
+  c.b.prepare('INSERT INTO whatsapp_messages (phone, timestamp, id, body, from_me) VALUES (?, ?, ?, ?, 0)').run(DONO, ts, 'sim', 'sim');
+  c.pedido(2); assert.equal((await c.usar('responder', 2, { ...base, esquecer_de_vez: ['o2'] })).erro, false);
+  const off = ambienteDeAprender({}); off.lembranca('l1', 'o1', 'dono'); off.pedido(1); assert.match((await off.usar('responder', 1, { ...base, esquecer_de_vez: ['l1'] })).texto, /desligado/);
+});
+test('mensagem esquecida some da leitura, da busca e da releitura da noite; conversar traz o jeito de lembrar', async () => {
+  const c = ambienteDeAprender({ conversar: { dono: true } });
+  c.fala(dia(1), '10:00', 'o jantar secreto de ontem'); c.fala(dia(1), '10:01', 'o site ficou pronto'); c.b.prepare("INSERT INTO manitinha_mensagens_esquecidas VALUES (?, 'f1', 'x')").run(DONO);
+  c.pedido(1); c.fala(HOJE, '00:00', 'Oi'); c.pedido(2, { iniciativa: DO_DIA });
+  const l = await c.usar('ler_pedido', 1); assert.doesNotMatch(l.texto, /jantar secreto/); assert.match(l.texto, /site ficou pronto/); assert.match(l.json().como_lembrar, /semana passada/);
+  assert.doesNotMatch((await c.usar('ler_pedido', 2)).texto, /jantar secreto/); assert.doesNotMatch((await c.usar('buscar_memoria', 1, { procurar: 'jantar' })).texto, /secreto/);
+});

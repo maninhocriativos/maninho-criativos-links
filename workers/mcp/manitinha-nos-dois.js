@@ -12,13 +12,13 @@ const HORA = 36e5;
 // ── o que ela aprende sobre ele ──
 
 export async function sobreEle(db, letras = 7000) {
-  const { results } = await db.prepare('SELECT id, tipo, texto, como, corrigida FROM manitinha_sobre_ele ORDER BY corrigida DESC, atualizado_em DESC LIMIT 300').all();
+  const { results } = await db.prepare("SELECT id, tipo, texto, como, corrigida FROM manitinha_sobre_ele ORDER BY tipo = 'tratamento' DESC, corrigida DESC, atualizado_em DESC LIMIT 300").all();
   let usadas = 0;
   const cabem = (results || []).filter(l => (usadas += l.texto.length + 60) <= letras);
   return cabem.map(l => ({ id: l.id, tipo: l.tipo, o_que: l.texto, ...(l.como === 'percebi' ? { so_percebi: true } : {}), ...(l.corrigida ? { ele_corrigiu: true } : {}) }));
 }
 export const COMO_CONHECER = 'Aprenda o Thiago sozinha, sem ele pedir. Nesta mesma resposta, mande em conheci o que esta conversa mostrou de novo: gosto, rotina, jeito, como decide, como gosta de ser tratado, gente importante, sonho. Use como "disse" quando ele falou e "percebi" quando foi você que notou, com base no que ele escreveu, nunca chute. Mudou algo de o_que_sei_dele: mande com o id e a frase nova. Não era verdade: id e texto vazio. O que está com so_percebi você pode confirmar com ele, de leve, no meio da conversa. Repare também em como ele reage ao seu jeito de conversar: o que fez ele responder mais, o que ele cortou ou achou robótico. Guarde como tratamento e mude já. Use o que sabe no jeito de tratar, sem recitar nem dizer que anotou.';
-export const RELER = '6) conheci: o que este dia ensinou sobre ele que não está em o_que_sei_dele nem em ja_contou: gosto, rotina, jeito, como decide, como gosta de ser tratado, gente importante, sonho. Repare no que ele elogiou, no que cortou, no que repetiu e no que o irritou ou animou. Uma frase por item, que sirva daqui a um ano, com como "disse" ou "percebi". Se um item mudou, mande com o id. Só com base no que ele escreveu ou falou. Nada de saúde, religião, política, senha, documento nem descrição de cena íntima: do clima de vocês, guarde só o jeito que ele prefere (ritmo, tamanho, tom), como tratamento. Se não houve nada, []. ';
+export const RELER = '6) conheci: o que este dia ensinou sobre ele que não está em o_que_sei_dele nem em ja_contou: gosto, rotina, jeito, como decide, como gosta de ser tratado, gente importante, sonho. Repare no que ele elogiou, no que cortou, no que repetiu e no que o irritou ou animou. Uma frase por item, que sirva daqui a um ano, com como "disse" ou "percebi". Se um item mudou, mande com o id. Se um item com so_percebi se repetiu neste dia, mande o id com a mesma frase. Só com base no que ele escreveu ou falou. Nada de saúde, religião, política, senha, documento nem descrição de cena íntima: do clima de vocês, guarde só o jeito que ele prefere (ritmo, tamanho, tom), como tratamento. Se não houve nada, []. ';
 
 const DELICADO = /\b(doen[cç]a|diagn[oó]stic\w*|rem[eé]dio|depress[aã]o|ansiolit\w*|terapia|religi[aã]o|igreja|partido|pol[ií]tic[ao]|votou|elei[cç][aã]o)\b/i;
 /** `calada`: de noite, um item torto sai da lista em vez de derrubar o resumo inteiro. */
