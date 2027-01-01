@@ -31,6 +31,9 @@ export function ondeVoceEsta({ doDono, iniciativa, nome }) {
   };
 }
 
+/** O Thiago ou a equipe escreveu por ultimo e a pessoa ficou sem resposta: ela voltou sozinha (CRM, voltaDaPausa). */
+export const VOLTOU = 'O Thiago ou a equipe estava atendendo esta pessoa, e ela ficou sem resposta. Antes de escrever, leia a conversa inteira e veja o que ele já disse, o que ela perguntou depois e o que ainda falta. Falta algo: siga dali, sem repetir o que ele já respondeu, sem recomeçar o atendimento e sem contradizer o que ele disse. Preço, prazo, desconto ou algo que só ele sabe: passar_para_o_thiago. Não falta nada, ou o assunto é só dos dois: ficar_quieta.';
+
 // ── de quem e cada mensagem ──
 
 const INTERVALO = 4 * 3600;

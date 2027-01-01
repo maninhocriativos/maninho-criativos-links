@@ -39,7 +39,7 @@ import { memoriaArrumada } from './manitinha-lembrancas.js';
 import { gatilhosPeloSentido } from './manitinha-sentido.js';
 import { arrumarPortugues, ESCRITA } from './portugues.js';
 import { cabeFala, faltouFala, juntarFala, seuJeito, suaVoz, vezDaVoz, VOZ_SALVA } from './manitinha-voz.js';
-import { comecoDaConversa, enviadasPeloSistema, ondeVoceEsta, pessoasCitadas } from './manitinha-contexto.js';
+import { comecoDaConversa, enviadasPeloSistema, ondeVoceEsta, pessoasCitadas, VOLTOU } from './manitinha-contexto.js';
 
 const SITUACOES = {
   aguardando_texto: 'aguardando_texto', enviada: 'já respondido', passou_para_mim: 'já passou para o Thiago',
@@ -369,7 +369,7 @@ async function lerPedido(env, args) {
   const leituras = new Map((lidas.results || []).map(l => [l.id, l]));
   const porId = new Map(mensagens.map(m => [m.id, m]));
   // O mesmo corte do CRM: depois da ultima resposta dela e dentro de uma hora.
-  const desde = Math.max(feito?.ts || 0, pedido.ultima_ts - 3600);
+  let desde = Math.max(feito?.ts || 0, pedido.ultima_ts - 3600);
   const nova = m => !m.from_me && m.timestamp > desde;
 
   // A mensagem citada pode ser mais antiga que as 40 ultimas.
@@ -380,6 +380,10 @@ async function lerPedido(env, args) {
   ]);
   antigas.forEach((m, i) => { if (m) porId.set(faltam[i], m); });
 
+  // O que a equipe ja respondeu nao e novo, e o que ficou sem resposta depois dela e, mesmo com mais de uma hora.
+  const daEquipe = pedido.do_dono ? 0 : Math.max(0, ...mensagens.filter(m => m.from_me && !m.autor && !automaticas.has(m.id) && m.timestamp > pedido.ultima_ts - 26 * 3600).map(m => m.timestamp));
+  const voltou = daEquipe > (feito?.ts || 0) && !mensagens.some(m => m.from_me && m.autor && m.timestamp > daEquipe);
+  if (voltou && daEquipe < pedido.ultima_ts) desde = daEquipe;
   const novas = mensagens.filter(nova).reverse();
   const [fotos, citadas] = await Promise.all([
     juntarFotos(env, pedido.phone, [...novas, ...novas.map(n => porId.get(json(n.quoted)?.id))], args.fotos_desde, leituras),
@@ -459,6 +463,7 @@ async function lerPedido(env, args) {
       situacao: 'aguardando_texto',
       quem_escreve: pedido.do_dono ? 'thiago' : 'cliente',
       onde_voce_esta: ondeVoceEsta({ doDono: Boolean(pedido.do_dono), iniciativa, nome }),
+      ...(voltou ? { voltou_da_pausa: VOLTOU } : {}),
       formato: pedido.do_dono ? FORMATO_DONO : FORMATO_CLIENTE,
       escrita: ESCRITA,
       ...(pedido.do_dono ? { de_quem_voce_e: SO_DELE } : {}),

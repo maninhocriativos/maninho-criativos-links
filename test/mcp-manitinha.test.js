@@ -83,6 +83,21 @@ test('ler: 40 últimas mensagens da conversa, sem telefone nem dados de outros',
   assert.equal(JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text).contato, '');
 });
 
+test('voltou da pausa: lê a conversa antes, e só o que ficou sem resposta depois da equipe é novo', async () => {
+  const env = ambiente(), { d } = env.CRM_DB, ler = async () => JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text);
+  d.exec("DELETE FROM whatsapp_messages");
+  const g = d.prepare('INSERT INTO whatsapp_messages (phone, timestamp, id, body, from_me, autor) VALUES (?, ?, ?, ?, ?, ?)');
+  const H = 3600, t0 = 100000;
+  g.run(FONE, t0, 'a', 'Oi, tem novidade?', 0, null); g.run(FONE, t0 + 60, 'b', 'Estou terminando', 1, null); g.run(FONE, t0 + 120, 'c', 'E o prazo?', 0, null); g.run(FONE, t0 + 2 * H, 'e', 'Oi?', 0, null);
+  d.prepare('UPDATE manitinha_pedidos SET ultima_ts = ?').run(t0 + 2 * H);
+  const r = await ler();
+  assert.match(r.voltou_da_pausa, /leia a conversa inteira[\s\S]*ficar_quieta/);
+  assert.deepEqual(r.mensagens.filter(m => m.nova).map(m => m.id), ['c', 'e']);
+  // Ela já falou depois da equipe: é conversa dela, sem o recado.
+  g.run(FONE, t0 + 90, 'd', 'Oi! Vou ver', 1, '{"nome":"Manitinha"}');
+  assert.equal('voltou_da_pausa' in await ler(), false);
+});
+
 test('responder: uma vez, só pedido aberto, e nenhum destinatário é aceito', async () => {
   const env = ambiente();
   const args = { id: ID, acao: 'responder', texto: 'Oi!', motivo: '', phone: '5592900000002', telefone: '5592900000002' };
@@ -532,7 +547,7 @@ test('prova: mesmo formato da conversa real, e nada sai da tabela dela', async t
   d.prepare("INSERT INTO manitinha_provas (id, conversa, situacao) VALUES (?, ?, 'rodando')").run(PROVA, JSON.stringify(conversa));
   const real = JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id: ID })).content[0].text);
   const lida = await chamar(env, 'manitinha_ler_pedido', { id: PROVA }), prova = JSON.parse(lida.content[0].text);
-  for (const k of Object.keys(real)) assert.ok(k in prova || ['pode_mandar_pix', 'gatilhos_de_memoria'].includes(k), k);
+  for (const k of Object.keys(real)) assert.ok(k in prova || ['pode_mandar_pix', 'gatilhos_de_memoria', 'voltou_da_pausa'].includes(k), k);
   for (const k of Object.keys(prova)) assert.ok(k in real || ['pendencias'].includes(k), k);
   assert.deepEqual([prova.informacoes_da_empresa, prova.aviso, prova.cuidados], [real.informacoes_da_empresa, real.aviso, real.cuidados]);
   assert.equal(lida.content.filter(c => c.type === 'image').length, 1);

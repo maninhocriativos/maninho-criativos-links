@@ -7,7 +7,7 @@ import { seuJeito, VOZ_SALVA } from './manitinha-voz.js';
 import { McpError, oneOf, requireText } from './_shared.js';
 import { SENTIMENTOS } from './cerebro.js';
 import { SO_DELE } from './manitinha-blindagem.js';
-import { ondeVoceEsta } from './manitinha-contexto.js';
+import { ondeVoceEsta, VOLTOU } from './manitinha-contexto.js';
 import { ensinamentos } from './manitinha-extras.js';
 import { COMO_ENTENDER, experiencia } from './manitinha-atendimento.js';
 import { regrasAprendidas } from './manitinha-regras.js';
@@ -33,6 +33,7 @@ export async function lerProva(db, prova, textos) {
       situacao: 'aguardando_texto',
       quem_escreve: c.do_dono ? 'thiago' : 'cliente',
       onde_voce_esta: ondeVoceEsta({ doDono: c.do_dono, nome: c.contato }),
+      ...(!c.do_dono && c.mensagens.filter(m => m.de !== 'cliente').at(-1)?.de === 'equipe' ? { voltou_da_pausa: VOLTOU } : {}),
       formato: c.do_dono ? textos.formatoDono : textos.formatoCliente,
       escrita: textos.escrita, ...(c.do_dono ? { de_quem_voce_e: SO_DELE, confira: textos.confira } : {}),
       ...(c.do_dono ? { rotina_dele: { acordar: 'não combinado', dormir: 'não combinado' } } : {

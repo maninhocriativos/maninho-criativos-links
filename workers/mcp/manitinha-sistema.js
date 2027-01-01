@@ -86,7 +86,7 @@ const horarios = v => Array.isArray(v) && v.length === 3 && v.every(h => /^([01]
 export const AJUSTES = {
   manitinha_ligada: ['manitinha', 'ligada', 'Manitinha respondendo o WhatsApp', v => v === false, 'só false: desliga você para todo mundo, e religar é na tela', false],
   manitinha_atende: ['manitinha', 'modo', 'Quem a Manitinha atende', v => ['todas', 'escolhidas'].includes(v), 'todas ou escolhidas', 'escolhidas'],
-  pausa_min: ['manitinha', 'pausaMin', 'Minutos que ela espera quando você entra na conversa', inteiro(10, 1440), 'de 10 a 1440', 120],
+  pausa_min: ['manitinha', 'pausaMin', 'Minutos até ela voltar, quando você entrou na conversa e o cliente ficou sem resposta', inteiro(10, 1440), 'de 10 a 1440', 20],
   aviso_na_pausa_min: ['manitinha', 'avisoNaPausaMin', 'Minutos até te avisar de cliente sem a sua resposta', inteiro(0, 240), 'de 0 a 240; 0 desliga', 20],
   duracao_da_reuniao: ['manitinha', 'reuniaoMin', 'Duração padrão das reuniões, em minutos', inteiro(15, 240), 'de 15 a 240', 30],
   folga_entre_reunioes: ['manitinha', 'reuniaoFolga', 'Minutos livres entre reuniões', inteiro(0, 120), 'de 0 a 120', 15],
