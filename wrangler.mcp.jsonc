@@ -24,6 +24,11 @@
       "binding": "CRM_DB",
       "database_name": "maninhos-gestor-db",
       "database_id": "df68e901-741a-40a1-9489-3656b511fc29"
+    },
+    {
+      "binding": "PROVA_DB",
+      "database_name": "maninho-memoria-prova",
+      "database_id": "ef76f120-3be2-4a80-ad73-8975aea13457"
     }
   ],
   // Arquivos do CRM: so a porta da Manitinha usa, para mostrar as fotos da conversa do pedido.
@@ -40,7 +45,7 @@
   ],
   // Busca por sentido da Manitinha (manitinha-sentido.js). Quem alimenta o indice e o CRM.
   "ai": { "binding": "AI" },
-  "vectorize": [{ "binding": "MEMORIA", "index_name": "maninho-memoria" }],
+  "vectorize": [{ "binding": "MEMORIA", "index_name": "maninho-memoria" }, { "binding": "PROVA_MEMORIA", "index_name": "maninho-memoria-prova" }],
   "vars": {
     "HUB_URL": "https://maninhohub.maninhocriativos.com.br",
     "CRM_URL": "https://crm.maninhocriativos.com.br",
