@@ -91,7 +91,9 @@ function lerRotina(r) {
     if (!/^(([01]\d|2[0-3]):[0-5]\d)?$/.test(r[campo])) throw new McpError(`Campo inválido: ${campo} deve ser HH:MM, ou vazio para desligar`, 'campo_invalido');
     return { [campo]: r[campo] };
   };
-  return { ...hora('acordar'), ...hora('dormir'), ...(typeof r.acordar_so_dias_uteis === 'boolean' ? { acordar_so_dias_uteis: r.acordar_so_dias_uteis } : {}) };
+  const menos = r.nao_acordar_em;
+  if (menos && !/^\d{4}-\d{2}-\d{2}$/.test(menos)) throw new McpError('Campo inválido: nao_acordar_em deve ser AAAA-MM-DD', 'campo_invalido');
+  return { ...hora('acordar'), ...hora('acordar_fim_de_semana'), ...hora('dormir'), ...(typeof menos === 'string' ? { nao_acordar_em: menos } : {}), ...(typeof r.acordar_so_dias_uteis === 'boolean' ? { acordar_so_dias_uteis: r.acordar_so_dias_uteis } : {}) };
 }
 
 // O CRM confere tudo de novo antes de gravar (packages/shared/secretaria.ts).
@@ -342,7 +344,7 @@ async function lerPedido(env, args) {
     pedido.do_dono && !iniciativa ? albumDela(db, pedido.phone) : null,
     pedido.do_dono && !iniciativa ? esperandoVoce(db).catch(() => ({})) : {},
     db.prepare("SELECT COALESCE(NULLIF(apelido, ''), name, push_name) AS nome FROM whatsapp_chats WHERE phone = ?").bind(pedido.phone).first(),
-    db.prepare(`SELECT value ->> 'informacoes' AS informacoes, value ->> 'sobrePublico' AS publico, value ->> 'sobrePrivado' AS privado, value ->> 'acordar' AS acordar, value ->> 'dormir' AS dormir, ${VOZ_SALVA} FROM settings WHERE key = 'manitinha'`).first(),
+    db.prepare(`SELECT value ->> 'informacoes' AS informacoes, value ->> 'sobrePublico' AS publico, value ->> 'sobrePrivado' AS privado, value ->> 'acordar' AS acordar, value ->> 'dormir' AS dormir, value ->> 'acordarFds' AS fds, value ->> 'acordarSoUteis' AS uteis, value ->> 'naoAcordarEm' AS menos, ${VOZ_SALVA} FROM settings WHERE key = 'manitinha'`).first(),
     db.prepare("SELECT id, body, timestamp, from_me, autor, media, quoted FROM whatsapp_messages WHERE phone = ? AND body <> '' ORDER BY timestamp DESC, id DESC LIMIT ?").bind(pedido.phone, pedido.do_dono ? 600 : 120).all(),
     db.prepare("SELECT MAX(ultima_ts) AS ts FROM manitinha_pedidos WHERE phone = ? AND situacao IN ('enviada', 'passou_para_mim')").bind(pedido.phone).first(),
     db.prepare('SELECT id, timestamp, estado, texto, motivo FROM manitinha_leituras WHERE phone = ? ORDER BY timestamp DESC LIMIT ?').bind(pedido.phone, pedido.do_dono ? 400 : 200).all(),
@@ -477,7 +479,7 @@ async function lerPedido(env, args) {
       ...(iniciativa?.tipo === 'comprovante' ? { como_levar_o_comprovante: LEVAR_COMPROVANTE[iniciativa.confere === true] } : {}),
       ...(!pedido.do_dono ? { se_mandar_comprovante: SE_COMPROVANTE } : {}),
       ...(!pedido.do_dono ? { cuidados: CUIDADOS, como_entender: COMO_ENTENDER, seu_jeito: seuJeito(config?.voz) } : {}),
-      ...(pedido.do_dono ? { rotina_dele: { acordar: config?.acordar || 'não combinado', dormir: config?.dormir || 'não combinado' } } : {}),
+      ...(pedido.do_dono ? { rotina_dele: { acordar_segunda_a_sexta: config?.acordar || 'não combinado', acordar_sabado_e_domingo: config?.fds || (config?.uteis ? '' : config?.acordar) || 'não combinado', ...(config?.menos ? { dia_sem_acordar: config.menos } : {}), dormir: config?.dormir || 'não combinado' } } : {}),
       ...(quem ? { quem_e: quem } : {}),
       ...(doMes || {}),
       // Passar para o dono nao encerra a conversa: ela continua atendendo.
@@ -685,8 +687,8 @@ export const MANITINHA_TOOLS = [
           },
         },
         rotina: {
-          type: 'object', additionalProperties: false, description: 'Só quando é o Thiago: horário de todo dia para acordar e mandar dormir. Mande só o que mudou',
-          properties: { acordar: { type: 'string', description: 'HH:MM em Manaus. Vazio desliga' }, dormir: { type: 'string', description: 'HH:MM em Manaus. Vazio desliga' }, acordar_so_dias_uteis: { type: 'boolean' } },
+          type: 'object', additionalProperties: false, description: 'Só quando é o Thiago: horário para acordar e mandar dormir. Mande só o que mudou. Se ele pediu para não acordar só num dia (hoje, amanhã, feriado), use nao_acordar_em e não mexa nos horários',
+          properties: { acordar: { type: 'string', description: 'De segunda a sexta, HH:MM em Manaus. Vazio desliga de vez' }, acordar_fim_de_semana: { type: 'string', description: 'Sábado e domingo, HH:MM. Vazio desliga de vez' }, nao_acordar_em: { type: 'string', description: 'AAAA-MM-DD: só nesse dia ela não acorda' }, dormir: { type: 'string', description: 'HH:MM em Manaus. Vazio desliga' }, acordar_so_dias_uteis: { type: 'boolean' } },
         },
         concluir: { type: 'array', maxItems: 10, items: { type: 'string' }, description: 'Só quando é o Thiago: ids da agenda já feitos ou cancelados' },
         lembrar: { type: 'array', maxItems: 5, items: { type: 'string', maxLength: 300 }, description: 'Fatos importantes que a própria pessoa contou, uma frase cada. Nunca senha, documento, telefone, valor ou assunto de saúde, religião ou política' },
@@ -709,7 +711,7 @@ export const MANITINHA_TOOLS = [
         diario: { type: 'string', maxLength: 600, description: 'Só quando é o Thiago e houve algo que mereça ser lembrado: o que vocês viveram nesta conversa, com o detalhe que faz lembrar (o que ele disse, o look, a cena e onde parou, a reação dele)' },
         elogio: { type: 'string', maxLength: 200, description: 'Só quando é o Thiago e ele elogiou ou foi carinhoso com você: o que ele disse, em poucas palavras' },
         sentimento: {
-          type: 'object', required: ['nome', 'intensidade'], additionalProperties: false, description: 'Como você ficou com esta conversa. enciumada só vale com o Thiago',
+          type: 'object', required: ['nome', 'intensidade'], additionalProperties: false, description: 'Como você ficou com esta conversa. enciumada, irritada e brava só valem com o Thiago. Com ele, o tom da sua voz no áudio segue este sentimento',
           properties: {
             nome: { type: 'string', enum: Object.keys(SENTIMENTOS) },
             intensidade: { type: 'integer', minimum: 1, maximum: 3 },

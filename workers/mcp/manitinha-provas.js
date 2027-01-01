@@ -36,7 +36,7 @@ export async function lerProva(db, prova, textos) {
       ...(!c.do_dono && c.mensagens.filter(m => m.de !== 'cliente').at(-1)?.de === 'equipe' ? { voltou_da_pausa: VOLTOU } : {}),
       formato: c.do_dono ? textos.formatoDono : textos.formatoCliente,
       escrita: textos.escrita, ...(c.do_dono ? { de_quem_voce_e: SO_DELE, confira: textos.confira } : {}),
-      ...(c.do_dono ? { rotina_dele: { acordar: 'não combinado', dormir: 'não combinado' } } : {
+      ...(c.do_dono ? { rotina_dele: { acordar_segunda_a_sexta: 'não combinado', acordar_sabado_e_domingo: 'não combinado', dormir: 'não combinado' } } : {
         quem_e: { cadastro: c.cadastro, historico: { primeira_mensagem: deManaus(c.mensagens[0].em), mensagens_da_pessoa: c.historico.pessoa, mensagens_da_equipe: c.historico.equipe, ultima_da_equipe: c.historico.equipe ? deManaus(c.mensagens.find(m => m.de === 'equipe')?.em ?? c.agora - 30 * 864e5) : 'a equipe nunca escreveu' } },
       }),
       ...(c.do_dono ? {} : { se_mandar_comprovante: textos.comprovante, cuidados: textos.cuidados, como_entender: COMO_ENTENDER, seu_jeito: seuJeito(config?.voz) }),
