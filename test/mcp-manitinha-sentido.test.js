@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 
 import { acharPeloSentido, gatilhosPeloSentido, haQuanto, juntarPorPosicao, mostrar, naoPrecisa, periodoCitado } from '../workers/mcp/manitinha-sentido.js';
+import { gatilhosDoCliente } from '../workers/mcp/manitinha-clientes.js';
 import { LugarErrado } from '../workers/mcp/manitinha-partes.js';
 
 const AGORA = Date.parse('2027-01-01T18:00:00Z'), DONO = '559200000009', TS = Date.parse('2026-12-20T15:00:00Z') / 1000;
@@ -12,7 +13,7 @@ const dia = ([a, b]) => [a, b].map(t => new Date((t - 4 * 3600) * 1000).toISOStr
 function ambiente(achados = [], noPeriodo = [], perguntas = []) {
   const b = new DatabaseSync(':memory:'), pedidos = [];
   b.exec(`CREATE TABLE manitinha_pessoas (id TEXT, phone TEXT, dono INTEGER); INSERT INTO manitinha_pessoas VALUES ('p1', 'x', 1), ('p2', 'y', 0);
-    CREATE TABLE manitinha_lembrancas (id TEXT, pessoa TEXT, tipo TEXT DEFAULT 'fato', texto TEXT, aconteceu_em TEXT DEFAULT '2026-12-28T12:00:00Z', quem TEXT DEFAULT 'disse', importancia INTEGER DEFAULT 3, situacao TEXT DEFAULT 'valendo', origem TEXT DEFAULT 'privado', origem_id TEXT, usos INTEGER DEFAULT 0, usada_em TEXT);
+    CREATE TABLE manitinha_lembrancas (id TEXT, pessoa TEXT, tipo TEXT DEFAULT 'fato', texto TEXT, aconteceu_em TEXT DEFAULT '2026-12-28T12:00:00Z', quem TEXT DEFAULT 'disse', importancia INTEGER DEFAULT 3, situacao TEXT DEFAULT 'valendo', origem TEXT DEFAULT 'privado', origem_id TEXT, usos INTEGER DEFAULT 0, usada_em TEXT, alcance TEXT DEFAULT 'dono');
     CREATE TABLE manitinha_diario (id TEXT, texto TEXT); CREATE TABLE manitinha_sobre_ele (id TEXT, texto TEXT); CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE manitinha_resumos (phone TEXT, tipo TEXT, dia TEXT, texto TEXT); CREATE TABLE manitinha_periodos (phone TEXT, tipo TEXT, dia TEXT, texto TEXT, momentos TEXT DEFAULT '[]');
     CREATE TABLE manitinha_trechos (id TEXT, pessoa TEXT, de_ts INTEGER, de_id TEXT, ate_ts INTEGER, ate_id TEXT);
@@ -34,10 +35,10 @@ test('acha com outras palavras, tira a fraca, a trocada e a esquecida, e diz qua
   assert.deepEqual(mostrar(r), [{ dia: '2026-12-28', ha_quanto_tempo: 'há 4 dias', o_que: 'O aniversario da esposa e em dezembro' }]);
 });
 
-test('lembranca de outra pessoa nunca sai, e isso desliga a parte; cliente nao usa esta busca', async () => {
+test('lembranca de outra pessoa nunca sai, e isso desliga a parte; cliente nao pede a de outra pessoa', async () => {
   const a = ambiente([nota('x', 0.9)]); a.por('x', 'De cliente', { pessoa: 'p2' });
   await assert.rejects(a.achar('qualquer coisa importante'), LugarErrado);
-  await assert.rejects(acharPeloSentido(a.env, { do_dono: 0, phone: 'z' }, 'oi', {}), LugarErrado);
+  await assert.rejects(acharPeloSentido(a.env, { do_dono: 0, phone: 'z' }, 'oi', { de: 'y' }), LugarErrado);
 });
 
 test('nada combina: nao entrega nada, e a leitura fica com o de sempre', async () => {
@@ -110,4 +111,23 @@ test('falou do mes ou do ano: o resumo daquele periodo vem primeiro, com o que m
   assert.equal(mes[0].e_o_mes_de, '2026-12'); assert.match(mes[0].resumo, /Fechou o site Marcou: 2026-12-20 Primeira venda/);
   const ano = mostrar(await a.achar('como foi aquilo?', { periodo: periodoCitado('ano passado', AGORA) }));
   assert.equal(ano[0].e_o_ano_de, '2026'); assert.doesNotMatch(JSON.stringify([mes, ano]), /OUTRA PESSOA/);
+});
+
+test('cliente: so o que e dele, ate 8 e 2400 letras; lembranca do dono na conversa dele desliga a parte', async () => {
+  const a = ambiente([nota('c1', 0.7), nota('c2', 0.66)]);
+  a.por('c1', 'Pediu o cardápio em azul', { pessoa: 'p2', alcance: 'pessoa', quem: 'disse' }); a.por('c2', 'Logotipo entregue em novembro', { pessoa: 'p2', alcance: 'pessoa', quem: 'equipe' });
+  a.por('d1', 'Gosta de cafe e de cardapio azul', { pessoa: 'p1' });
+  a.b.exec("INSERT INTO manitinha_periodos (phone, tipo, dia, texto) VALUES ('x', 'mes', '2026-12-01', 'Mes do dono: cardapio azul'), ('y', 'mes', '2026-12-01', 'Mes do cliente: cardapio azul')");
+  const env = { ...a.env, MEMORIA: { query: async (_v, o) => { assert.equal(o.namespace, 'p2'); return { matches: o.filter.tipo.$eq ? [] : [nota('c1', 0.7), nota('c2', 0.66)] }; } } };
+  const pedido = { do_dono: 0, phone: 'y' }, r = await gatilhosDoCliente(env, pedido, ['lembra do cardapio azul em dezembro?'], [], { gatilhos_de_memoria: { da_ficha: [1], de_conversas_antigas: [2] } }, { agora: AGORA });
+  const t = JSON.stringify(r); assert.match(t, /cardápio em azul/); assert.match(t, /Mes do cliente/); assert.doesNotMatch(t, /cafe|Mes do dono|de_conversas_antigas/); assert.ok(r.gatilhos_de_memoria.da_ficha);
+  assert.deepEqual(r.gatilhos_de_memoria.lembrancas.filter(l => l.quem_disse).map(l => l.quem_disse).sort(), ['cliente', 'thiago_ou_equipe']);
+  // O dono procura na memoria de uma pessoa: so a dela.
+  assert.doesNotMatch(JSON.stringify(await acharPeloSentido(env, { do_dono: 1, phone: 'x' }, 'cardapio azul', { de: 'y', agora: AGORA })), /cafe|Mes do dono/);
+  assert.deepEqual(await acharPeloSentido(env, { do_dono: 0, phone: 'novo' }, 'cardapio azul', {}), [], 'gente nova');
+  for (let i = 0; i < 20; i++) a.por(`m${i}`, `Pedido ${i} ${'de cartaz grande '.repeat(20)}`, { pessoa: 'p2', alcance: 'pessoa' });
+  const muitas = { ...env, MEMORIA: { query: async (_v, o) => ({ matches: o.filter.tipo.$eq ? [] : [...Array(20).keys()].map(i => nota(`m${i}`, 0.8)) }) } };
+  const l = await acharPeloSentido(muitas, pedido, 'cartaz', { agora: AGORA }); assert.ok(l.length <= 8 && l.reduce((s, x) => s + x.texto.length, 0) <= 2400, String(l.length));
+  a.b.exec("UPDATE manitinha_lembrancas SET alcance = 'dono' WHERE id = 'c1'");
+  await assert.rejects(acharPeloSentido(env, pedido, 'cardapio azul', { agora: AGORA }), LugarErrado);
 });

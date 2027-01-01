@@ -405,3 +405,20 @@ test('mensagem esquecida some da leitura, da busca e da releitura da noite; conv
   const l = await c.usar('ler_pedido', 1); assert.doesNotMatch(l.texto, /jantar secreto/); assert.match(l.texto, /site ficou pronto/); assert.match(l.json().como_lembrar, /semana passada/);
   assert.doesNotMatch((await c.usar('ler_pedido', 2)).texto, /jantar secreto/); assert.doesNotMatch((await c.usar('buscar_memoria', 1, { procurar: 'jantar' })).texto, /secreto/);
 });
+
+test('resumo do cliente: le so a conversa dele naquele mes, recusa numero inventado; com a parte ligada, so ele recebe', async () => {
+  const c = ambienteDeAprender({ clientes: { clientes: true } });
+  c.b.exec("CREATE TABLE IF NOT EXISTS manitinha_periodos (phone TEXT, tipo TEXT, dia TEXT, texto TEXT, momentos TEXT DEFAULT '[]')");
+  const diz = (phone, quando, body, de = 0) => c.b.prepare('INSERT INTO whatsapp_messages (phone, timestamp, id, body, from_me) VALUES (?, ?, ?, ?, ?)').run(phone, Date.parse(quando) / 1000, quando + phone, body, de);
+  diz(CLIENTE, '2026-11-30T12:00:00-04:00', 'assunto de novembro'); diz(CLIENTE, '2026-12-05T12:00:00-04:00', 'Quero o cartaz por 250'); diz(CLIENTE, '2026-12-05T12:01:00-04:00', 'Fechado', 1); diz(DONO, '2026-12-05T13:00:00-04:00', 'segredo do dono');
+  c.pedido(1, { iniciativa: { tipo: 'resumo_do_cliente', dia: '2026-12-01', telefone: CLIENTE } });
+  const l = await c.usar('ler_pedido', 1); assert.match(l.texto, /cartaz por 250/); assert.match(l.texto, /equipe: Fechado/); assert.doesNotMatch(l.texto, /novembro"|assunto de novembro|segredo/);
+  const entrega = resumo_do_dia => c.usar('responder', 1, { acao: 'ficar_quieta', texto: '', motivo: '', resumo_do_dia });
+  assert.match((await entrega('Pediu um cartaz por 999 reais.')).texto, /999/);
+  assert.equal((await entrega('Pediu um cartaz e a equipe fechou por 250.')).erro, false);
+  c.b.exec(`INSERT INTO manitinha_periodos (phone, tipo, dia, texto) VALUES ('${CLIENTE}', 'mes', '2026-12-01', 'Cartaz fechado.'), ('${DONO}', 'mes', '2026-12-01', 'Mes dele.')`);
+  c.b.prepare('UPDATE manitinha_pedidos SET do_dono = 0, phone = ?, iniciativa = NULL, texto = NULL, situacao = ?').run(CLIENTE, 'aguardando_texto');
+  const ver = (await c.usar('ler_pedido', 1)).json(); assert.deepEqual(ver.resumos_dos_meses, [{ mes: 'dezembro de 2026', resumo: 'Cartaz fechado.' }]); assert.match(ver.como_lembrar, /Não puxe assunto antigo/);
+  c.b.exec("UPDATE settings SET value = '{}' WHERE key = 'manitinha_partes'");
+  const off = (await c.usar('ler_pedido', 1)).json(); assert.equal(off.como_lembrar, undefined); assert.equal(off.resumos_dos_meses, undefined);
+});

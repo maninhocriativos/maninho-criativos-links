@@ -13,6 +13,7 @@ import { conferirFerramenta } from './permissoes.js';
 import { nomeLimpo } from './portugues.js';
 import { guardadoParaBusca } from './manitinha-noite.js';
 import { mensagensEsquecidas } from './manitinha-aprender.js';
+import { doCliente } from './manitinha-clientes.js';
 import { READ_TOOLS } from './tools-read.js';
 
 export const TIPOS = { combinado: 'Combinado', decisao: 'Decisão', preferencia: 'Preferência', pedido: 'Pedido dele', fato: 'Sobre a pessoa' };
@@ -157,8 +158,9 @@ async function buscar(env, pedido, args) {
   ).bind(phone, desde ?? 0, ate ?? 99999999999).first())?.n || 0 : 0;
   const deQuem = m => (!m.from_me ? (m.phone === pedido.phone && pedido.do_dono ? 'thiago' : 'cliente') : m.autor ? 'manitinha' : 'thiago_ou_equipe');
   const geral = pedido.do_dono && !phone;
-  // Pelo sentido, so na memoria dos dois. Cliente indicado por telefone continua so por palavra.
-  const peloSentido = geral ? await comParte(db, 'sentido', 'dono', async () => mostrar(await acharPeloSentido(env, pedido, pedida, { periodo: desde || ate ? [desde ?? 0, ate ?? 99999999999] : periodoCitado(pedida) }), true), []) : [];
+  const peloSentido = geral ? await comParte(db, 'sentido', 'dono', async () => mostrar(await acharPeloSentido(env, pedido, pedida, { periodo: desde || ate ? [desde ?? 0, ate ?? 99999999999] : periodoCitado(pedida) }), true), [])
+    // Uma pessoa so: a do pedido ou, a pedido dele, a que ele indicou.
+    : await comParte(db, 'clientes', 'clientes', async () => doCliente(await acharPeloSentido(env, pedido, pedida, { de: pedido.do_dono ? phone : '', periodo: desde || ate ? [desde ?? 0, ate ?? 99999999999] : periodoCitado(pedida) })), []);
   const nada = !achadas.length && !ficha.length && !pend.length && !momentos.length && !resumos.length && !assuntos.length && !gravadas.length && !peloSentido.length;
   return JSON.stringify({
     procurei_por: palavras.join(' + '), ...(nome ? { na_conversa_de: nome } : {}),

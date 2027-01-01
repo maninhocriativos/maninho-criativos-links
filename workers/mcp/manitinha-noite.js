@@ -21,7 +21,7 @@ const inicioDo = dia => Date.parse(`${dia}T04:00:00Z`);
 const br = d => d.split('-').reverse().join('/');
 const todos = p => p.then(r => r.results || []).catch(e => { console.error('[memoria]', e?.message); return []; });
 
-export const SILENCIOSAS = ['resumo_do_dia', 'resumo_da_semana', 'resumo_do_mes', 'resumo_do_ano', 'prova_de_memoria', 'aprender_com_cliente'];
+export const SILENCIOSAS = ['resumo_do_dia', 'resumo_da_semana', 'resumo_do_mes', 'resumo_do_ano', 'resumo_do_cliente', 'prova_de_memoria', 'aprender_com_cliente'];
 export const ehSilenciosa = iniciativa => SILENCIOSAS.includes((typeof iniciativa === 'string' ? json(iniciativa) : iniciativa)?.tipo);
 const CABE = { conversa: 45000, resumos: 12000, assuntos: 5000, antigo: 450, feito: 40, atendimentos: 5 };
 

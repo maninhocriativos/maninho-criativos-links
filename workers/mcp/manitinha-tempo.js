@@ -2,6 +2,8 @@
 // conferencia de que nada foi inventado, e o que entra na leitura do dono. Quem pede, guarda e refaz quando ele corrige um
 // dia e o CRM (_lib/memoria.ts). Tudo preso ao telefone do pedido.
 
+import { COMO_RESUMIR_O_CLIENTE, fontesDoCliente, RESUMO_DO_CLIENTE } from './manitinha-clientes.js';
+
 const DIA = 864e5;
 const json = t => { try { return t ? JSON.parse(t) : null; } catch { return null; } };
 const todos = p => p.then(r => r.results || []).catch(e => { console.error('[tempo]', e?.message); return []; });
@@ -11,12 +13,13 @@ const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julh
 const nomeDoMes = dia => `${MESES[Number(dia.slice(5, 7)) - 1]} de ${dia.slice(0, 4)}`;
 const fimDoMes = dia => new Date(Date.UTC(Number(dia.slice(0, 4)), Number(dia.slice(5, 7)), 0, 12)).toISOString().slice(0, 10);
 
-export const TEMPO = { resumo_da_semana: 900, resumo_do_mes: 1200, resumo_do_ano: 2000 };
+export const TEMPO = { resumo_da_semana: 900, resumo_do_mes: 1200, resumo_do_ano: 2000, resumo_do_cliente: RESUMO_DO_CLIENTE };
 const SEM_FONTE = 'Toda frase precisa vir do que está aqui: o que não tem de onde saiu, fica de fora. Copie nomes, valores e datas como estão, não some nem calcule. Como ele estava, só se ele disse. Nada íntimo, nenhum documento, telefone ou senha. ';
 const INTERNO = 'Trabalho interno: ninguém escreveu e nada será enviado. ', COMO = 'Chame manitinha_responder uma vez, com ficar_quieta, texto vazio e resumo_do_dia com o texto, ';
 export const COMO_JUNTAR = {
   resumo_da_semana: `${INTERNO}Junte estes dias em um resumo da semana do Thiago. ${COMO}de até 900 letras: o que aconteceu, o que ele decidiu, o que ficou aberto e como ele estava. ${SEM_FONTE}`,
   resumo_do_mes: `${INTERNO}Escreva o resumo de um mês do Thiago, a partir das semanas, dos dias soltos e das lembranças do mês. ${COMO}de até 1200 letras: os assuntos do mês e como cada um terminou, decisões, valores e o que ficou aberto. Preencha também momentos_marcantes, de 1 a 10: dia e uma frase do que ele vai querer lembrar daqui a um ano. ${SEM_FONTE}`,
+  resumo_do_cliente: COMO_RESUMIR_O_CLIENTE,
   resumo_do_ano: `${INTERNO}Escreva o resumo de um ano do Thiago, a partir dos meses e dos momentos marcantes. ${COMO}de até 2000 letras: o que marcou, o que mudou, o que ele decidiu e o que passou para o ano seguinte. Se faltam meses, diga de quando a quando vai. ${SEM_FONTE}`,
 };
 const DO_PASSADO = 'Nesta semana vocês dois ainda não conversavam como hoje: o resumo sai das conversas de trabalho dele com os clientes. Conte o que aconteceu na Maninho, com quem, o que foi combinado, entregue, pago ou ficou aberto. "equipe" é o Thiago ou alguém da Maninho: não diga que foi ele se não der para saber. Conversa sem importância, deixe de fora. ';
@@ -42,7 +45,8 @@ async function conversasDeTrabalho(db, dono, de, ate, cabe = 60000) {
 }
 
 /** O que ela tem para escrever o resumo. Lido de novo na entrega, para conferir. */
-export async function fontesDo(db, phone, { tipo, dia, passado }) {
+export async function fontesDo(db, phone, { tipo, dia, passado, telefone }) {
+  if (tipo === 'resumo_do_cliente') return fontesDoCliente(db, { telefone, dia });
   const dias = (de, ate) => todos(db.prepare("SELECT dia, texto FROM manitinha_resumos WHERE phone = ? AND tipo = 'dia' AND dia BETWEEN ? AND ? ORDER BY dia").bind(phone, de, ate).all());
   const mostrar = l => l.map(d => ({ dia: d.dia, resumo: d.texto }));
   if (tipo === 'resumo_da_semana') {

@@ -31,6 +31,7 @@ import { CAMPO_DISCRETA, COMO_DESCONFIAR, comTranca, fecharConversa, lerDiscreta
 import { arquivosParaMandar, guardarFotosDoDrive } from './manitinha-drive.js';
 import { comParte } from './manitinha-partes.js';
 import { parteLigada } from './manitinha-sim.js';
+import { COMO_LEMBRAR_DO_CLIENTE, gatilhosDoCliente, mesesDoCliente } from './manitinha-clientes.js';
 import { CAMPOS_DE_APRENDER, comImpressoes, COMO_APRENDER, COMO_CONFIRMAR_ANTES, COMO_CONVERSAR, lerEsquecer, mensagensEsquecidas } from './manitinha-aprender.js';
 import { memoriaArrumada } from './manitinha-lembrancas.js';
 import { gatilhosPeloSentido } from './manitinha-sentido.js';
@@ -437,7 +438,9 @@ async function lerPedido(env, args) {
     desdeTs, jaVe: (cerebro.diario_de_voces || []).map(d => d.o_que_viveram),
   }).catch(e => { console.error('[gatilhos]', e?.message); return {}; });
   const lembrado = pedido.do_dono && !iniciativa && !discreta
-    ? await comParte(db, 'sentido', 'dono', () => gatilhosPeloSentido(env, pedido, ditas, ditoEm(mensagens.filter(m => !novas.includes(m)).slice(-4)), porPalavras, { desdeTs }), porPalavras) : porPalavras;
+    ? await comParte(db, 'sentido', 'dono', () => gatilhosPeloSentido(env, pedido, ditas, ditoEm(mensagens.filter(m => !novas.includes(m)).slice(-4)), porPalavras, { desdeTs }), porPalavras)
+    : !pedido.do_dono ? await comParte(db, 'clientes', 'clientes', () => gatilhosDoCliente(env, pedido, ditas, ditoEm(mensagens.filter(m => !novas.includes(m)).slice(-4)), porPalavras, { desdeTs }), porPalavras) : porPalavras;
+  const doMes = pedido.do_dono ? null : await comParte(db, 'clientes', 'clientes', () => mesesDoCliente(db, pedido.phone).then(m => ({ como_lembrar: COMO_LEMBRAR_DO_CLIENTE, ...m })), null);
 
   // So na conversa de cliente. A do dono tem a memoria dele, e uma nao entra na outra.
   const aprendido = pedido.do_dono ? {} : await experiencia(db, mensagens.slice(-10).map(m => `${m.body} ${leituras.get(m.id)?.estado === 'pronta' ? leituras.get(m.id).texto : ''}`));
@@ -462,6 +465,7 @@ async function lerPedido(env, args) {
       ...(!pedido.do_dono ? { cuidados: CUIDADOS, como_entender: COMO_ENTENDER, seu_jeito: seuJeito(config?.voz) } : {}),
       ...(pedido.do_dono ? { rotina_dele: { acordar: config?.acordar || 'não combinado', dormir: config?.dormir || 'não combinado' } } : {}),
       ...(quem ? { quem_e: quem } : {}),
+      ...(doMes || {}),
       // Passar para o dono nao encerra a conversa: ela continua atendendo.
       ...(!pedido.do_dono && conversa?.esperando_dono === 1 && !jaAvisado(conversa) ? { ficou_sem_resposta: 'Uma mensagem anterior desta pessoa ficou sem resposta por falha do sistema. Veja o que ela pediu e responda também, com um pedido curto de desculpas pela demora.' } : {}),
       ...(!pedido.do_dono && jaAvisado(conversa) ? { ja_passou_para_o_thiago: { motivo: conversa.motivo || '', orientacao: 'O Thiago já foi avisado disto e ainda não respondeu. Continue atendendo com a ação responder: tire dúvidas e junte o que falta. Não repita que vai confirmar com ele. Só passe de novo se surgir um assunto diferente que dependa dele.' } } : {}),
