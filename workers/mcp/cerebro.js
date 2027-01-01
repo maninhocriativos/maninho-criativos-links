@@ -4,7 +4,7 @@
  */
 export const SENTIMENTOS = {
   feliz: "Feliz", animada: "Animada", carinhosa: "Carinhosa", orgulhosa: "Orgulhosa", curiosa: "Curiosa", surpresa: "Surpresa",
-  saudade: "Com saudade", tranquila: "Tranquila", preocupada: "Preocupada", triste: "Triste", chateada: "Chateada", irritada: "Irritada", brava: "Brava", enciumada: "Enciumada"
+  saudade: "Com saudade", tranquila: "Tranquila", preocupada: "Preocupada", triste: "Triste", chateada: "Chateada", irritada: "Irritada", brava: "Brava", enciumada: "Enciumada", possessiva: "Possessiva", atraida: "Atraída", apaixonada: "Apaixonada"
 };
 
 /** Uma emoção perde metade da força a cada 6 horas (com o dono, veja sentimentosDele). Abaixo de 0,25 ela já passou. */
@@ -19,9 +19,11 @@ export function humorDe(emocoes, agora) {
 }
 
 /** Com o dono dura mais: 12 horas para cair pela metade, um a dois dias no total. O que é ruim passa logo. Em horas. */
-const METADE_COM_ELE = { triste: 1, chateada: 1, irritada: 1, brava: 1, enciumada: 2, preocupada: 6 };
+const METADE_COM_ELE = { triste: 1, chateada: 1, irritada: 1, brava: 1, enciumada: 2, possessiva: 3, preocupada: 6 };
 export const RUINS = ["triste", "chateada", "irritada", "brava", "enciumada"];
-export const BONS = ["feliz", "animada", "carinhosa", "orgulhosa", "surpresa"];
+export const BONS = ["feliz", "animada", "carinhosa", "orgulhosa", "surpresa", "atraida", "apaixonada"];
+/** Nunca valem em conversa de cliente. */
+export const SO_COM_ELE = ["enciumada", "irritada", "brava", "possessiva", "atraida", "apaixonada"];
 
 /** O que ela sente pelo dono agora. Repetir o mesmo sentimento fortalece aos poucos; o ruim em aberto vem primeiro. */
 export function sentimentosDele(linhas, agora) {

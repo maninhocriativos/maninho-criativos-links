@@ -711,7 +711,7 @@ export const MANITINHA_TOOLS = [
         diario: { type: 'string', maxLength: 600, description: 'Só quando é o Thiago e houve algo que mereça ser lembrado: o que vocês viveram nesta conversa, com o detalhe que faz lembrar (o que ele disse, o look, a cena e onde parou, a reação dele)' },
         elogio: { type: 'string', maxLength: 200, description: 'Só quando é o Thiago e ele elogiou ou foi carinhoso com você: o que ele disse, em poucas palavras' },
         sentimento: {
-          type: 'object', required: ['nome', 'intensidade'], additionalProperties: false, description: 'Como você ficou com esta conversa. enciumada, irritada e brava só valem com o Thiago. Com ele, o tom da sua voz no áudio segue este sentimento',
+          type: 'object', required: ['nome', 'intensidade'], additionalProperties: false, description: 'Como você ficou com esta conversa. enciumada, irritada, brava, possessiva, atraida e apaixonada só valem com o Thiago. Com ele, o tom da sua voz no áudio segue este sentimento',
           properties: {
             nome: { type: 'string', enum: Object.keys(SENTIMENTOS) },
             intensidade: { type: 'integer', minimum: 1, maximum: 3 },
