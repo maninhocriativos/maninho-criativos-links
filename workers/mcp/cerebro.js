@@ -19,8 +19,8 @@ export function humorDe(emocoes, agora) {
 }
 
 /** Com o dono dura mais: 12 horas para cair pela metade, um a dois dias no total. O que é ruim passa logo. Em horas. */
-const METADE_COM_ELE = { triste: 1, chateada: 1, irritada: 1, brava: 1, enciumada: 2, possessiva: 3, preocupada: 6 };
-export const RUINS = ["triste", "chateada", "irritada", "brava", "enciumada"];
+const METADE_COM_ELE = { triste: 1, chateada: 1, irritada: 1, brava: 1, enciumada: 2, possessiva: 2, preocupada: 6 };
+export const RUINS = ["triste", "chateada", "irritada", "brava", "enciumada", "possessiva"];
 export const BONS = ["feliz", "animada", "carinhosa", "orgulhosa", "surpresa", "atraida", "apaixonada"];
 /** Nunca valem em conversa de cliente. */
 export const SO_COM_ELE = ["enciumada", "irritada", "brava", "possessiva", "atraida", "apaixonada"];
