@@ -48,6 +48,13 @@ test('nada combina: nao entrega nada, e a leitura fica com o de sempre', async (
   assert.equal(await gatilhosPeloSentido(a.env, { do_dono: 1, phone: DONO }, ['ok'], [], antes, { agora: AGORA }), antes);
 });
 
+test('uma palavra solta nao traz assunto errado; o sentido perto ou varias palavras, sim', async () => {
+  const a = ambiente([nota('c', 0.44)]); a.por('a', 'Ganhou um presente'); a.por('b', 'Comprou passagem para Salvador'); a.por('c', 'Um presente da filha');
+  assert.deepEqual(await a.achar('quem ganhou aquela competicao mundial de futebol?'), []);
+  assert.deepEqual((await a.achar('e a passagem para Salvador?')).map(x => x.id), ['b']);
+  assert.deepEqual((await a.achar('falei daquele presente bonito colorido')).map(x => x.id), ['c']);
+});
+
 test('conversa antiga vem em pedaco, com quem falou, e a que ela ja ve fica de fora', async () => {
   const a = ambiente([nota('t', 0.6), nota('n', 0.6)]);
   const fala = (id, ts, body, de = 0) => a.b.prepare('INSERT INTO whatsapp_messages VALUES (?, ?, ?, ?, ?)').run(DONO, ts, id, body, de);
@@ -74,6 +81,8 @@ test('periodo: o que aconteceu nele vem, o de fora nao, no horario de Manaus', a
   assert.equal(periodoCitado('quero um bolo', AGORA), null);
   const a = ambiente([nota('v', 0.6)], [nota('n', 0.5)]); a.por('v', 'Antiga', { aconteceu_em: '2026-10-01T12:00:00Z' }); a.por('n', 'Do natal', { aconteceu_em: '2026-12-25T12:00:00Z' });
   assert.deepEqual((await a.achar('lembra do natal?', { periodo: periodoCitado('natal', AGORA) })).map(x => x.id), ['n']);
+  const s = ambiente(); s.b.prepare("INSERT INTO manitinha_resumos VALUES (?, 'dia', '2026-12-25', 'O natal deles'), (?, 'dia', '2026-12-27', 'Outro dia')").run(DONO, DONO);
+  assert.deepEqual((await s.achar('lembra do natal?', { periodo: periodoCitado('natal', AGORA) })).map(x => x.texto), ['O natal deles']);
 });
 
 test('miudezas: ok nao procura, posicao soma, e o tempo vem em palavras', () => {
