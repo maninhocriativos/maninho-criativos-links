@@ -254,6 +254,11 @@ test('despertar: ele respondeu, ela conta o dia uma vez e pode combinar mais um 
   c.b.prepare("UPDATE manitinha_pedidos SET situacao = 'enviada', criado_em = ? WHERE id = ?").run(quando(5), uuid(1));
   c.pedido(3); assert.equal((await c.usar('ler_pedido', 3)).json().ele_acordou, undefined, 'ja contou');
   c.pedido(4, { dono: 0 }); assert.equal((await c.usar('ler_pedido', 4)).json().ele_acordou, undefined);
+  // O que tocou no celular e o que ele disse a Siri: so na conversa dele.
+  c.b.exec("CREATE TABLE IF NOT EXISTS celular_toques (chave TEXT PRIMARY KEY, tipo TEXT, em TEXT, falha TEXT, resposta TEXT, respondido_em TEXT)");
+  c.b.prepare("INSERT INTO celular_toques (chave, tipo, em, resposta) VALUES ('a', 'pedido', ?, 'vou')").run(new Date().toISOString());
+  c.pedido(5); assert.match((await c.usar('ler_pedido', 5)).json().no_celular.toques[0].ele, /já vou/);
+  c.pedido(6, { dono: 0 }); assert.equal((await c.usar('ler_pedido', 6)).json().no_celular, undefined);
   assert.ok((await c.usar('responder', 4, { acao: 'responder', texto: 'Oi!', motivo: '', chamar_de_novo_min: 10 })).erro);
 });
 

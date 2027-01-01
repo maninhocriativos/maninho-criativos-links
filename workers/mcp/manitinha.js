@@ -26,6 +26,7 @@ import { feitasSozinha, suaAutonomia } from './manitinha-autonomia.js';
 import { acaoPendente, esperaSim, esperandoVoce, ferramentasDoDono, fotosDaPrevia, jaPreparou, previaDoPedido } from './manitinha-dono.js';
 import { gatilhos } from './manitinha-gatilhos.js';
 import { abrirListas, atendimentosAnteriores, CAMPOS_DA_NOITE, COMO_RESPONDER_A_PROVA, conferirPromessa, ehSilenciosa, lerDoDono, lerEntregaSilenciosa, lerSilenciosa, memoriaDoDono } from './manitinha-noite.js';
+import { noCelular } from './manitinha-celular.js';
 import { acabouDeAcordar, aoAcordar, CAMPO_DESPERTAR, lerDespertar } from './manitinha-despertar.js';
 import { CAMPO_CONHECI, COMO_CONHECER, conferirLimite, LETRAS_DO_DONO, sentePorEle, sobreEle, tempoSemEle, tomDosDois } from './manitinha-nos-dois.js';
 import { conferirSigilo, SIGILO, SO_DELE } from './manitinha-blindagem.js';
@@ -114,6 +115,8 @@ function lerAnotacoes(args, doDono) {
       detalhe: requireText(i?.detalhe, 'detalhe', { max: 500, required: false }) || '',
       quando: lerQuando(i?.quando),
       avisar_antes_min: Math.min(Math.max(Math.trunc(Number(i?.avisar_antes_min)) || 0, 0), 10080),
+      // Tocar no celular e so dele: cliente nao faz o telefone do dono tocar.
+      ...(doDono && i?.tocar === true ? { tocar: true } : {}),
     })),
     nome_da_pessoa: String(args.nome_da_pessoa || '').trim().slice(0, 80),
     duvida: String(args.duvida || '').trim().slice(0, 300),
@@ -335,7 +338,7 @@ async function lerPedido(env, args) {
     sentimento: (await lerDiscreta(db)) ? null : await sentePorEle(db, Date.now()).catch(() => null),
   });
   // Tudo que nao depende de outra consulta vai junto: em fila, cada ida ao banco somava no tempo de resposta.
-  const [guardado, quem, chavePix, regras, pendencias, pendente, album, naEspera, contato, config, achadas, feito, lidas, agenda, cerebro, google, ensinado, conversa, voz, despertar, discreta] = await Promise.all([
+  const [guardado, quem, chavePix, regras, pendencias, pendente, album, naEspera, contato, config, achadas, feito, lidas, agenda, cerebro, google, ensinado, conversa, voz, despertar, discreta, celular] = await Promise.all([
     pedido.do_dono ? Promise.all([memoriaGravada(db).catch(e => { console.error('[gravadas]', e?.message); return {}; }), memoriaDoDono(env, pedido.phone), sobreEle(db).then(l => ({ o_que_sei_dele: l })).catch(e => { console.error('[sobre ele]', e?.message); return {}; }), tomDosDois(db, json(pedido.iniciativa))]).then(l => Object.assign({}, ...l)) : {},
     pedido.do_dono ? null : quemE(db, pedido),
     pixPara(db, pedido),
@@ -360,6 +363,7 @@ async function lerPedido(env, args) {
     silenciosa ? undefined : vezDaVoz(db, pedido).then(v => suaVoz(v, Boolean(pedido.do_dono))).catch(e => { console.error('[voz]', e?.message); }),
     pedido.do_dono && !iniciativa ? acabouDeAcordar(db, pedido).catch(e => { console.error('[despertar]', e?.message); return null; }) : null,
     pedido.do_dono ? lerDiscreta(db) : null, // Sem captura de erro: na duvida, nao abre.
+    pedido.do_dono ? noCelular(db).catch(() => null) : null,
   ]);
   const [aprende, conversa2] = pedido.do_dono ? await Promise.all([parteLigada(db, 'aprender'), parteLigada(db, 'conversar')]) : [false, false];
   const arrumada = pedido.do_dono ? await comParte(db, 'arrumada', 'dono', () => memoriaArrumada(db, guardado.o_que_sei_dele || [], config?.privado, { perdeForca: aprende }), null) : null;
@@ -477,6 +481,7 @@ async function lerPedido(env, args) {
       ...citadas,
       ...(iniciativa ? { iniciativa } : {}),
       ...(despertar ? aoAcordar(despertar) : {}),
+      ...(celular ? { no_celular: celular } : {}),
       ...(silenciosa ? { trabalho: silenciosa.tipo, o_que_fazer: COMO_RESPONDER_A_PROVA } : {}),
       ...(iniciativa?.tipo === 'comprovante' ? { como_levar_o_comprovante: LEVAR_COMPROVANTE[iniciativa.confere === true] } : {}),
       ...(!pedido.do_dono ? { se_mandar_comprovante: SE_COMPROVANTE } : {}),
@@ -685,6 +690,7 @@ export const MANITINHA_TOOLS = [
               detalhe: { type: 'string', maxLength: 500 },
               quando: { type: 'string', description: 'AAAA-MM-DDTHH:MM em Manaus. Vazio se for tarefa sem data' },
               avisar_antes_min: { type: 'integer', description: 'Minutos de antecedência de um aviso extra. 0 se não pediram' },
+              tocar: { type: 'boolean', description: 'Só quando é o Thiago: true se ele pediu para você CHAMAR, acordar, despertar ou fazer o celular tocar numa hora ("me chama às 15h"). O celular toca na sua voz até ele responder. Precisa de quando. Lembrete comum: não mande' },
             },
           },
         },
