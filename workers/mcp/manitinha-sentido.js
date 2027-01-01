@@ -15,7 +15,7 @@ const MODELO = '@cf/baai/bge-m3';
 // O indice guarda tambem as perguntas que cada fato responde ("<id>.0", tipo "pergunta", CRM 0049). Pergunta com pergunta da nota
 // maior, por isso o corte e outro: a que nao tem resposta chega a 0,55.
 const NOTA_PERGUNTA = 0.56;
-const NOTA_MINIMA = 0.48, QUASE = 0.42, DO_INDICE = 40, K = 60, PESO_PALAVRA = 0.3, PESO_PERIODO = 0.8;
+const NOTA_MINIMA = 0.48, NOTA_DO_DIA = 0.3, QUASE = 0.42, DO_INDICE = 40, K = 60, PESO_PALAVRA = 0.3, PESO_PERIODO = 0.8;
 const MAX_CLIENTE = 8, LETRAS_CLIENTE = 2400; // numeros do dono, 2027-01-01
 const MAX = 20, LETRAS = 10000, TRECHOS = 5, LETRAS_TRECHO = 1400, MENSAGENS = 3000;
 const DIA = 86400, FUSO = 4 * 3600;
@@ -107,7 +107,8 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
 
   const noIndice = async () => {
     const v = (await env.AI.run(MODELO, { text: [pergunta.slice(-1500)] })).data[0];
-    const procura = filter => env.MEMORIA.query(v, { topK: DO_INDICE, namespace: pessoa, filter }).then(r => r.matches || []);
+    // returnValues: sem ele, indice grande devolve nota aproximada, uns 0,1 mais baixa (medido com 15 mil), e a resposta certa fica de fora.
+    const procura = filter => env.MEMORIA.query(v, { topK: DO_INDICE, namespace: pessoa, filter, returnValues: true }).then(r => r.matches || []);
     const texto = { tipo: { $ne: 'pergunta' } };
     return Promise.all([procura(texto), periodo ? procura({ ...texto, data: { $gte: periodo[0], $lt: periodo[1] } }) : [], procura({ tipo: { $eq: 'pergunta' } })]);
   };
@@ -132,7 +133,9 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
   // O namespace ja separa. Se um dia falhar, nada sai e a parte desliga na hora.
   if (donos.some(d => d.pessoa !== pessoa)) throw new LugarErrado('lembrança de outra pessoa');
   const noTexto = donos.filter(d => d.chave), chaveDe = new Map(noTexto.map(d => [d.id, d.chave])), sentido = new Map(noTexto.map(d => [d.chave, notas.get(d.id)]));
-  const lista = l => l.filter(m => m.score >= (l === noPeriodo ? NOTA_MINIMA - 0.06 : NOTA_MINIMA) && chaveDe.has(m.id)).map(m => chaveDe.get(m.id));
+  // Citou um dia sem dizer o assunto ("o que houve no natal?"): as mais proximas daquele dia entram mesmo com nota baixa.
+  const poucosDias = periodo && periodo[1] - periodo[0] <= 3 * DIA;
+  const lista = l => l.filter((m, i) => m.score >= (l === noPeriodo ? (poucosDias && i < 8 ? NOTA_DO_DIA : NOTA_MINIMA - 0.06) : NOTA_MINIMA) && chaveDe.has(m.id)).map(m => chaveDe.get(m.id));
   // "quem" e "quanto" aparecem em tudo: so a palavra vale se o sentido chegou perto, ou se bateu metade do que ele disse.
   const vale = lista => [...new Set(lista.filter(x => x.forte || (sentido.get(x.chave) ?? 0) >= QUASE).map(x => x.chave))];
   const comPalavra = [vale(porPalavra(pistas, [...(fatos.results || []), ...(resumos.results || [])].filter(x => x.texto))), vale(porPalavra(pistas, (falas.results || []).filter(fica).map(x => ({ ...x, chave: `trecho|${x.trecho}` }))))];

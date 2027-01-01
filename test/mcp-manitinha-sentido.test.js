@@ -23,7 +23,7 @@ function ambiente(achados = [], noPeriodo = [], perguntas = []) {
     CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT);`);
   const CRM_DB = { prepare: sql => { const s = b.prepare(sql); let v = []; const o = { bind: (...x) => { v = x; return o; }, first: async () => s.get(...v) ?? null, all: async () => ({ results: s.all(...v) }), run: async () => ({ meta: { changes: Number(s.run(...v).changes) } }) }; return o; } };
   const por = (id, texto, mais = {}) => { const l = { id, pessoa: 'p1', texto, ...mais }, k = Object.keys(l); b.prepare(`INSERT INTO manitinha_lembrancas (${k}) VALUES (${k.map(() => '?')})`).run(...Object.values(l)); b.prepare("INSERT INTO manitinha_vetores VALUES (?, ?, 'lembranca', ?)").run(`v${id}`, l.pessoa, id); };
-  const env = { CRM_DB, AI: { run: async (_m, a) => { pedidos.push(a.text[0]); return { data: [[1]] }; } }, MEMORIA: { query: async (_v, o) => { assert.equal(o.namespace, 'p1'); return { matches: o.filter.tipo.$eq ? perguntas : o.filter.data ? noPeriodo : achados }; } } };
+  const env = { CRM_DB, AI: { run: async (_m, a) => { pedidos.push(a.text[0]); return { data: [[1]] }; } }, MEMORIA: { query: async (_v, o) => { assert.equal(o.namespace, 'p1'); assert.equal(o.returnValues, true); return { matches: o.filter.tipo.$eq ? perguntas : o.filter.data ? noPeriodo : achados }; } } };
   return { b, env, por, pedidos, achar: (t, o = {}) => acharPeloSentido(env, { do_dono: 1, phone: DONO }, t, { agora: AGORA, ...o }) };
 }
 const nota = (id, score) => ({ id: `v${id}`, score });
@@ -158,4 +158,12 @@ test('prova da memoria: le so o banco da prova, mede o tempo, e so fecha com tod
   await responderProvaDaMemoria(db, prova, { respostas_da_prova: [{ n: 1, resposta: 'azul' }, { n: 2, resposta: 'azul' }] });
   await assert.rejects(responderProvaDaMemoria(db, prova, { respostas_da_prova: [{ n: 1, resposta: 'x' }, { n: 2, resposta: 'x' }] }), /não está mais/);
   await assert.rejects(lerProvaDaMemoria({ ...env, PROVA_DB: null }, prova, {}), /banco da prova/);
+});
+
+test('citou um dia sem dizer o assunto: o que e daquele dia vem mesmo com nota baixa; fora do dia, nao', async () => {
+  const a = ambiente([nota('z', 0.38)], [nota('a', 0.38)]);
+  a.por('a', 'Faltou luz na ceia', { aconteceu_em: '2026-12-24T16:00:00Z' }); a.por('z', 'Outra coisa qualquer', { aconteceu_em: '2026-11-01T16:00:00Z' });
+  const t = 'o que aconteceu no natal?';
+  assert.deepEqual((await a.achar(t, { periodo: periodoCitado(t, AGORA) })).map(x => x.id), ['a']);
+  assert.deepEqual(await a.achar('me conta alguma coisa'), []);
 });
