@@ -38,6 +38,9 @@
       "bucket_name": "maninho-criativos-storage"
     }
   ],
+  // Busca por sentido da Manitinha (manitinha-sentido.js). Quem alimenta o indice e o CRM.
+  "ai": { "binding": "AI" },
+  "vectorize": [{ "binding": "MEMORIA", "index_name": "maninho-memoria" }],
   "vars": {
     "HUB_URL": "https://maninhohub.maninhocriativos.com.br",
     "CRM_URL": "https://crm.maninhocriativos.com.br",

@@ -1,0 +1,84 @@
+// Busca por sentido: presa a pessoa, conferida no D1, com periodo e sem trazer nada quando nada combina. Sem rede.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+
+import { acharPeloSentido, gatilhosPeloSentido, haQuanto, juntarPorPosicao, mostrar, naoPrecisa, periodoCitado } from '../workers/mcp/manitinha-sentido.js';
+import { LugarErrado } from '../workers/mcp/manitinha-partes.js';
+
+const AGORA = Date.parse('2027-01-01T18:00:00Z'), DONO = '559200000009', TS = Date.parse('2026-12-20T15:00:00Z') / 1000;
+const dia = ([a, b]) => [a, b].map(t => new Date((t - 4 * 3600) * 1000).toISOString().slice(0, 10));
+
+function ambiente(achados = [], noPeriodo = []) {
+  const b = new DatabaseSync(':memory:'), pedidos = [];
+  b.exec(`CREATE TABLE manitinha_pessoas (id TEXT, phone TEXT, dono INTEGER); INSERT INTO manitinha_pessoas VALUES ('p1', 'x', 1), ('p2', 'y', 0);
+    CREATE TABLE manitinha_lembrancas (id TEXT, pessoa TEXT, tipo TEXT DEFAULT 'fato', texto TEXT, aconteceu_em TEXT DEFAULT '2026-12-28T12:00:00Z', quem TEXT DEFAULT 'disse', importancia INTEGER DEFAULT 3, situacao TEXT DEFAULT 'valendo', origem TEXT DEFAULT 'privado', origem_id TEXT, usos INTEGER DEFAULT 0, usada_em TEXT);
+    CREATE TABLE manitinha_diario (id TEXT, texto TEXT); CREATE TABLE manitinha_sobre_ele (id TEXT, texto TEXT);
+    CREATE TABLE manitinha_resumos (phone TEXT, tipo TEXT, dia TEXT, texto TEXT);
+    CREATE TABLE manitinha_trechos (id TEXT, pessoa TEXT, de_ts INTEGER, de_id TEXT, ate_ts INTEGER, ate_id TEXT);
+    CREATE TABLE manitinha_vetores (id TEXT, pessoa TEXT, fonte TEXT, fonte_id TEXT);
+    CREATE TABLE whatsapp_messages (phone TEXT, timestamp INTEGER, id TEXT, body TEXT, from_me INTEGER DEFAULT 0);
+    CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT);`);
+  const CRM_DB = { prepare: sql => { const s = b.prepare(sql); let v = []; const o = { bind: (...x) => { v = x; return o; }, first: async () => s.get(...v) ?? null, all: async () => ({ results: s.all(...v) }), run: async () => ({ meta: { changes: Number(s.run(...v).changes) } }) }; return o; } };
+  const por = (id, texto, mais = {}) => { const l = { id, pessoa: 'p1', texto, ...mais }, k = Object.keys(l); b.prepare(`INSERT INTO manitinha_lembrancas (${k}) VALUES (${k.map(() => '?')})`).run(...Object.values(l)); b.prepare("INSERT INTO manitinha_vetores VALUES (?, ?, 'lembranca', ?)").run(`v${id}`, l.pessoa, id); };
+  const env = { CRM_DB, AI: { run: async (_m, a) => { pedidos.push(a.text[0]); return { data: [[1]] }; } }, MEMORIA: { query: async (_v, o) => { assert.equal(o.namespace, 'p1'); return { matches: o.filter ? noPeriodo : achados }; } } };
+  return { b, env, por, pedidos, achar: (t, o = {}) => acharPeloSentido(env, { do_dono: 1, phone: DONO }, t, { agora: AGORA, ...o }) };
+}
+const nota = (id, score) => ({ id: `v${id}`, score });
+
+test('acha com outras palavras, tira a fraca, a trocada e a esquecida, e diz quando foi', async () => {
+  const a = ambiente([nota('a', 0.6), nota('b', 0.3), nota('c', 0.7), nota('d', 0.7)]);
+  a.por('a', 'O aniversario da esposa e em dezembro'); a.por('b', 'Assunto distante'); a.por('c', 'Valia antes', { situacao: 'substituida' }); a.por('d', null, { situacao: 'esquecida' });
+  const r = await a.achar('quando minha mulher faz anos?');
+  assert.deepEqual(r.map(x => x.id), ['a']);
+  assert.deepEqual(mostrar(r), [{ dia: '2026-12-28', ha_quanto_tempo: 'há 4 dias', o_que: 'O aniversario da esposa e em dezembro' }]);
+});
+
+test('lembranca de outra pessoa nunca sai, e isso desliga a parte; cliente nao usa esta busca', async () => {
+  const a = ambiente([nota('x', 0.9)]); a.por('x', 'De cliente', { pessoa: 'p2' });
+  await assert.rejects(a.achar('qualquer coisa importante'), LugarErrado);
+  await assert.rejects(acharPeloSentido(a.env, { do_dono: 0, phone: 'z' }, 'oi', {}), LugarErrado);
+});
+
+test('nada combina: nao entrega nada, e a leitura fica com o de sempre', async () => {
+  const a = ambiente([nota('b', 0.4)]); a.por('b', 'Assunto distante');
+  assert.deepEqual(await a.achar('receita de pudim'), []);
+  const antes = { gatilhos_de_memoria: { do_diario: ['x'] } };
+  assert.equal(await gatilhosPeloSentido(a.env, { do_dono: 1, phone: DONO }, ['receita de pudim'], [], antes, { agora: AGORA }), antes);
+  assert.equal(await gatilhosPeloSentido(a.env, { do_dono: 1, phone: DONO }, ['ok'], [], antes, { agora: AGORA }), antes);
+});
+
+test('conversa antiga vem em pedaco, com quem falou, e a que ela ja ve fica de fora', async () => {
+  const a = ambiente([nota('t', 0.6), nota('n', 0.6)]);
+  const fala = (id, ts, body, de = 0) => a.b.prepare('INSERT INTO whatsapp_messages VALUES (?, ?, ?, ?, ?)').run(DONO, ts, id, body, de);
+  fala('1', TS, 'vamos para a serra'); fala('2', TS + 1, 'que lindo', 1); fala('3', TS + 9e5, 'agora ha pouco');
+  a.b.prepare("INSERT INTO manitinha_trechos VALUES ('t', 'p1', ?, '1', ?, '2'), ('n', 'p1', ?, '3', ?, '3')").run(TS, TS + 1, TS + 9e5, TS + 9e5);
+  a.b.prepare("INSERT INTO manitinha_vetores VALUES ('vt', 'p1', 'trecho', 't'), ('vn', 'p1', 'trecho', 'n')").run();
+  const r = mostrar(await a.achar('aquela viagem', { desdeTs: TS + 8e5 }));
+  assert.deepEqual(r, [{ dia: '2026-12-20', ha_quanto_tempo: 'há 12 dias', conversa_de_voces: 'Thiago: vamos para a serra\nvocê: que lindo' }]);
+});
+
+test('fala curta leva as ultimas da conversa, e o que houve hoje continua na leitura', async () => {
+  const a = ambiente([nota('a', 0.6)]); a.por('a', 'Combinaram a viagem');
+  const r = await gatilhosPeloSentido(a.env, { do_dono: 1, phone: DONO }, ['e depois?'], ['falamos da viagem'], { gatilhos_de_memoria: { do_diario: [1], hoje_entre_voces: ['y'] } }, { agora: AGORA });
+  assert.match(a.pedidos[0], /falamos da viagem\ne depois\?/);
+  assert.deepEqual(Object.keys(r.gatilhos_de_memoria), ['como_usar', 'lembrancas', 'hoje_entre_voces']);
+  assert.equal(a.b.prepare('SELECT usos FROM manitinha_lembrancas').get().usos, 1);
+});
+
+test('periodo: o que aconteceu nele vem, o de fora nao, no horario de Manaus', async () => {
+  assert.deepEqual(dia(periodoCitado('o que fizemos semana passada?', AGORA)), ['2026-12-21', '2026-12-28']);
+  assert.deepEqual(dia(periodoCitado('lembra do natal?', AGORA)), ['2026-12-24', '2026-12-26']);
+  assert.deepEqual(dia(periodoCitado('em dezembro a gente falou', AGORA)), ['2026-12-01', '2027-01-01']);
+  assert.deepEqual(dia(periodoCitado('e ontem?', AGORA)), ['2026-12-31', '2027-01-01']);
+  assert.equal(periodoCitado('quero um bolo', AGORA), null);
+  const a = ambiente([nota('v', 0.6)], [nota('n', 0.5)]); a.por('v', 'Antiga', { aconteceu_em: '2026-10-01T12:00:00Z' }); a.por('n', 'Do natal', { aconteceu_em: '2026-12-25T12:00:00Z' });
+  assert.deepEqual((await a.achar('lembra do natal?', { periodo: periodoCitado('natal', AGORA) })).map(x => x.id), ['n']);
+});
+
+test('miudezas: ok nao procura, posicao soma, e o tempo vem em palavras', () => {
+  for (const t of ['ok', 'Boa noite!', '👍', '[figurinha]', 'sim, sim', 'kkkk']) assert.ok(naoPrecisa(t), t);
+  for (const t of ['e depois?', 'sim, e a viagem?', 'lembra?']) assert.ok(!naoPrecisa(t), t);
+  const n = juntarPorPosicao([[['a', 'b'], 1], [['b'], 1]]); assert.ok(n.get('b') > n.get('a'));
+  assert.deepEqual([haQuanto(AGORA / 1000, AGORA), haQuanto(AGORA / 1000 - 100 * 86400, AGORA), haQuanto(AGORA / 1000 - 800 * 86400, AGORA)], ['hoje', 'há 3 meses', 'há 2 anos']);
+});

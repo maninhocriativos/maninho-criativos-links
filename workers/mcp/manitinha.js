@@ -31,6 +31,7 @@ import { CAMPO_DISCRETA, COMO_DESCONFIAR, comTranca, fecharConversa, lerDiscreta
 import { arquivosParaMandar, guardarFotosDoDrive } from './manitinha-drive.js';
 import { comParte } from './manitinha-partes.js';
 import { memoriaArrumada } from './manitinha-lembrancas.js';
+import { gatilhosPeloSentido } from './manitinha-sentido.js';
 import { arrumarPortugues, ESCRITA } from './portugues.js';
 import { cabeFala, faltouFala, juntarFala, seuJeito, suaVoz, vezDaVoz, VOZ_SALVA } from './manitinha-voz.js';
 import { comecoDaConversa, enviadasPeloSistema, ondeVoceEsta, pessoasCitadas } from './manitinha-contexto.js';
@@ -422,9 +423,13 @@ async function lerPedido(env, args) {
   }), pedido.do_dono ? 260 : 40, // Dobrado em 2026-12-30. Com foto, o teto e MAX_MCP_OUTPUT_TOKENS (60 mil) no ambiente das rotinas; so texto, maximoDeLetras.
   pedido.do_dono ? 54000 : 40000);
   // Memoria a mais: se falhar, a leitura sai do mesmo jeito. Procura no que ficou antes do primeiro bloco entregue.
-  const lembrado = iniciativa ? {} : await gatilhos(db, pedido, novas.flatMap(m => [m.body, leituras.get(m.id)?.estado === 'pronta' && json(m.media)?.tipo === 'audio' ? leituras.get(m.id).texto : '']).filter(Boolean), {
-    desdeTs: blocos[0]?.ts ?? pedido.ultima_ts, jaVe: (cerebro.diario_de_voces || []).map(d => d.o_que_viveram),
+  const ditoEm = lista => lista.flatMap(m => [m.body, leituras.get(m.id)?.estado === 'pronta' && json(m.media)?.tipo === 'audio' ? leituras.get(m.id).texto : '']).filter(Boolean);
+  const ditas = ditoEm(novas), desdeTs = blocos[0]?.ts ?? pedido.ultima_ts;
+  const porPalavras = iniciativa ? {} : await gatilhos(db, pedido, ditas, {
+    desdeTs, jaVe: (cerebro.diario_de_voces || []).map(d => d.o_que_viveram),
   }).catch(e => { console.error('[gatilhos]', e?.message); return {}; });
+  const lembrado = pedido.do_dono && !iniciativa && !discreta
+    ? await comParte(db, 'sentido', 'dono', () => gatilhosPeloSentido(env, pedido, ditas, ditoEm(mensagens.filter(m => !novas.includes(m)).slice(-4)), porPalavras, { desdeTs }), porPalavras) : porPalavras;
 
   // So na conversa de cliente. A do dono tem a memoria dele, e uma nao entra na outra.
   const aprendido = pedido.do_dono ? {} : await experiencia(db, mensagens.slice(-10).map(m => `${m.body} ${leituras.get(m.id)?.estado === 'pronta' ? leituras.get(m.id).texto : ''}`));

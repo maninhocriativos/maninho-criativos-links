@@ -3,6 +3,8 @@
 // Em pedido de cliente, tudo aqui fica preso ao telefone do pedido. Quem garante e este arquivo, nao a instrucao.
 // Quem grava e o CRM (functions/api/_lib/ficha.ts): ele decide quem disse pela mensagem apontada.
 
+import { comParte } from './manitinha-partes.js';
+import { acharPeloSentido, mostrar, periodoCitado } from './manitinha-sentido.js';
 import { provaAberta } from './manitinha-provas.js';
 import { McpError, oneOf, requireText } from './_shared.js';
 import { naoGuardar } from './cerebro.js';
@@ -153,13 +155,16 @@ async function buscar(env, pedido, args) {
   ).bind(phone, desde ?? 0, ate ?? 99999999999).first())?.n || 0 : 0;
   const deQuem = m => (!m.from_me ? (m.phone === pedido.phone && pedido.do_dono ? 'thiago' : 'cliente') : m.autor ? 'manitinha' : 'thiago_ou_equipe');
   const geral = pedido.do_dono && !phone;
-  const nada = !achadas.length && !ficha.length && !pend.length && !momentos.length && !resumos.length && !assuntos.length && !gravadas.length;
+  // Pelo sentido, so na memoria dos dois. Cliente indicado por telefone continua so por palavra.
+  const peloSentido = geral ? await comParte(db, 'sentido', 'dono', async () => mostrar(await acharPeloSentido(env, pedido, pedida, { periodo: desde || ate ? [desde ?? 0, ate ?? 99999999999] : periodoCitado(pedida) })), []) : [];
+  const nada = !achadas.length && !ficha.length && !pend.length && !momentos.length && !resumos.length && !assuntos.length && !gravadas.length && !peloSentido.length;
   return JSON.stringify({
     procurei_por: palavras.join(' + '), ...(nome ? { na_conversa_de: nome } : {}),
     ...(nada ? { resultado: 'Não achei nada sobre isso. Diga que não achou. Não complete de cabeça.' } : {}),
     ...(parecido && !nada ? { cuidado: 'Nada tinha todas as palavras juntas. Isto só tem algumas: confira se é mesmo o assunto.' } : {}),
     ...(naoLidos ? { a_busca_nao_alcanca: `${naoLidos} áudios ou documentos desta conversa ainda não lidos` } : {}),
     ...(geral ? { alcance: 'Áudios antigos ainda não lidos não aparecem na busca.' } : {}),
+    ...(peloSentido.length ? { pelo_sentido: peloSentido, como_usar: 'pelo_sentido pode trazer o que só parece com o assunto: confira antes de afirmar.' } : {}),
     ...(gravadas.length ? { memoria_gravada: gravadas.map(g => ({ id: g.id, o_que: g.texto, desde: dia(g.atualizado_em) })) } : {}),
     ...(assuntos.length ? { assuntos: assuntos.map(a => a.linha) } : {}),
     ...(resumos.length ? { [pedido.do_dono && !args.telefone ? 'resumos_dos_dias' : 'atendimentos_anteriores']: resumos.map(r => ({ [r.tipo === 'semana' ? 'semana_de' : 'dia']: r.dia, resumo: r.texto })) } : {}),
@@ -214,7 +219,7 @@ export const ferramentaDeMemoria = lerId => ({
     type: 'object', required: ['id', 'procurar'], additionalProperties: false,
     properties: {
       id: { type: 'string', description: 'O mesmo id do pedido' },
-      procurar: { type: 'string', maxLength: 120, description: 'Uma a três palavras que estariam na mensagem. Ex.: prazo logotipo' },
+      procurar: { type: 'string', maxLength: 120, description: 'Uma a três palavras que estariam na mensagem. Ex.: prazo logotipo. Na conversa do Thiago, também serve uma pergunta curta' },
       telefone: { type: 'string', description: 'Só quando quem_escreve é thiago: procurar numa pessoa. Vazio procura em todas' },
       desde: { type: 'string', description: 'AAAA-MM-DD' }, ate: { type: 'string', description: 'AAAA-MM-DD' },
     },
