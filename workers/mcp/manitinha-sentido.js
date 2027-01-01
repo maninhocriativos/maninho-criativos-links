@@ -9,6 +9,9 @@ import { LugarErrado } from './manitinha-partes.js';
 
 const MODELO = '@cf/baai/bge-m3';
 // Medido em 2027-01-01 com 20 perguntas reais: a resposta certa fica perto de 0,58 e o que nao tem resposta, abaixo de 0,48.
+// O indice guarda tambem as perguntas que cada fato responde ("<id>.0", tipo "pergunta", CRM 0049). Pergunta com pergunta da nota
+// maior, por isso o corte e outro: a que nao tem resposta chega a 0,55.
+const NOTA_PERGUNTA = 0.56;
 const NOTA_MINIMA = 0.48, QUASE = 0.42, DO_INDICE = 40, K = 60, PESO_PALAVRA = 0.3, PESO_PERIODO = 0.8;
 const MAX = 20, LETRAS = 10000, TRECHOS = 5, LETRAS_TRECHO = 1400, MENSAGENS = 3000;
 const DIA = 86400, FUSO = 4 * 3600;
@@ -92,10 +95,11 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
 
   const noIndice = async () => {
     const v = (await env.AI.run(MODELO, { text: [pergunta.slice(-1500)] })).data[0];
-    const procura = filter => env.MEMORIA.query(v, { topK: DO_INDICE, namespace: pessoa, ...(filter ? { filter } : {}) }).then(r => r.matches || []);
-    return Promise.all([procura(), periodo ? procura({ data: { $gte: periodo[0], $lt: periodo[1] } }) : []]);
+    const procura = filter => env.MEMORIA.query(v, { topK: DO_INDICE, namespace: pessoa, filter }).then(r => r.matches || []);
+    const texto = { tipo: { $ne: 'pergunta' } };
+    return Promise.all([procura(texto), periodo ? procura({ ...texto, data: { $gte: periodo[0], $lt: periodo[1] } }) : [], procura({ tipo: { $eq: 'pergunta' } })]);
   };
-  const [[geral, noPeriodo], fatos, resumos, falas] = await Promise.all([
+  const [[geral, noPeriodo, perguntas], fatos, resumos, falas] = await Promise.all([
     noIndice(),
     db.prepare(`SELECT 'lembranca|' || a.id AS chave, ${TEXTO} AS texto FROM ${DE} WHERE a.pessoa = ? AND a.situacao = 'valendo' AND a.tipo NOT IN ('instrucao', 'tratamento') LIMIT 20000`).bind(pessoa).all(),
     db.prepare("SELECT 'resumo|' || tipo || '|' || dia AS chave, texto FROM manitinha_resumos WHERE phone = ?").bind(pedido.phone).all(),
@@ -108,16 +112,20 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
   ]);
   const notas = new Map([...geral, ...noPeriodo].map(m => [m.id, m.score]));
   const donos = (await db.prepare('SELECT id, pessoa, fonte || \'|\' || fonte_id AS chave FROM manitinha_vetores WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify([...notas.keys()])).all()).results || [];
+  // Cada fato vale pela melhor das perguntas dele.
+  const pelaPergunta = new Map();
+  for (const m of perguntas) { const id = m.id.replace(/\.\d+$/, ''); if (m.score >= NOTA_PERGUNTA && !(pelaPergunta.get(id) >= m.score)) pelaPergunta.set(id, m.score); }
+  if (pelaPergunta.size) donos.push(...((await db.prepare('SELECT id, pessoa FROM manitinha_lembrancas WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify([...pelaPergunta.keys()])).all()).results || []));
   // O namespace ja separa. Se um dia falhar, nada sai e a parte desliga na hora.
   if (donos.some(d => d.pessoa !== pessoa)) throw new LugarErrado('lembrança de outra pessoa');
-  const chaveDe = new Map(donos.map(d => [d.id, d.chave])), sentido = new Map(donos.map(d => [d.chave, notas.get(d.id)]));
+  const noTexto = donos.filter(d => d.chave), chaveDe = new Map(noTexto.map(d => [d.id, d.chave])), sentido = new Map(noTexto.map(d => [d.chave, notas.get(d.id)]));
   const lista = l => l.filter(m => m.score >= (l === noPeriodo ? NOTA_MINIMA - 0.06 : NOTA_MINIMA) && chaveDe.has(m.id)).map(m => chaveDe.get(m.id));
   // "quem" e "quanto" aparecem em tudo: so a palavra vale se o sentido chegou perto, ou se bateu metade do que ele disse.
   const vale = lista => [...new Set(lista.filter(x => x.forte || (sentido.get(x.chave) ?? 0) >= QUASE).map(x => x.chave))];
   const comPalavra = [vale(porPalavra(pistas, [...(fatos.results || []), ...(resumos.results || [])].filter(x => x.texto))), vale(porPalavra(pistas, (falas.results || []).map(x => ({ ...x, chave: `trecho|${x.trecho}` }))))];
   // Falou de um periodo: os resumos daqueles dias vao sempre, mesmo que a frase nao diga o assunto ("lembra do natal?").
   const doPeriodo = periodo ? (resumos.results || []).map(x => x.chave).filter(c => dentro(Date.parse(`${c.slice(-10)}T16:00:00Z`) / 1000)).sort().reverse().slice(0, 8) : [];
-  const nota = juntarPorPosicao([[doPeriodo, PESO_PERIODO], [lista(geral), 1], [lista(noPeriodo), PESO_PERIODO], [comPalavra[0], PESO_PALAVRA], [comPalavra[1], PESO_PALAVRA]]);
+  const nota = juntarPorPosicao([[doPeriodo, PESO_PERIODO], [lista(geral), 1], [[...pelaPergunta].sort((a, b) => b[1] - a[1]).map(([id]) => `lembranca|${id}`), 1], [lista(noPeriodo), PESO_PERIODO], [comPalavra[0], PESO_PALAVRA], [comPalavra[1], PESO_PALAVRA]]);
   if (!nota.size) return [];
 
   // Conferido de novo no D1: e desta pessoa, continua valendo e tem texto.
@@ -144,7 +152,7 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
     if (!igual || vistos.has(igual) || usadas + texto.length > letras) continue;
     vistos.add(igual); usadas += texto.length + 60;
     saida.push({
-      id: i.id, fonte: i.fonte, semelhanca: sentido.get(i.chave) ?? null, quando: local(i.ts), ha_quanto_tempo: haQuanto(i.ts, agora), texto,
+      id: i.id, fonte: i.fonte, semelhanca: sentido.get(i.chave) ?? pelaPergunta.get(i.id) ?? null, quando: local(i.ts), ha_quanto_tempo: haQuanto(i.ts, agora), texto,
       ...(i.fonte === 'lembranca' ? { tipo: i.tipo, quem: i.quem, origem: i.origem } : {}),
     });
     if (saida.length >= max) break;

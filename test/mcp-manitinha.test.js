@@ -507,6 +507,10 @@ test('chave Pix: só para quem tem cobrança em aberto, escrita pelo servidor e 
   assert.equal(c.linha().texto, 'Paga por Pix então, tá?\n\nchave-secreta');
   assert.equal(JSON.parse(c.env.CRM_DB.d.prepare('SELECT anotacoes FROM manitinha_pedidos').get().anotacoes).pix, true);
   assert.match(c.linha().motivo, /confira se caiu e dê a baixa\. O link não abriu/);
+  assert.match(lido, /O padrão é o link/);
+  const media = cena('pendente', true), frase = `Poxa, vi no print que o link deu erro na hora do cartão. ${'Vou te mandar o Pix do Thiago. '.repeat(5)}`.trim();
+  await chamar(media.env, 'manitinha_responder', { ...pedir, texto: frase });
+  assert.equal(media.linha().texto, `${frase}\n\nchave-secreta`);
   const longa = cena('pendente', true);
   await chamar(longa.env, 'manitinha_responder', { ...pedir, texto: 'Uma.\n\nDuas.\n\nTrês.' });
   assert.equal(longa.linha().texto.split('\n\n').length, 2); assert.ok(longa.linha().texto.endsWith('\n\nchave-secreta'));

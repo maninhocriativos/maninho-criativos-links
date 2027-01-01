@@ -9,7 +9,7 @@ import { LugarErrado } from '../workers/mcp/manitinha-partes.js';
 const AGORA = Date.parse('2027-01-01T18:00:00Z'), DONO = '559200000009', TS = Date.parse('2026-12-20T15:00:00Z') / 1000;
 const dia = ([a, b]) => [a, b].map(t => new Date((t - 4 * 3600) * 1000).toISOString().slice(0, 10));
 
-function ambiente(achados = [], noPeriodo = []) {
+function ambiente(achados = [], noPeriodo = [], perguntas = []) {
   const b = new DatabaseSync(':memory:'), pedidos = [];
   b.exec(`CREATE TABLE manitinha_pessoas (id TEXT, phone TEXT, dono INTEGER); INSERT INTO manitinha_pessoas VALUES ('p1', 'x', 1), ('p2', 'y', 0);
     CREATE TABLE manitinha_lembrancas (id TEXT, pessoa TEXT, tipo TEXT DEFAULT 'fato', texto TEXT, aconteceu_em TEXT DEFAULT '2026-12-28T12:00:00Z', quem TEXT DEFAULT 'disse', importancia INTEGER DEFAULT 3, situacao TEXT DEFAULT 'valendo', origem TEXT DEFAULT 'privado', origem_id TEXT, usos INTEGER DEFAULT 0, usada_em TEXT);
@@ -21,7 +21,7 @@ function ambiente(achados = [], noPeriodo = []) {
     CREATE TABLE manitinha_leituras (phone TEXT, timestamp INTEGER, id TEXT, estado TEXT, texto TEXT);`);
   const CRM_DB = { prepare: sql => { const s = b.prepare(sql); let v = []; const o = { bind: (...x) => { v = x; return o; }, first: async () => s.get(...v) ?? null, all: async () => ({ results: s.all(...v) }), run: async () => ({ meta: { changes: Number(s.run(...v).changes) } }) }; return o; } };
   const por = (id, texto, mais = {}) => { const l = { id, pessoa: 'p1', texto, ...mais }, k = Object.keys(l); b.prepare(`INSERT INTO manitinha_lembrancas (${k}) VALUES (${k.map(() => '?')})`).run(...Object.values(l)); b.prepare("INSERT INTO manitinha_vetores VALUES (?, ?, 'lembranca', ?)").run(`v${id}`, l.pessoa, id); };
-  const env = { CRM_DB, AI: { run: async (_m, a) => { pedidos.push(a.text[0]); return { data: [[1]] }; } }, MEMORIA: { query: async (_v, o) => { assert.equal(o.namespace, 'p1'); return { matches: o.filter ? noPeriodo : achados }; } } };
+  const env = { CRM_DB, AI: { run: async (_m, a) => { pedidos.push(a.text[0]); return { data: [[1]] }; } }, MEMORIA: { query: async (_v, o) => { assert.equal(o.namespace, 'p1'); return { matches: o.filter.tipo.$eq ? perguntas : o.filter.data ? noPeriodo : achados }; } } };
   return { b, env, por, pedidos, achar: (t, o = {}) => acharPeloSentido(env, { do_dono: 1, phone: DONO }, t, { agora: AGORA, ...o }) };
 }
 const nota = (id, score) => ({ id: `v${id}`, score });
@@ -90,4 +90,13 @@ test('miudezas: ok nao procura, posicao soma, e o tempo vem em palavras', () => 
   for (const t of ['e depois?', 'sim, e a viagem?', 'lembra?']) assert.ok(!naoPrecisa(t), t);
   const n = juntarPorPosicao([[['a', 'b'], 1], [['b'], 1]]); assert.ok(n.get('b') > n.get('a'));
   assert.deepEqual([haQuanto(AGORA / 1000, AGORA), haQuanto(AGORA / 1000 - 100 * 86400, AGORA), haQuanto(AGORA / 1000 - 800 * 86400, AGORA)], ['hoje', 'há 3 meses', 'há 2 anos']);
+});
+
+test('a pergunta guardada acha o fato que o texto nao achou; a fraca nao, e a de outra pessoa desliga', async () => {
+  const p = (id, score) => ({ id, score });
+  const a = ambiente([nota('a', 0.43)], [], [p('a.0', 0.6), p('a.3', 0.85), p('b.1', 0.55), p('velha.0', 0.9)]);
+  a.por('a', 'Nasceu na Bahia'); a.por('b', 'Assunto distante'); a.por('velha', 'Valia antes', { situacao: 'substituida' });
+  assert.deepEqual((await a.achar('qual o meu estado de origem?')).map(x => x.id), ['a']);
+  const x = ambiente([], [], [p('x.0', 0.9)]); x.por('x', 'De cliente', { pessoa: 'p2' });
+  await assert.rejects(x.achar('qual o meu estado de origem?'), LugarErrado);
 });

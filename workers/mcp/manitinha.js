@@ -56,7 +56,7 @@ const CONFIRA = 'Antes de responder: 1) Veja em memoria_gravada, mensagens, resu
 
 const SE_COMPROVANTE = 'Se uma mensagem nova for comprovante de pagamento para a Maninho: use passar_para_o_thiago e preencha comprovante com o que está escrito nele. No texto, agradeça e diga que o Thiago confere. Nunca diga que o pagamento foi confirmado.';
 
-const VAI_PIX = 'Dá pra pagar direto por Pix, tá? É só copiar o código aqui embaixo 👇';
+const VAI_PIX = 'Vi que não deu certo por aí, tá? Vou te mandar aqui o Pix do Thiago num QR Code, e você paga direto por ele. O código pra copiar vai logo embaixo 👇', FRASE_PIX = 260;
 
 function lerId(valor) {
   const id = requireText(valor, 'id', { max: 64 }).toLowerCase();
@@ -458,7 +458,7 @@ async function lerPedido(env, args) {
       ...(!pedido.do_dono && conversa?.esperando_dono === 1 && !jaAvisado(conversa) ? { ficou_sem_resposta: 'Uma mensagem anterior desta pessoa ficou sem resposta por falha do sistema. Veja o que ela pediu e responda também, com um pedido curto de desculpas pela demora.' } : {}),
       ...(!pedido.do_dono && jaAvisado(conversa) ? { ja_passou_para_o_thiago: { motivo: conversa.motivo || '', orientacao: 'O Thiago já foi avisado disto e ainda não respondeu. Continue atendendo com a ação responder: tire dúvidas e junte o que falta. Não repita que vai confirmar com ele. Só passe de novo se surgir um assunto diferente que dependa dele.' } } : {}),
       ...(!pedido.do_dono && Date.parse(conversa?.reativada_em || '') > Date.now() - 3600000 ? { o_thiago_liberou: 'O Thiago pediu que você responda esta conversa agora. Não use ficar_quieta.' } : {}),
-      ...(temPix ? { pode_mandar_pix: 'Se a pessoa disser que não conseguiu pagar, que o link deu erro ou não abre, mandar print do erro, ou pedir Pix: resolva na hora, sem pedir para tentar de novo. Use passar_para_o_thiago com mandar_pix. O sistema manda o cartão com QR Code e o código para copiar.' } : {}),
+      ...(temPix ? { pode_mandar_pix: 'O padrão é o link, que aceita Pix e cartão. Se a pessoa só perguntar se pode ser por Pix, diga que pelo link dá. Se ela não conseguiu pagar (deu erro, não abre, travou, mandou print do erro) ou não quer usar o link: entenda o que houve e resolva você, na hora, sem pedir para tentar de novo. Use passar_para_o_thiago com mandar_pix. Em texto, com as suas palavras e falando do que ela contou, diga que vai mandar o Pix do Thiago num QR Code para ela pagar direto por ele. O sistema manda o cartão com o QR Code e o valor e, na mensagem seguinte, o código para copiar. Nunca escreva a chave nem o valor.' } : {}),
       ...guardado,
       ...(arrumada ? { o_que_sei_dele: arrumada.o_que_sei_dele, como_usar_o_que_sei: arrumada.como_usar_o_que_sei } : {}),
       seu_cerebro: cerebro,
@@ -560,7 +560,7 @@ async function responder(env, args) {
   if (comprovante && (!passa || calada)) throw new McpError('Campo inválido: comprovante só vale com passar_para_o_thiago', 'campo_invalido');
   // Com a marca pix, o CRM troca a chave pelo cartao com QR Code e o copia e cola; a chave fica de reserva.
   // Uma frase e a chave sozinha na mensagem seguinte, para a pessoa copiar sem nada junto.
-  const frase = escrito === VOU_CONFIRMAR || escrito.length > 130 || /\n/.test(escrito) ? VAI_PIX : escrito;
+  const frase = escrito === VOU_CONFIRMAR || escrito.length > FRASE_PIX || /\n/.test(escrito) ? VAI_PIX : escrito;
   if (pedido && !doDono && !calada) await conferirNome(db, pedido.phone, `${args.texto || ''} ${args.fala || ''}`);
   if (pedido && !calada) conferirPromessa(args, {
     doDono, preparou: Boolean(previa) || (doDono && (await jaPreparou(env, id))),
@@ -618,7 +618,7 @@ export const MANITINHA_TOOLS = [
         quer: { type: 'string', maxLength: 200, description: 'Ao passar para o Thiago: o que o cliente quer, em poucas palavras. Ex.: Logotipo novo, criado do zero' },
         detalhes: { type: 'string', maxLength: 300, description: 'Ao passar para o Thiago: o que ele já contou (ramo, estilo, uso, referência)' },
         falta: { type: 'string', maxLength: 200, description: 'Ao passar para o Thiago: o que ainda falta saber' },
-        mandar_pix: { type: 'boolean', description: 'Só com passar_para_o_thiago e quando a leitura trouxe pode_mandar_pix. O sistema manda um cartão com QR Code e o código para copiar numa mensagem separada. Em texto, uma frase só, de até 130 letras, sem escrever chave nem valor' },
+        mandar_pix: { type: 'boolean', description: 'Só com passar_para_o_thiago e quando a leitura trouxe pode_mandar_pix. O sistema manda um cartão com QR Code e o código para copiar numa mensagem separada. Em texto, um parágrafo só, de até 260 letras, sem escrever chave nem valor' },
         comprovante: {
           type: 'object', additionalProperties: false, required: ['valor', 'situacao'], description: 'Só com passar_para_o_thiago, quando a mensagem nova é um comprovante de pagamento (foto, print ou PDF) que o cliente fez para a Maninho. Copie exatamente o que está escrito, sem completar nem corrigir. O sistema confere com a cobrança e pergunta ao Thiago',
           properties: {

@@ -4,7 +4,7 @@
 
 import { LugarErrado } from './manitinha-partes.js';
 
-const TETO = 12000;
+const TETO = 20000; // passou disso, ficam as mais importantes, e a busca por sentido acha o resto
 const local = iso => new Date(Date.parse(iso) - 4 * 36e5).toISOString().slice(0, 10);
 const limpa = l => l.replace(/^\s*-\s*/, '').replace(/\s+/g, ' ').trim();
 const COMO_USAR = 'O que você sabe sobre ele, sem repetição. "antes" é como era: serve para dizer "antes você preferia", nunca como se ainda valesse. so_percebi é impressão sua, não certeza.';
