@@ -13,6 +13,7 @@ import {
   salvarClienteCrm,
 } from './crm-escrita.js';
 import { enviarEmail } from './manitinha-email.js';
+import { criarDocumento } from './manitinha-documentos.js';
 import { publicarNoInstagram, responderDirect } from './manitinha-instagram.js';
 import { editarDadosDaPagina, publicarNoFacebook, responderComentarioFacebook, responderMessenger } from './manitinha-facebook.js';
 import { apagarOPost, chamarNoMessenger, corrigirPost, cuidarDoComentario } from './manitinha-facebook-mais.js';
@@ -51,6 +52,7 @@ export const ACOES = [
   { tool: 'crm.reuniao.remarcar', rotulo: 'Mudar o horário de reunião marcada por ela', area: 'Manitinha' },
   { tool: 'crm.reuniao.cancelar', rotulo: 'Cancelar reunião marcada por ela', area: 'Manitinha' },
   { tool: 'crm.email.enviar', rotulo: 'Enviar e responder e-mail pelo seu Gmail', area: 'Manitinha' },
+  { tool: 'crm.documento.criar', rotulo: 'Criar documento, planilha ou página do Notion para você', area: 'Manitinha' },
   { tool: 'crm.instagram.publicar', rotulo: 'Publicar no Instagram: foto, story e reel', area: 'Manitinha' },
   { tool: 'crm.instagram.responder', rotulo: 'Responder no Direct quando você pedir', area: 'Manitinha' },
   { tool: 'crm.instagram.comentar', rotulo: 'Responder comentário quando você pedir', area: 'Manitinha' },
@@ -450,6 +452,7 @@ export const EXECUTORS = {
   'crm.reuniao.remarcar': remarcarReuniao,
   'crm.reuniao.cancelar': cancelarReuniao,
   'crm.email.enviar': enviarEmail,
+  'crm.documento.criar': criarDocumento,
   'crm.instagram.publicar': publicarNoInstagram,
   'crm.facebook.publicar': publicarNoFacebook,
   'crm.facebook.pagina': editarDadosDaPagina,

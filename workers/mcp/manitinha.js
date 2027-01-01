@@ -22,6 +22,7 @@ import { APRENDER, CAMPO_DE_ATENDIMENTO, COMO_ENTENDER, conferirNome, experienci
 import { regrasAprendidas } from './manitinha-regras.js';
 import { directAberto, guardarRespostaDirect, lerDirect } from './manitinha-direct.js';
 import { comentarioAberto, guardarRespostaComentario, lerComentario } from './manitinha-comentarios.js';
+import { feitasSozinha, suaAutonomia } from './manitinha-autonomia.js';
 import { acaoPendente, esperaSim, esperandoVoce, ferramentasDoDono, fotosDaPrevia, jaPreparou, previaDoPedido } from './manitinha-dono.js';
 import { gatilhos } from './manitinha-gatilhos.js';
 import { abrirListas, atendimentosAnteriores, CAMPOS_DA_NOITE, COMO_RESPONDER_A_PROVA, conferirPromessa, ehSilenciosa, lerDoDono, lerEntregaSilenciosa, lerSilenciosa, memoriaDoDono } from './manitinha-noite.js';
@@ -472,6 +473,7 @@ async function lerPedido(env, args) {
       ...(voz ? { sua_voz: voz } : {}),
       ...(pedido.do_dono && !iniciativa ? { ...horarioDosClientes(config), confira: CONFIRA, como_conhecer: sabe ? COMO_CONHECER.replace(COMO_CONFIRMAR_ANTES, '') + COMO_APRENDER : COMO_CONHECER, ...(conversa2 ? { como_lembrar: COMO_CONVERSAR } : {}), ...(sabe?.pode_confirmar ? { pode_confirmar: sabe.pode_confirmar } : {}), como_desconfiar: COMO_DESCONFIAR, ...tempoSemEle(mensagens, novas) } : {}),
       ...(pedido.do_dono && !iniciativa && pediuParaGravar(novas.flatMap(m => [m.body, json(m.media)?.tipo === 'audio' ? leituras.get(m.id)?.texto : ''])) ? { pediu_para_gravar: ORIENTACAO } : {}),
+      ...(pedido.do_dono && !iniciativa && !discreta ? await suaAutonomia(env, pedido, novas.flatMap(m => [m.body, json(m.media)?.tipo === 'audio' && leituras.get(m.id)?.estado === 'pronta' ? leituras.get(m.id).texto : '']).filter(Boolean)).catch(e => { console.error('[autonomia]', e?.message); return {}; }) : {}),
       ...citadas,
       ...(iniciativa ? { iniciativa } : {}),
       ...(despertar ? aoAcordar(despertar) : {}),
@@ -608,7 +610,7 @@ async function responder(env, args) {
   const memoria = calada ? null : await lerMemoria(env, args, doDono);
   const daNoite = doDono && !calada ? await lerDoDono(db, args) : null;
   const esquecer = doDono && !calada ? await lerEsquecer(db, args, pedido) : null;
-  const lembrancas = { ...memoria, ...daNoite?.campos, ...gravada?.campos, ...esquecer?.campos }, recibo = [esquecer?.recibo, gravada?.recibo, memoria?.recibo, daNoite?.recibo].filter(Boolean).join('\n');
+  const lembrancas = { ...memoria, ...daNoite?.campos, ...gravada?.campos, ...esquecer?.campos }, recibo = [doDono && !calada ? await feitasSozinha(env, id) : '', esquecer?.recibo, gravada?.recibo, memoria?.recibo, daNoite?.recibo].filter(Boolean).join('\n');
   delete lembrancas.recibo;
   const comRecibo = t => (recibo ? `${t}\n\n${recibo}` : t);
   const texto = pix ? `${frase}\n\n${pix}` : previa ? `${comRecibo(escrito)}\n\n${previa}` : comRecibo(escrito);
