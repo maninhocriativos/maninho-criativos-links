@@ -6,6 +6,7 @@
 import { comParte } from './manitinha-partes.js';
 import { acharPeloSentido, mostrar, periodoCitado } from './manitinha-sentido.js';
 import { provaAberta } from './manitinha-provas.js';
+import { buscarNaProva, provaDaMemoria } from './manitinha-prova-memoria.js';
 import { McpError, oneOf, requireText } from './_shared.js';
 import { naoGuardar } from './cerebro.js';
 import { acharConversa } from './crm.js';
@@ -234,6 +235,8 @@ export const ferramentaDeMemoria = lerId => ({
     const pedido = await env.CRM_DB.prepare("SELECT phone, do_dono, iniciativa FROM manitinha_pedidos WHERE id = ? AND situacao = 'aguardando_texto' AND texto IS NULL").bind(lerId(a.id)).first();
     // Numa prova nao ha conversa para procurar.
     if (!pedido && (await provaAberta(env.CRM_DB, lerId(a.id)))) return { text: 'Nada encontrado com essas palavras.' };
+    const prova = !pedido && (await provaDaMemoria(env.CRM_DB, lerId(a.id)));
+    if (prova) return buscarNaProva(env, prova, a.procurar);
     if (!pedido) throw new McpError('Este pedido não está mais aberto. Encerre.', 'pedido_fechado');
     // Com a conversa de um desconhecido em maos, ela nao alcanca a memoria do dono.
     if (pedido.do_dono && String(pedido.iniciativa || '').includes('"aprender_com_cliente"')) throw new McpError('Neste trabalho use só a conversa que está na leitura.', 'trabalho_interno');

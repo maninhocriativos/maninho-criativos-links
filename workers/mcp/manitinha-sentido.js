@@ -92,6 +92,8 @@ function pedaco(linhas, pistas, { cabe = LETRAS_TRECHO, ela = 'você', pessoa = 
  * `desdeTs`: a mensagem mais antiga que ela ja ve, para nao repetir a conversa. `periodo`: [de, ate] em segundos.
  */
 const RESUMOS = `SELECT tipo || '|' || dia AS id, tipo, dia, phone, texto FROM manitinha_resumos UNION ALL SELECT tipo || '|' || dia, tipo, dia, phone, ${COM_MOMENTOS} FROM manitinha_periodos`;
+// Dita de novo com outras palavras nao e mudanca: muda quando entra numero ou palavra que nao havia.
+const mudou = (hoje, antes) => { if (!antes) return false; const a = raizes(hoje), b = raizes(antes.texto), n = t => (t.match(/\d+/g) || []).join(); return n(hoje) !== n(antes.texto) || [...b].filter(p => !a.has(p)).length > 0; };
 export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infinity, periodo = null, agora = Date.now(), de = '', max, letras } = {}) {
   const db = env.CRM_DB;
   if (de && !pedido.do_dono) throw new LugarErrado('busca de outra pessoa na conversa de cliente');
@@ -159,6 +161,9 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
     `SELECT m.id, m.from_me, substr(COALESCE(NULLIF(l.texto, ''), m.body), 1, 600) AS texto FROM whatsapp_messages m LEFT JOIN manitinha_leituras l ON l.phone = m.phone AND l.timestamp = m.timestamp AND l.id = m.id AND l.estado = 'pronta'
       WHERE m.phone = ?1 AND (m.timestamp, m.id) >= (?2, ?3) AND (m.timestamp, m.id) <= (?4, ?5) AND COALESCE(NULLIF(l.texto, ''), m.body) <> '' ORDER BY m.timestamp, m.id`
   ).bind(phone, t.ts, t.de_id, t.ate_ts, t.ate_id).all()).results || []).filter(fica), pistas, doDono ? {} : { cabe: 800, ela: 'equipe', pessoa: 'cliente' })])));
+  // O que mudou: ela sabe o de hoje e sabe contar como era.
+  const { results: trocadas } = await db.prepare(`SELECT trocada_por AS por, texto, trocada_em AS ate FROM manitinha_lembrancas WHERE pessoa = ?1 AND situacao = 'substituida' AND texto IS NOT NULL AND alcance <> 'particular' AND trocada_por IN (SELECT value FROM json_each(?2)) ORDER BY trocada_em`).bind(pessoa, ids('lembranca')).all();
+  const eraAntes = new Map((trocadas || []).map(t => [t.por, t]));
   const saida = [];
   let usadas = 0;
   for (const i of achados) {
@@ -168,7 +173,7 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
     saida.push({
       id: i.id, fonte: i.fonte, semelhanca: sentido.get(i.chave) ?? pelaPergunta.get(i.id) ?? null, quando: local(i.ts), ha_quanto_tempo: haQuanto(i.ts, agora), texto,
       ...(i.fonte === 'resumo' ? { tipo: i.tipo } : {}),
-      ...(i.fonte === 'lembranca' ? { tipo: i.tipo, quem: i.quem, origem: i.origem } : {}),
+      ...(i.fonte === 'lembranca' ? { tipo: i.tipo, quem: i.quem, origem: i.origem, ...(mudou(i.texto, eraAntes.get(i.id)) ? { antes: eraAntes.get(i.id) } : {}) } : {}),
     });
     if (saida.length >= max) break;
   }
@@ -179,7 +184,7 @@ export async function acharPeloSentido(env, pedido, pergunta, { desdeTs = Infini
 export const mostrar = (achados, comId = false) => achados.map(a => ({
   ...(comId && a.fonte === 'lembranca' ? { id: a.id } : {}),
   dia: a.quando, ha_quanto_tempo: a.ha_quanto_tempo,
-  ...(a.fonte === 'trecho' ? { conversa_de_voces: a.texto } : a.fonte === 'resumo' ? { ...({ semana: { e_a_semana_de: a.quando }, mes: { e_o_mes_de: a.quando.slice(0, 7) }, ano: { e_o_ano_de: a.quando.slice(0, 4) } }[a.tipo] || {}), resumo: a.texto } : ['diario', 'elogio'].includes(a.origem) ? { o_que_viveram: a.texto } : { o_que: a.texto, ...(a.quem === 'percebi' ? { so_percebi: true } : {}) }),
+  ...(a.fonte === 'trecho' ? { conversa_de_voces: a.texto } : a.fonte === 'resumo' ? { ...({ semana: { e_a_semana_de: a.quando }, mes: { e_o_mes_de: a.quando.slice(0, 7) }, ano: { e_o_ano_de: a.quando.slice(0, 4) } }[a.tipo] || {}), resumo: a.texto } : ['diario', 'elogio'].includes(a.origem) ? { o_que_viveram: a.texto } : { o_que: a.texto, ...(a.antes ? { antes: { o_que: a.antes.texto, ...(a.antes.ate ? { mudou_em: a.antes.ate.slice(0, 10) } : {}) } } : {}), ...(a.quem === 'percebi' ? { so_percebi: true } : {}) }),
 }));
 
 /**

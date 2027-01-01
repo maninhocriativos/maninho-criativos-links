@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { acharPeloSentido, gatilhosPeloSentido, haQuanto, juntarPorPosicao, mostrar, naoPrecisa, periodoCitado } from '../workers/mcp/manitinha-sentido.js';
 import { gatilhosDoCliente } from '../workers/mcp/manitinha-clientes.js';
+import { buscarNaProva, lerProvaDaMemoria, responderProvaDaMemoria } from '../workers/mcp/manitinha-prova-memoria.js';
 import { LugarErrado } from '../workers/mcp/manitinha-partes.js';
 
 const AGORA = Date.parse('2027-01-01T18:00:00Z'), DONO = '559200000009', TS = Date.parse('2026-12-20T15:00:00Z') / 1000;
@@ -13,7 +14,7 @@ const dia = ([a, b]) => [a, b].map(t => new Date((t - 4 * 3600) * 1000).toISOStr
 function ambiente(achados = [], noPeriodo = [], perguntas = []) {
   const b = new DatabaseSync(':memory:'), pedidos = [];
   b.exec(`CREATE TABLE manitinha_pessoas (id TEXT, phone TEXT, dono INTEGER); INSERT INTO manitinha_pessoas VALUES ('p1', 'x', 1), ('p2', 'y', 0);
-    CREATE TABLE manitinha_lembrancas (id TEXT, pessoa TEXT, tipo TEXT DEFAULT 'fato', texto TEXT, aconteceu_em TEXT DEFAULT '2026-12-28T12:00:00Z', quem TEXT DEFAULT 'disse', importancia INTEGER DEFAULT 3, situacao TEXT DEFAULT 'valendo', origem TEXT DEFAULT 'privado', origem_id TEXT, usos INTEGER DEFAULT 0, usada_em TEXT, alcance TEXT DEFAULT 'dono');
+    CREATE TABLE manitinha_lembrancas (id TEXT, pessoa TEXT, tipo TEXT DEFAULT 'fato', texto TEXT, aconteceu_em TEXT DEFAULT '2026-12-28T12:00:00Z', quem TEXT DEFAULT 'disse', importancia INTEGER DEFAULT 3, situacao TEXT DEFAULT 'valendo', trocada_por TEXT, trocada_em TEXT, origem TEXT DEFAULT 'privado', origem_id TEXT, usos INTEGER DEFAULT 0, usada_em TEXT, alcance TEXT DEFAULT 'dono');
     CREATE TABLE manitinha_diario (id TEXT, texto TEXT); CREATE TABLE manitinha_sobre_ele (id TEXT, texto TEXT); CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE manitinha_resumos (phone TEXT, tipo TEXT, dia TEXT, texto TEXT); CREATE TABLE manitinha_periodos (phone TEXT, tipo TEXT, dia TEXT, texto TEXT, momentos TEXT DEFAULT '[]');
     CREATE TABLE manitinha_trechos (id TEXT, pessoa TEXT, de_ts INTEGER, de_id TEXT, ate_ts INTEGER, ate_id TEXT);
@@ -130,4 +131,31 @@ test('cliente: so o que e dele, ate 8 e 2400 letras; lembranca do dono na conver
   const l = await acharPeloSentido(muitas, pedido, 'cartaz', { agora: AGORA }); assert.ok(l.length <= 8 && l.reduce((s, x) => s + x.texto.length, 0) <= 2400, String(l.length));
   a.b.exec("UPDATE manitinha_lembrancas SET alcance = 'dono' WHERE id = 'c1'");
   await assert.rejects(acharPeloSentido(env, pedido, 'cardapio azul', { agora: AGORA }), LugarErrado);
+});
+
+test('o que mudou vai com o de antes; a mesma coisa dita de outro jeito, nao', async () => {
+  const a = ambiente([nota('a', 0.7), nota('b', 0.7)]);
+  a.por('a', 'A hora custa R$ 140'); a.por('a0', 'A hora custa R$ 95', { situacao: 'substituida', trocada_por: 'a', trocada_em: '2026-10-05T12:00:00Z' });
+  a.por('b', 'Gosta muito de tapioca quente'); a.por('b0', 'Gosta de tapioca', { situacao: 'substituida', trocada_por: 'b' });
+  const r = mostrar(await a.achar('quanto custa a hora?'));
+  assert.deepEqual(r.find(x => /140/.test(x.o_que)).antes, { o_que: 'A hora custa R$ 95', mudou_em: '2026-10-05' });
+  assert.equal(r.find(x => /tapioca/.test(x.o_que)).antes, undefined);
+});
+
+test('prova da memoria: le so o banco da prova, mede o tempo, e so fecha com todas as respostas', async () => {
+  const a = ambiente([nota('a', 0.7)]); a.por('a', 'Tem um barco azul');
+  const real = new DatabaseSync(':memory:');
+  real.exec("CREATE TABLE manitinha_provas_grandes (id TEXT, dados TEXT, situacao TEXT, resposta TEXT, tempos TEXT, respondido_em TEXT); CREATE TABLE settings (key TEXT, value TEXT)");
+  const db = { prepare: sql => { const s = real.prepare(sql); let v = []; const o = { bind: (...x) => { v = x; return o; }, first: async () => s.get(...v) ?? null, all: async () => ({ results: s.all(...v) }), run: async () => ({ meta: { changes: Number(s.run(...v).changes) } }) }; return o; } };
+  const env = { CRM_DB: db, PROVA_DB: a.env.CRM_DB, PROVA_MEMORIA: a.env.MEMORIA, AI: a.env.AI };
+  const prova = { id: 'g1', dados: JSON.stringify({ phone: DONO, agora: '2027-01-01T20:00:00Z', perguntas: [{ n: 1, pergunta: 'que barco eu tenho?' }, { n: 2, pergunta: 'de que cor e o barco?' }] }) };
+  real.prepare("INSERT INTO manitinha_provas_grandes (id, dados, situacao) VALUES (?, ?, 'rodando')").run(prova.id, prova.dados);
+  const l = JSON.parse((await lerProvaDaMemoria(env, prova, {})).text);
+  assert.deepEqual(l.perguntas.map(p => p.lembrancas[0].o_que), ['Tem um barco azul', 'Tem um barco azul']);
+  assert.deepEqual(Object.keys(JSON.parse(real.prepare('SELECT tempos FROM manitinha_provas_grandes').get().tempos)), ['1', '2']);
+  assert.match((await buscarNaProva(env, prova, 'barco')).text, /barco azul/);
+  await assert.rejects(responderProvaDaMemoria(db, prova, { respostas_da_prova: [{ n: 1, resposta: 'azul' }] }), /falta a 2/);
+  await responderProvaDaMemoria(db, prova, { respostas_da_prova: [{ n: 1, resposta: 'azul' }, { n: 2, resposta: 'azul' }] });
+  await assert.rejects(responderProvaDaMemoria(db, prova, { respostas_da_prova: [{ n: 1, resposta: 'x' }, { n: 2, resposta: 'x' }] }), /não está mais/);
+  await assert.rejects(lerProvaDaMemoria({ ...env, PROVA_DB: null }, prova, {}), /banco da prova/);
 });

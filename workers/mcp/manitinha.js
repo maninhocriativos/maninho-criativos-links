@@ -16,6 +16,7 @@ import { acessoAoGoogle, agendaParaPedido, ehSecretaria, ensinamentos } from './
 import { anexosDe, ehFoto, ehVideo, faltamFotos, fotoDaMensagem, FOTOS_DESDE, guardarFotosLidas, json, juntarFotos, textoDaFoto } from './manitinha-fotos.js';
 import { falasNovas, lerGravar, memoriaGravada, ORIENTACAO, pediuParaGravar } from './manitinha-gravar.js';
 import { CAMPOS_DE_MEMORIA, ferramentaDeMemoria, fichaDe, lerMemoria, pendenciasDe } from './manitinha-memoria.js';
+import { lerProvaDaMemoria, provaDaMemoria, responderProvaDaMemoria } from './manitinha-prova-memoria.js';
 import { lerProva, PARTE_CRIATIVA, provaAberta, responderProva } from './manitinha-provas.js';
 import { APRENDER, CAMPO_DE_ATENDIMENTO, COMO_ENTENDER, conferirNome, experiencia, lerAtendimento, lerLicoes } from './manitinha-atendimento.js';
 import { regrasAprendidas } from './manitinha-regras.js';
@@ -307,7 +308,10 @@ async function lerPedido(env, args) {
   const pedido = await db.prepare('SELECT phone, situacao, texto, ultima_ts, do_dono, iniciativa, esforco, esforco_motivo FROM manitinha_pedidos WHERE id = ?').bind(id).first();
   if (!pedido) {
     const prova = await provaAberta(db, id);
-    if (prova) return lerProva(db, prova, { aviso: AVISO, comprovante: SE_COMPROVANTE, cuidados: CUIDADOS, escrita: ESCRITA, confira: CONFIRA, formatoDono: FORMATO_DONO, formatoCliente: FORMATO_CLIENTE });
+    const textos = { aviso: AVISO, comprovante: SE_COMPROVANTE, cuidados: CUIDADOS, escrita: ESCRITA, confira: CONFIRA, formatoDono: FORMATO_DONO, formatoCliente: FORMATO_CLIENTE };
+    if (prova) return lerProva(db, prova, textos);
+    const memoria = await provaDaMemoria(db, id);
+    if (memoria) return lerProvaDaMemoria(env, memoria, textos);
     const direct = await directAberto(db, id);
     if (direct) return lerDirect(env, direct, { aviso: AVISO, cuidados: CUIDADOS, formato: FORMATO_CLIENTE, escrita: ESCRITA });
     const comentario = await comentarioAberto(db, id);
@@ -522,6 +526,8 @@ async function responder(env, args) {
   if (!pedido) {
     const prova = await provaAberta(db, id);
     if (prova) return responderProva(db, prova, args);
+    const memoria = await provaDaMemoria(db, id);
+    if (memoria) return responderProvaDaMemoria(db, memoria, args);
     const direct = await directAberto(db, id);
     if (direct) {
       const r = await guardarRespostaDirect(db, direct, args, VOU_CONFIRMAR);
