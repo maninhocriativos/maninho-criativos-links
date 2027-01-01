@@ -81,6 +81,7 @@ export async function mudarConversa(env, p) {
 
 const simNao = v => typeof v === 'boolean', inteiro = (a, b) => v => Number.isInteger(v) && v >= a && v <= b, numero = (a, b) => v => typeof v === 'number' && v >= a && v <= b;
 const texto = max => v => typeof v === 'string' && v.trim().length >= 10 && v.length <= max;
+const hora = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const horarios = v => Array.isArray(v) && v.length === 3 && v.every(h => /^([01]\d|2[0-3]):[0-5]\d$/.test(h)) && v[0] >= '08:00' && v[2] <= '20:00' && v[0] < v[1] && v[1] < v[2];
 // argumento: [chave em settings, campo, rotulo, confere, como preencher, valor quando vazio]
 export const AJUSTES = {
@@ -88,6 +89,10 @@ export const AJUSTES = {
   manitinha_atende: ['manitinha', 'modo', 'Quem a Manitinha atende', v => ['todas', 'escolhidas'].includes(v), 'todas ou escolhidas', 'escolhidas'],
   pausa_min: ['manitinha', 'pausaMin', 'Minutos até ela voltar, quando você entrou na conversa e o cliente ficou sem resposta', inteiro(10, 1440), 'de 10 a 1440', 20],
   aviso_na_pausa_min: ['manitinha', 'avisoNaPausaMin', 'Minutos até te avisar de cliente sem a sua resposta', inteiro(0, 240), 'de 0 a 240; 0 desliga', 20],
+  expediente: ['manitinha', 'expediente', 'De segunda a sexta, no seu expediente, quem atende os clientes é você', simNao, 'true ou false', false],
+  expediente_comeca: ['manitinha', 'expedienteDe', 'Hora em que você começa a atender', hora, 'HH:MM', '09:00'],
+  expediente_termina: ['manitinha', 'expedienteAte', 'Hora em que a Manitinha assume os clientes', hora, 'HH:MM', '17:00'],
+  dia_sem_expediente: ['manitinha', 'semExpedienteEm', 'Dia de folga ou feriado em que a Manitinha atende o dia todo', v => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'AAAA-MM-DD, um dia só; vazio tira', ''],
   duracao_da_reuniao: ['manitinha', 'reuniaoMin', 'Duração padrão das reuniões, em minutos', inteiro(15, 240), 'de 15 a 240', 30],
   folga_entre_reunioes: ['manitinha', 'reuniaoFolga', 'Minutos livres entre reuniões', inteiro(0, 120), 'de 0 a 120', 15],
   limite_diario: ['manitinha', 'limiteDiario', 'Respostas dela por dia', inteiro(1, 500), 'de 1 a 500', 30],

@@ -39,7 +39,7 @@ import { memoriaArrumada } from './manitinha-lembrancas.js';
 import { gatilhosPeloSentido } from './manitinha-sentido.js';
 import { arrumarPortugues, ESCRITA } from './portugues.js';
 import { cabeFala, faltouFala, juntarFala, seuJeito, suaVoz, vezDaVoz, VOZ_SALVA } from './manitinha-voz.js';
-import { comecoDaConversa, enviadasPeloSistema, ondeVoceEsta, pessoasCitadas, VOLTOU } from './manitinha-contexto.js';
+import { comecoDaConversa, enviadasPeloSistema, horarioDosClientes, ondeVoceEsta, pessoasCitadas, VOLTOU } from './manitinha-contexto.js';
 
 const SITUACOES = {
   aguardando_texto: 'aguardando_texto', enviada: 'já respondido', passou_para_mim: 'já passou para o Thiago',
@@ -344,7 +344,7 @@ async function lerPedido(env, args) {
     pedido.do_dono && !iniciativa ? albumDela(db, pedido.phone) : null,
     pedido.do_dono && !iniciativa ? esperandoVoce(db).catch(() => ({})) : {},
     db.prepare("SELECT COALESCE(NULLIF(apelido, ''), name, push_name) AS nome FROM whatsapp_chats WHERE phone = ?").bind(pedido.phone).first(),
-    db.prepare(`SELECT value ->> 'informacoes' AS informacoes, value ->> 'sobrePublico' AS publico, value ->> 'sobrePrivado' AS privado, value ->> 'acordar' AS acordar, value ->> 'dormir' AS dormir, value ->> 'acordarFds' AS fds, value ->> 'acordarSoUteis' AS uteis, value ->> 'naoAcordarEm' AS menos, ${VOZ_SALVA} FROM settings WHERE key = 'manitinha'`).first(),
+    db.prepare(`SELECT value ->> 'informacoes' AS informacoes, value ->> 'sobrePublico' AS publico, value ->> 'sobrePrivado' AS privado, value ->> 'acordar' AS acordar, value ->> 'dormir' AS dormir, value ->> 'acordarFds' AS fds, value ->> 'acordarSoUteis' AS uteis, value ->> 'naoAcordarEm' AS menos, value ->> 'expediente' AS expediente, value ->> 'expedienteDe' AS exp_de, value ->> 'expedienteAte' AS exp_ate, value ->> 'semExpedienteEm' AS sem_exp, ${VOZ_SALVA} FROM settings WHERE key = 'manitinha'`).first(),
     db.prepare("SELECT id, body, timestamp, from_me, autor, media, quoted FROM whatsapp_messages WHERE phone = ? AND body <> '' ORDER BY timestamp DESC, id DESC LIMIT ?").bind(pedido.phone, pedido.do_dono ? 600 : 120).all(),
     db.prepare("SELECT MAX(ultima_ts) AS ts FROM manitinha_pedidos WHERE phone = ? AND situacao IN ('enviada', 'passou_para_mim')").bind(pedido.phone).first(),
     db.prepare('SELECT id, timestamp, estado, texto, motivo FROM manitinha_leituras WHERE phone = ? ORDER BY timestamp DESC LIMIT ?').bind(pedido.phone, pedido.do_dono ? 400 : 200).all(),
@@ -470,7 +470,7 @@ async function lerPedido(env, args) {
       escrita: ESCRITA,
       ...(pedido.do_dono ? { de_quem_voce_e: SO_DELE } : {}),
       ...(voz ? { sua_voz: voz } : {}),
-      ...(pedido.do_dono && !iniciativa ? { confira: CONFIRA, como_conhecer: sabe ? COMO_CONHECER.replace(COMO_CONFIRMAR_ANTES, '') + COMO_APRENDER : COMO_CONHECER, ...(conversa2 ? { como_lembrar: COMO_CONVERSAR } : {}), ...(sabe?.pode_confirmar ? { pode_confirmar: sabe.pode_confirmar } : {}), como_desconfiar: COMO_DESCONFIAR, ...tempoSemEle(mensagens, novas) } : {}),
+      ...(pedido.do_dono && !iniciativa ? { ...horarioDosClientes(config), confira: CONFIRA, como_conhecer: sabe ? COMO_CONHECER.replace(COMO_CONFIRMAR_ANTES, '') + COMO_APRENDER : COMO_CONHECER, ...(conversa2 ? { como_lembrar: COMO_CONVERSAR } : {}), ...(sabe?.pode_confirmar ? { pode_confirmar: sabe.pode_confirmar } : {}), como_desconfiar: COMO_DESCONFIAR, ...tempoSemEle(mensagens, novas) } : {}),
       ...(pedido.do_dono && !iniciativa && pediuParaGravar(novas.flatMap(m => [m.body, json(m.media)?.tipo === 'audio' ? leituras.get(m.id)?.texto : ''])) ? { pediu_para_gravar: ORIENTACAO } : {}),
       ...citadas,
       ...(iniciativa ? { iniciativa } : {}),

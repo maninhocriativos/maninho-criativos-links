@@ -32,6 +32,8 @@ export function ondeVoceEsta({ doDono, iniciativa, nome }) {
 }
 
 /** O Thiago ou a equipe escreveu por ultimo e a pessoa ficou sem resposta: ela voltou sozinha (CRM, voltaDaPausa). */
+/** So para o dono: ela precisa saber quem esta atendendo agora, para nao dizer que responde quando e a vez dele. */
+export const horarioDosClientes = c => (c?.expediente ? { horario_dos_clientes: `De segunda a sexta, das ${c.exp_de || '09:00'} às ${c.exp_ate || '17:00'}, quem atende os clientes é o Thiago: você só avisa quem está esperando. Depois disso, e no fim de semana, é você, e às ${c.exp_ate || '17:00'} você pega o que ficou sem resposta.${c.sem_exp ? ` Em ${c.sem_exp} ele não trabalha e você atende o dia todo.` : ''} Ele quer que você responda alguém no expediente: voltar_a_responder. Feriado, folga ou outro horário: mudar_configuracao.` } : {});
 export const VOLTOU = 'O Thiago ou a equipe estava atendendo esta pessoa, e ela ficou sem resposta. Antes de escrever, leia a conversa inteira e veja o que ele já disse, o que ela perguntou depois e o que ainda falta. Falta algo: siga dali, sem repetir o que ele já respondeu, sem recomeçar o atendimento e sem contradizer o que ele disse. Preço, prazo, desconto ou algo que só ele sabe: passar_para_o_thiago. Não falta nada, ou o assunto é só dos dois: ficar_quieta.';
 
 // ── de quem e cada mensagem ──
