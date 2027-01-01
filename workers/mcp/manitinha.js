@@ -22,7 +22,7 @@ import { APRENDER, CAMPO_DE_ATENDIMENTO, COMO_ENTENDER, conferirNome, experienci
 import { regrasAprendidas } from './manitinha-regras.js';
 import { directAberto, guardarRespostaDirect, lerDirect } from './manitinha-direct.js';
 import { comentarioAberto, guardarRespostaComentario, lerComentario } from './manitinha-comentarios.js';
-import { acaoPendente, esperandoVoce, ferramentasDoDono, fotosDaPrevia, jaPreparou, previaDoPedido } from './manitinha-dono.js';
+import { acaoPendente, esperaSim, esperandoVoce, ferramentasDoDono, fotosDaPrevia, jaPreparou, previaDoPedido } from './manitinha-dono.js';
 import { gatilhos } from './manitinha-gatilhos.js';
 import { abrirListas, atendimentosAnteriores, CAMPOS_DA_NOITE, COMO_RESPONDER_A_PROVA, conferirPromessa, ehSilenciosa, lerDoDono, lerEntregaSilenciosa, lerSilenciosa, memoriaDoDono } from './manitinha-noite.js';
 import { acabouDeAcordar, aoAcordar, CAMPO_DESPERTAR, lerDespertar } from './manitinha-despertar.js';
@@ -32,6 +32,7 @@ import { CAMPO_DISCRETA, COMO_DESCONFIAR, comTranca, fecharConversa, lerDiscreta
 import { arquivosParaMandar, guardarFotosDoDrive } from './manitinha-drive.js';
 import { comParte } from './manitinha-partes.js';
 import { parteLigada } from './manitinha-sim.js';
+import { ehRecado, lerRecado, textoDoRecado } from './manitinha-recados.js';
 import { COMO_LEMBRAR_DO_CLIENTE, gatilhosDoCliente, mesesDoCliente } from './manitinha-clientes.js';
 import { CAMPOS_DE_APRENDER, comImpressoes, COMO_APRENDER, COMO_CONFIRMAR_ANTES, COMO_CONVERSAR, lerEsquecer, mensagensEsquecidas } from './manitinha-aprender.js';
 import { memoriaArrumada } from './manitinha-lembrancas.js';
@@ -326,6 +327,10 @@ async function lerPedido(env, args) {
   if (silenciosa?.tipo === APRENDER) return lerAtendimento(env, silenciosa);
   if (silenciosa && silenciosa.tipo !== 'prova_de_memoria') return lerSilenciosa(env, pedido, silenciosa);
   const iniciativa = pedido.do_dono ? json(pedido.iniciativa) : null;
+  if (ehRecado(iniciativa)) return lerRecado(env, pedido, iniciativa, {
+    formato: FORMATO_DONO.split(' "O que tenho hoje"')[0], escrita: ESCRITA, esperaSim: await esperaSim(env, id),
+    sentimento: (await lerDiscreta(db)) ? null : await sentePorEle(db, Date.now()).catch(() => null),
+  });
   // Tudo que nao depende de outra consulta vai junto: em fila, cada ida ao banco somava no tempo de resposta.
   const [guardado, quem, chavePix, regras, pendencias, pendente, album, naEspera, contato, config, achadas, feito, lidas, agenda, cerebro, google, ensinado, conversa, voz, despertar, discreta] = await Promise.all([
     pedido.do_dono ? Promise.all([memoriaGravada(db).catch(e => { console.error('[gravadas]', e?.message); return {}; }), memoriaDoDono(env, pedido.phone), sobreEle(db).then(l => ({ o_que_sei_dele: l })).catch(e => { console.error('[sobre ele]', e?.message); return {}; }), tomDosDois(db, json(pedido.iniciativa))]).then(l => Object.assign({}, ...l)) : {},
@@ -523,6 +528,12 @@ async function responder(env, args) {
   const pedida = oneOf(args.acao, ['responder', 'passar_para_o_thiago', 'falar_com_conhecido', 'ficar_quieta'], 'acao');
   const calada = pedida === 'ficar_quieta', pessoal = pedida === 'falar_com_conhecido';
   const pedido = await db.prepare('SELECT phone, do_dono, iniciativa, esforco, ultima_ts FROM manitinha_pedidos WHERE id = ?').bind(id).first();
+  // Aviso do sistema: so o texto conta. Nada de acao, memoria ou arquivo, porque o aviso pode citar outra pessoa.
+  const recado = Boolean(pedido?.do_dono) && ehRecado(pedido.iniciativa);
+  if (recado) {
+    if (pedida !== 'responder') throw new McpError('Campo inválido: acao. Este aviso precisa chegar ao Thiago: use responder.', 'campo_invalido');
+    args = { id: args.id, acao: 'responder', texto: await textoDoRecado(db, pedido.iniciativa, requireText(args.texto, 'texto', { max: 1200 }), { esperaSim: await esperaSim(env, id) }), ...(args.sentimento ? { sentimento: args.sentimento } : {}), sem_promessa: true };
+  }
   if (!pedido) {
     const prova = await provaAberta(db, id);
     if (prova) return responderProva(db, prova, args);
@@ -565,10 +576,10 @@ async function responder(env, args) {
   const escrito = calada ? '(sem resposta)' : requireText(args.texto, 'texto', { max: doDono ? LETRAS_DO_DONO : 1000, required: !passa }) || VOU_CONFIRMAR;
   if (doDono) await conferirLimite(db, escrito);
   // A previa sai daqui, palavra por palavra: o modelo nao resume o que o dono vai confirmar.
-  const previa = doDono ? await previaDoPedido(env, id) : '';
+  const previa = doDono ? await previaDoPedido(env, id, args.texto) : '';
   const doDrive = await arquivosParaMandar(env, args.arquivos_do_drive, previa ? await fotosDaPrevia(env, id) : [], Boolean(pedido) && ehSecretaria(pedido));
   // A foto do album vai com legenda, por escrito. A previa o CRM manda escrita, depois do audio.
-  const podeFalar = !calada && !args.sua_foto && args.mandar_pix !== true, falada = await cabeFala({ db, args, pedido, doDono, livre: podeFalar });
+  const podeFalar = !calada && !recado && !args.sua_foto && args.mandar_pix !== true, falada = await cabeFala({ db, args, pedido, doDono, livre: podeFalar });
   if (pedido && !falada && podeFalar && !pedido.iniciativa) {
     const falta = await faltouFala(db, pedido, args);
     if (falta) throw new McpError(`Campo inválido: ${falta}`, 'campo_invalido');

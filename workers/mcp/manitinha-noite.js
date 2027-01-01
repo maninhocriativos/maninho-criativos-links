@@ -10,6 +10,7 @@ import { lerConheci, RELER, sobreEle } from './manitinha-nos-dois.js';
 import { McpError, oneOf, requireText } from './_shared.js';
 import { naoGuardar } from './cerebro.js';
 import { comParte } from './manitinha-partes.js';
+import { parteLigada } from './manitinha-sim.js';
 import { mensagensEsquecidas } from './manitinha-aprender.js';
 import { CAMPOS_DO_TEMPO, COMO_JUNTAR, fontesDo, lembrancasParaRever, lerRever, periodosDe, resumosNoTempo, REVER, semOrigem, TEMPO } from './manitinha-tempo.js';
 
@@ -211,15 +212,17 @@ const lerErros = v => lerPontos(v, 'errei').map((p, i) => {
 
 /** Os campos de memoria da conversa do dono, com ou sem mensagem. `recibo`: o que ele ve que mudou. */
 export async function lerDoDono(db, args, { calada = false } = {}) {
-  const assuntos = lerAssuntos(args), recibo = [];
+  // Com "palavras" ligada, o que ela acompanha e aprende fica so na tela: ela comenta na conversa se ele precisar saber.
+  const assuntos = lerAssuntos(args), recibo = [], conta = calada || await parteLigada(db, 'palavras');
   for (const a of assuntos) {
     const antes = a.id ? await db.prepare('SELECT titulo, situacao FROM manitinha_assuntos WHERE id = ?').bind(a.id).first() : null;
     if (a.id && !antes) invalido('assuntos.id. Copie de assuntos, na leitura ou na busca; se é novo, mande só o titulo.');
+    if (conta) continue;
     if (!antes) recibo.push(`🧩 *Acompanhando:* ${a.titulo}${a.falta ? ` (falta ${a.falta})` : ''}`);
     else if (antes.situacao !== a.situacao) recibo.push(`${{ concluido: '✅ *Concluído:*', cancelado: '🗑️ *Cancelado:*', aberto: '🧩 *Voltei a acompanhar:*' }[a.situacao]} ${a.titulo || antes.titulo}`);
   }
   const aprendi = await lerAprendi(db, args.aprendi, calada);
-  for (const a of aprendi) recibo.push(`${a.erro ? '🌱 *Aprendi (em observação):*' : '✅ *Já consigo:*'} ${a.titulo}`);
+  if (!conta) for (const a of aprendi) recibo.push(`${a.erro ? '🌱 *Aprendi (em observação):*' : '✅ *Já consigo:*'} ${a.titulo}`);
   let corrigir = null;
   if (args.corrigir_resumo) {
     const dia = String(args.corrigir_resumo.dia || ''), texto = semSegredo(requireText(args.corrigir_resumo.texto, 'corrigir_resumo.texto', { max: 900 }), 'corrigir_resumo');

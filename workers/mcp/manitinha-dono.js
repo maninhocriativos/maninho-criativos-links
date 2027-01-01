@@ -23,6 +23,7 @@ import { acharConversa, prepararBaixa, reais } from './crm.js';
 import { anexosDe, ehVideo, faltamFotos, fotoDaMensagem, FOTOS_DESDE, json, juntarFotos } from './manitinha-fotos.js';
 import { consultarFicha } from './manitinha-memoria.js';
 import { lerRespostas } from './manitinha-escolha.js';
+import { ehRecado } from './manitinha-recados.js';
 import { anotarRecusa, ehExigente, lerConfirmacao, MOTIVOS, parteLigada } from './manitinha-sim.js';
 import { PONTOS, prepararRegra } from './manitinha-regras.js';
 import { homonimos } from './manitinha-contexto.js';
@@ -143,6 +144,7 @@ async function pedidoDoDono(env, id) {
   if (!p) await anotarTentativa(env.CRM_DB, id, 'ferramenta do dono');
   if (!p?.do_dono) throw new McpError('Isso só funciona quando quem escreveu foi o Thiago.', 'nao_e_o_dono');
   if (ehSilenciosa(p.iniciativa)) throw new McpError('Este é um trabalho interno de memória: aqui nada se prepara nem se consulta. Só leia, procure com manitinha_buscar_memoria e entregue.', 'trabalho_interno');
+  if (ehRecado(p.iniciativa)) throw new McpError('Este pedido é só para contar um aviso ao Thiago. Não consulte nem prepare nada: entregue com manitinha_responder.', 'so_aviso');
   if (p.situacao !== 'aguardando_texto' || p.texto) throw new McpError('Este pedido já foi encerrado.', 'pedido_fechado');
   return { ...p, id };
 }
@@ -155,14 +157,19 @@ const pendentes = async env => (await env.DB.prepare(
 /** As acoes preparadas num pedido, na ordem em que ela preparou: e a ordem em que rodam. */
 const listaDe = (todas, dono) => todas.filter(a => a.requested_by === dono).reverse();
 
+/** So os dados, sem a pergunta. E por ele que se confere o que o Thiago viu: a pergunta pode ser a dela ou a pronta. */
+export const dadosDaPrevia = lista => (lista.length === 1
+  ? `*${lista[0].title}*\n${lista[0].preview}` : lista.map((a, i) => `*${i + 1}. ${a.title}*\n${a.preview}`).join('\n\n'));
 export const blocoDaPrevia = lista => (lista.length === 1
   ? `*${lista[0].title}*\n${lista[0].preview}\n\nPosso fazer? Me responde só *sim* ou *não*, escrito ou por áudio.`
   : `${lista.map((a, i) => `*${i + 1}. ${a.title}*\n${a.preview}`).join('\n\n')}\n\nPosso fazer as ${lista.length}? *Sim* faz todas. *Sim, menos a 2* ou *só a 1* faz só o que você disser. *Não* cancela tudo. Pode ser escrito ou por áudio.`);
 
 /** A previa que o servidor junta a resposta deste pedido. */
-export async function previaDoPedido(env, id) {
+export async function previaDoPedido(env, id, dela = '') {
   const lista = listaDe(await pendentes(env), DO_DONO + id);
-  return lista.length ? blocoDaPrevia(lista) : '';
+  if (!lista.length) return '';
+  // Ela ja perguntou com as palavras dela: a pergunta pronta nao precisa repetir.
+  return /\b(posso|pode|confirma|autoriza|libera|mando|fa[cç]o|quer que eu)\b[^.!\n]*\?/i.test(dela) && await parteLigada(env.CRM_DB, 'palavras') ? dadosDaPrevia(lista) : blocoDaPrevia(lista);
 }
 
 /** As fotos do Drive que estao na previa deste pedido: vao junto, para ele ver o que aprova. */
@@ -186,6 +193,9 @@ async function esperando(env, id) {
   const outras = (await pendentes(env)).filter(a => a.requested_by !== DO_DONO + id);
   return outras.length ? listaDe(outras, outras[0].requested_by) : [];
 }
+
+/** Ha previa na conversa esperando o "sim"? */
+export const esperaSim = async (env, id) => (await esperando(env, id).catch(() => [])).length > 0;
 
 /** Clientes de quem o CRM avisou na pausa e que ainda esperam. "Responde você" e "deixa comigo" sao sobre eles. */
 export async function esperandoVoce(db) {
@@ -449,7 +459,7 @@ async function propor(env, id, args, session) {
   const nova = { ...p, payload: depende ? { ...p.payload, depende_de: depende.id } : p.payload };
   await propose(env, { tool, ...nova, requestedBy: DO_DONO + id });
   const quantas = lista.length + 1, parecido = await homonimos(env, p.payload).catch(() => '');
-  return `Preparado${quantas > 1 ? ` como a ação ${quantas} da lista` : ''}, ainda NÃO feito. ${quantas < MAX_ACOES && !doComprovante ? 'Se ele pediu mais coisas, prepare a próxima agora. ' : ''}Depois chame manitinha_responder com uma frase curta de introdução: o sistema junta sozinho a prévia e a pergunta. Não diga que já fez.${parecido}`;
+  return `Preparado${quantas > 1 ? ` como a ação ${quantas} da lista` : ''}, ainda NÃO feito. ${quantas < MAX_ACOES && !doComprovante ? 'Se ele pediu mais coisas, prepare a próxima agora. ' : ''}Depois chame manitinha_responder com uma frase curta de introdução${quantas > 1 || !(await parteLigada(env.CRM_DB, 'palavras')) ? ': o sistema junta sozinho a prévia e a pergunta' : ', do seu jeito, que termine perguntando se pode fazer: o sistema junta sozinho a prévia logo abaixo'}. Não copie a prévia e não diga que já fez.${parecido}`;
 }
 
 /** Cobranca nova de cliente com o lembrete desligado: ela pergunta, para ninguem ficar de fora sem ele saber. */
@@ -482,11 +492,11 @@ async function decidir(env, id, args, session) {
   // O envio pode ter sido cortado antes de anotar a previa no pedido (30 segundos da Cloudflare). Se a mensagem esta na conversa, ele viu.
   if (nova && anterior && !anterior.enviado) {
     const m = await env.CRM_DB.prepare('SELECT id, timestamp FROM whatsapp_messages WHERE phone = ? AND from_me = 1 AND timestamp > ? AND timestamp <= ? AND instr(body, ?) > 0 ORDER BY timestamp DESC LIMIT 1')
-      .bind(anterior.phone, Math.floor(Date.now() / 1000) - (VALIDADE_MIN + 5) * 60, atual.ultima_ts, blocoDaPrevia(lista)).first();
+      .bind(anterior.phone, Math.floor(Date.now() / 1000) - (VALIDADE_MIN + 5) * 60, atual.ultima_ts, dadosDaPrevia(lista)).first();
     if (m) Object.assign(anterior, { enviado: m.timestamp, mensagem_id: m.id });
   }
   // Ele tem de ter visto exatamente esta lista, nesta conversa.
-  if (anterior?.situacao !== 'enviada' || anterior.phone !== atual.phone || !anterior.enviado || !anterior.texto?.includes(blocoDaPrevia(lista))) {
+  if (anterior?.situacao !== 'enviada' || anterior.phone !== atual.phone || !anterior.enviado || !anterior.texto?.includes(dadosDaPrevia(lista))) {
     if (nova && anterior?.phone === atual.phone) await repetirPrevia(env, id, lista, 'sem_previa');
     throw new McpError('A prévia não chegou ao Thiago, ou a lista mudou depois. Prepare de novo para ele ver antes.', 'sem_previa');
   }

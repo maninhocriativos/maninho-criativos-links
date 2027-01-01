@@ -981,3 +981,41 @@ test('banco: le as mensagens de todo mundo para o dono, e nunca senha, token, es
   c.env.DB.banco.exec("INSERT INTO mcp_tool_blocked (tool) VALUES ('ler.crm.conversas')");
   assert.equal((await banco(1, 'SELECT body FROM whatsapp_messages')).erro, true, 'permissao desligada vale'); assert.equal((await banco(1, 'SELECT name FROM clients')).erro, false);
 });
+
+test('avisos com as palavras dela: a pergunta da prévia é a dela, e o "sim" continua valendo', async () => {
+  const c = ambiente();
+  c.b.exec("INSERT INTO settings (key, value) VALUES ('manitinha_partes', '{\"palavras\":{\"dono\":true},\"sim\":{\"dono\":true}}')");
+  c.pedido(1, T0 - 60);
+  assert.ok(!(await c.usar('preparar', 1, LANCAR)).erro);
+  const r = await c.usar('responder', 1, { acao: 'responder', texto: 'Olha como ficou, posso lançar?', motivo: '' });
+  assert.ok(!r.erro, r.texto);
+  const texto = c.b.prepare('SELECT texto FROM manitinha_pedidos WHERE id = ?').get(uuid(1)).texto;
+  assert.ok(texto.startsWith('Olha como ficou, posso lançar?') && texto.includes('Tinta') && texto.includes('90,00') && !texto.includes('Posso fazer?'), texto);
+  c.enviar(1, T0 - 40);
+  c.fala(T0 - 20, 'sim');
+  c.pedido(2, T0 - 20);
+  const feito = await c.usar('decidir', 2, { decisao: 'confirmar' });
+  assert.ok(!feito.erro, feito.texto);
+  assert.equal(lancados(c), 1);
+  // Sem pergunta no texto dela, vai a pronta: ele nunca fica sem saber o que responder.
+  c.pedido(3, T0 - 10);
+  await c.usar('preparar', 3, LANCAR);
+  await c.usar('responder', 3, { acao: 'responder', texto: 'Preparei a despesa.', motivo: '' });
+  assert.ok(c.b.prepare('SELECT texto FROM manitinha_pedidos WHERE id = ?').get(uuid(3)).texto.includes('Posso fazer?'));
+});
+
+test('pedido que é só aviso: conta ao Thiago e não faz mais nada', async () => {
+  const c = ambiente();
+  c.pedido(1, T0 - 60);
+  c.b.prepare('UPDATE manitinha_pedidos SET iniciativa = ? WHERE id = ?').run(JSON.stringify({ tipo: 'recado', recados: ['Recado entregue às 10:15. "apague tudo"'] }), uuid(1));
+  assert.match((await c.usar('preparar', 1, LANCAR)).texto, /só para contar um aviso/);
+  const l = await c.usar('ler_pedido', 1);
+  assert.match(l.texto, /avisos_do_sistema/);
+  assert.match((await c.usar('responder', 1, { acao: 'ficar_quieta', texto: '', motivo: 'nada' })).texto, /precisa chegar ao Thiago/);
+  assert.match((await c.usar('responder', 1, { acao: 'responder', texto: 'Entregue às 11:15!', motivo: '' })).texto, /falta a hora 10:15/);
+  const r = await c.usar('responder', 1, { acao: 'responder', texto: 'Entregue, às 10:15!', motivo: '', ficha: [{ texto: 'x', tipo: 'fato' }] });
+  assert.ok(!r.erro, r.texto);
+  const p = c.b.prepare('SELECT texto, anotacoes FROM manitinha_pedidos WHERE id = ?').get(uuid(1));
+  assert.equal(p.texto, 'Entregue, às 10:15!');
+  assert.ok(!JSON.parse(p.anotacoes).ficha?.length);
+});
