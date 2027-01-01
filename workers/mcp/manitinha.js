@@ -29,6 +29,8 @@ import { CAMPO_CONHECI, COMO_CONHECER, conferirLimite, LETRAS_DO_DONO, sentePorE
 import { conferirSigilo, SIGILO, SO_DELE } from './manitinha-blindagem.js';
 import { CAMPO_DISCRETA, COMO_DESCONFIAR, comTranca, fecharConversa, lerDiscreta, semLembrar, semNosDois } from './manitinha-discreta.js';
 import { arquivosParaMandar, guardarFotosDoDrive } from './manitinha-drive.js';
+import { comParte } from './manitinha-partes.js';
+import { memoriaArrumada } from './manitinha-lembrancas.js';
 import { arrumarPortugues, ESCRITA } from './portugues.js';
 import { cabeFala, faltouFala, juntarFala, seuJeito, suaVoz, vezDaVoz, VOZ_SALVA } from './manitinha-voz.js';
 import { comecoDaConversa, enviadasPeloSistema, ondeVoceEsta, pessoasCitadas } from './manitinha-contexto.js';
@@ -340,6 +342,7 @@ async function lerPedido(env, args) {
     pedido.do_dono && !iniciativa ? acabouDeAcordar(db, pedido).catch(e => { console.error('[despertar]', e?.message); return null; }) : null,
     pedido.do_dono ? lerDiscreta(db) : null, // Sem captura de erro: na duvida, nao abre.
   ]);
+  const arrumada = pedido.do_dono ? await comParte(db, 'arrumada', 'dono', () => memoriaArrumada(db, guardado.o_que_sei_dele || [], config?.privado), null) : null;
   const temPix = Boolean(chavePix);
   const nome = String(contato?.nome || '').trim();
   // Discreta: o que os dois conversaram antes nao vai.
@@ -452,6 +455,7 @@ async function lerPedido(env, args) {
       ...(!pedido.do_dono && Date.parse(conversa?.reativada_em || '') > Date.now() - 3600000 ? { o_thiago_liberou: 'O Thiago pediu que você responda esta conversa agora. Não use ficar_quieta.' } : {}),
       ...(temPix ? { pode_mandar_pix: 'Se a pessoa disser que não conseguiu pagar, que o link deu erro ou não abre, mandar print do erro, ou pedir Pix: resolva na hora, sem pedir para tentar de novo. Use passar_para_o_thiago com mandar_pix. O sistema manda o cartão com QR Code e o código para copiar.' } : {}),
       ...guardado,
+      ...(arrumada ? { o_que_sei_dele: arrumada.o_que_sei_dele, como_usar_o_que_sei: arrumada.como_usar_o_que_sei } : {}),
       seu_cerebro: cerebro,
       ...lembrado,
       ...(album ? { seu_album: album } : {}),
@@ -469,7 +473,7 @@ async function lerPedido(env, args) {
       ...(regras.length ? { regras_aprendidas: regras } : {}),
       ...aprendido,
       // O que ele contou so para ela nunca acompanha a conversa de outra pessoa.
-      sobre_o_thiago: { pode_contar: config?.publico || '', ...(pedido.do_dono ? { so_entre_voces: config?.privado || '' } : {}) },
+      sobre_o_thiago: { pode_contar: config?.publico || '', ...(pedido.do_dono ? { so_entre_voces: arrumada ? arrumada.privado : config?.privado || '' } : {}) },
       ...faltamFotos(fotos),
       aviso: AVISO,
       mensagens: blocos.map(b => b.linha),
