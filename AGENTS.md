@@ -572,7 +572,7 @@ Refeito em 2026-12-27 a partir do nó `65:106` do mesmo Figma. Arquivos: `public
 - **`1rem = 10px do design`**, com medidas por faixa (390, 744, 1100 e 1420) nas variáveis do topo do CSS.
 - **Pulso Studio** (seção CRM) é uma simulação com dados fictícios: não envia nem grava nada. As etapas usam `data-etapa` e os três exemplos, `data-exemplo`.
 - As galerias usam um só `<dialog>` (`data-galeria`). As fotos de ensaio são as de `/ensaio/foto-N.webp`; `arte-N-g.webp` é a versão grande de `arte-N.webp`.
-- **Retratos:** `anny.webp` e `thiago.webp`, separados, vindos do Figma. O nome é **Anny**. Não retoque: o dono já recusou uma foto que deformava os rostos.
+- **Retratos:** `anny.webp` e `thiago.webp`, separados, vindos do Figma. O nome é **Ane** (confirmado pelo dono em 2027-01-01; o arquivo da foto continua `anny.webp`). Não retoque: o dono já recusou uma foto que deformava os rostos.
 - A capa "Social Media" é feita em CSS. A fonte `anton-capa.woff2` só tem as letras de SOCIALMED: mudou o texto, gere a fonte de novo.
 - As prévias dos sites são capturas fixas. Os links do Behance saíram por não constarem no design.
 - O orçamento usa o formulário comum da seção 7.9. No rodapé, o logotipo e o copyright abrem o Instagram da Maninho.
