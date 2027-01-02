@@ -4,6 +4,7 @@
 import { McpError, oneOf, requireText } from './_shared.js';
 import { crmDb } from './crm.js';
 import { json } from './manitinha-fotos.js';
+import { conferirNotion, paginaAberta } from './manitinha-notion.js';
 
 export const DESTINOS = { documento: 'Documento no Google Docs', planilha: 'Planilha no Google', notion: 'Página no Notion' };
 const MAX = { texto: 12000, linhas: 300, colunas: 20, celula: 500 }, MOSTRA = 1500;
@@ -18,10 +19,10 @@ function lerLinhas(valor) {
 
 export async function prepararDocumento(env, d) {
   const db = crmDb(env), destino = oneOf(d.destino_do_documento, Object.keys(DESTINOS), 'destino_do_documento');
-  const titulo = requireText(d.titulo, 'titulo', { max: 120 }).replace(/\s+/g, ' ');
+  const nela = destino === 'notion' && d.pagina_do_notion ? await paginaAberta(db, d.pagina_do_notion) : null;
+  const titulo = nela ? nela.titulo.slice(0, 120) : requireText(d.titulo, 'titulo', { max: 120 }).replace(/\s+/g, ' ');
   if (destino === 'notion') {
-    const l = await db.prepare("SELECT 1 FROM integrations WHERE provider = 'notion' AND principal = 1 AND json_extract(secret_fields, '$.token') IS NOT NULL").first().catch(() => null);
-    if (!l) recusa('O Notion ainda não está ligado. Ele cola a chave em Configurações, API Hub, Notion. Ofereça criar no Google Docs.', 'sem_notion');
+    await conferirNotion(db);
   } else {
     const g = json((await db.prepare("SELECT value FROM settings WHERE key = 'google_conta'").first())?.value);
     if (!g || g.erro) recusa('O Google não está conectado. Ele conecta em Assistente Claude, Manitinha.', 'sem_google');
@@ -29,9 +30,9 @@ export async function prepararDocumento(env, d) {
   const corpo = destino === 'planilha' ? JSON.stringify(lerLinhas(d.linhas)) : requireText(d.texto_do_documento, 'texto_do_documento', { max: MAX.texto });
   const ver = destino === 'planilha' ? json(corpo).map(l => l.join(' | ')).join('\n') : corpo;
   return {
-    title: `Criar ${DESTINOS[destino].toLowerCase().replace('google docs', 'Google Docs').replace('no google', 'no Google').replace('notion', 'Notion')}: ${titulo}`.slice(0, 200), summary: 'Fica só na sua conta. Ninguém mais recebe.',
+    title: nela ? `Acrescentar na página do Notion: ${titulo}` : `Criar ${DESTINOS[destino].toLowerCase().replace('google docs', 'Google Docs').replace('no google', 'no Google').replace('notion', 'Notion')}: ${titulo}`.slice(0, 200), summary: nela ? 'Entra no fim da página. O que já está lá não muda.' : 'Fica só na sua conta. Ninguém mais recebe.',
     preview: `${ver.slice(0, MOSTRA)}${ver.length > MOSTRA ? `\n\n(mostrei o começo; faltam ${ver.length - MOSTRA} letras, que você lê no arquivo)` : ''}`,
-    payload: { id: crypto.randomUUID(), destino, titulo, corpo },
+    payload: { id: crypto.randomUUID(), destino: nela ? `notion:${nela.id}` : destino, titulo, corpo },
   };
 }
 
@@ -44,7 +45,7 @@ export async function criarDocumento(env, p) {
     }).catch(() => {});
   }
   const r = await db.prepare('SELECT situacao, link, erro FROM manitinha_documentos WHERE id = ?').bind(p.id).first();
-  if (r?.situacao === 'pronto') return `${DESTINOS[p.destino]} criado: "${p.titulo}". Mande o link a ele, inteiro: ${r.link}`;
+  if (r?.situacao === 'pronto') return `${p.destino.startsWith('notion:') ? 'Texto acrescentado na página do Notion' : `${DESTINOS[p.destino]} criado`}: "${p.titulo}". Mande o link a ele, inteiro: ${r.link}`;
   if (r?.situacao === 'erro') throw new Error(r.erro || 'Não deu para criar o arquivo');
-  return `"${p.titulo}" está sendo criado. O sistema manda o link a ele em um ou dois minutos.`;
+  return `"${p.titulo}" está sendo preparado. O sistema manda o link a ele em um ou dois minutos.`;
 }

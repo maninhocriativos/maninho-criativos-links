@@ -39,7 +39,7 @@ const RECUSA = 'A conversa está discreta: isto fica fechado até o Thiago abrir
 export const comTranca = (banco, t) => (!['manitinha_buscar_memoria', 'manitinha_ver_conversa', 'manitinha_consultar'].includes(t.name) ? t : {
   ...t,
   handler: async (env, args, ...resto) => {
-    const alcanca = t.name === 'manitinha_buscar_memoria' || (t.name === 'manitinha_ver_conversa' && !args?.telefone) || (t.name === 'manitinha_consultar' && ['banco', 'ficha', 'drive'].includes(args?.consulta));
+    const alcanca = t.name === 'manitinha_buscar_memoria' || (t.name === 'manitinha_ver_conversa' && !args?.telefone) || (t.name === 'manitinha_consultar' && ['banco', 'ficha', 'drive', 'notion'].includes(args?.consulta));
     const db = banco(env);
     if (alcanca && (await lerDiscreta(db)) && (await db.prepare('SELECT do_dono FROM manitinha_pedidos WHERE id = ?').bind(String(args?.id || '')).first())?.do_dono) throw new McpError(RECUSA, 'conversa_discreta');
     return t.handler(env, args, ...resto);

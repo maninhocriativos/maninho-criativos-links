@@ -29,6 +29,7 @@ export const LEITURAS = [
   { tool: 'ler.facebook', rotulo: 'Ver a Página do Facebook e o Messenger', area: CRM, ferramentas: [] },
   { tool: 'ler.anuncios', rotulo: 'Ver as suas campanhas de anúncio', area: CRM, ferramentas: [] },
   { tool: 'ler.google.drive', rotulo: 'Ver o seu Google Drive (só a Manitinha, a seu pedido)', area: CRM, ferramentas: [] },
+  { tool: 'ler.notion', rotulo: 'Ver as páginas do seu Notion (só a Manitinha, a seu pedido)', area: CRM, ferramentas: [] },
   { tool: 'ler.crm.consulta', rotulo: 'Fazer pesquisas livres nos dados', area: CRM, ferramentas: ['crm_esquema_banco', 'crm_consultar_banco'] },
   {
     tool: 'ler.site.dados', rotulo: 'Ver clientes, projetos e financeiro do site', area: SITE,

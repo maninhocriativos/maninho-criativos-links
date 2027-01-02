@@ -196,7 +196,7 @@ test('parou no último passo: fica incerto e não publica de novo; preparo etern
 });
 
 test('parou no último passo mas saiu: acha o post no perfil, aceita o collab e não publica de novo', async () => {
-  const agora = new Date().toISOString().replace(/\.\d+Z$/, '+0000'), velho = '2026-01-01T00:00:00+0000';
+  const agora = new Date(Date.now() + 60e3).toISOString().replace(/\.\d+Z$/, '+0000'), velho = '2026-01-01T00:00:00+0000';
   let media = [], stories = [], estado = 'PUBLISHED';
   const c = await cenario(x => (x.caminho.endsWith('/media') ? { data: media } : x.caminho.endsWith('/stories') ? { data: stories } : x.caminho.endsWith('collaboration_invites') ? { success: true }
     : x.params.fields === 'status_code' ? { status_code: estado } : x.params.fields === 'permalink' ? { permalink: 'https://www.instagram.com/reel/x/' } : x.params.fields === 'is_ai_generated' ? { is_ai_generated: true } : { data: [] }), true);
