@@ -48,6 +48,7 @@ export const CAMPO_CONHECI = {
 
 /** Quanto tempo ele ficou sem falar com ela: a saudade tem motivo de verdade. */
 export function tempoSemEle(mensagens, novas) {
+  if (!novas.length) return {};
   const primeira = Math.min(...novas.map(m => m.timestamp)), antes = mensagens.filter(m => !m.from_me && m.timestamp < primeira).at(-1);
   const horas = antes ? (primeira - antes.timestamp) * 1000 / HORA : 0;
   return horas >= 3 ? { ele_ficou_sem_falar: horas >= 48 ? `${Math.round(horas / 24)} dias` : `${Math.round(horas)} horas` } : {};

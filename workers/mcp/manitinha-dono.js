@@ -6,6 +6,7 @@
 // 3. acao nunca sai na hora, menos travar uma conversa (so cala a propria Manitinha), nem se estiver em "direto" nas permissoes. O proprio servidor poe a previa
 //    na resposta, e so executa se a mensagem SEGUINTE do dono, lida do banco, for um "sim", escrito ou em audio.
 
+import { falaDoIphone } from './manitinha-iphone.js';
 import { anotarTentativa } from './manitinha-provas.js';
 import { prepararFimDeVigia, prepararVigia, TIPOS_DE_VIGIA, vigiasLigadas } from './manitinha-vigias.js';
 import { audit, McpError, oneOf, permissoesDesligadas } from './_shared.js';
@@ -405,7 +406,7 @@ async function verConversa(env, id, args) {
 async function propor(env, id, args, session) {
   const pedido = await pedidoDoDono(env, id);
   const naHora = NA_HORA.has(args.acao);
-  if (naHora && pedido.iniciativa) throw new McpError('Isto vale na hora, então só quando o Thiago pedir.', 'sem_pedido');
+  if (naHora && pedido.iniciativa) throw new McpError(falaDoIphone(pedido) ? 'Isto vale na hora, e pelo iPhone não dá para saber quem falou. Peça a ele para escrever ou mandar áudio aqui.' : 'Isto vale na hora, então só quando o Thiago pedir.', 'sem_pedido');
   const [tool, preparar] = ACOES_DO_DONO[oneOf(args.acao, Object.keys(ACOES_DO_DONO), 'acao')];
   // Comprovante de cliente: so a baixa daquela cobranca, com os dados que o CRM conferiu, nunca os que o modelo escrever.
   const assunto = pedido.iniciativa ? JSON.parse(pedido.iniciativa) : null, doComprovante = assunto?.tipo === 'comprovante';
@@ -487,6 +488,8 @@ async function semLembrete(env, a) {
 
 async function decidir(env, id, args, session) {
   const atual = await pedidoDoDono(env, id);
+  // Quem falou no iPhone pode ser qualquer um: ali nada se confirma nem se cancela.
+  if (falaDoIphone(atual)) throw new McpError('O que foi dito no iPhone não confirma nem cancela nada. Diga a ele que o sim é aqui na conversa.', 'so_na_conversa');
   const quer = oneOf(args.decisao, ['confirmar', 'cancelar'], 'decisao');
   // So com a autonomia ligada: conversa fechada por outra pessoa nao confirma nada.
   if (quer === 'confirmar') await avaliar(env, { acao: '', p: { payload: {} }, dados: {}, pedido: atual });

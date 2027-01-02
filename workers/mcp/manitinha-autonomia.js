@@ -4,6 +4,7 @@
 // Com o botao da acao desligado e ensaio: ela pede o "sim" e fica anotado o que teria feito sozinha.
 // Quem liga e so a tela do CRM. Nada que alguem escreva muda o nivel, e o modelo nao decide nada aqui.
 
+import { falaDoIphone } from './manitinha-iphone.js';
 import { McpError } from './_shared.js';
 import { crmDb } from './crm.js';
 import { frases, semAcento } from './manitinha-escolha.js';
@@ -169,7 +170,7 @@ export async function avaliar(env, { acao, p, dados, pedido, depende }) {
   if (!regra) return { sozinha: false };
   const c = { env, acao, dados, falas, payload: p.payload, preview: p.preview }, pessoa = pessoaDe(p.payload);
   const conferir = async () => (!['categoria', 'resolver_erro'].includes(acao) && await homonimos(env, p.payload) ? 'há mais de uma pessoa parecida' : await regra.confere(c) || await passou(env, pessoa));
-  const motivo = pedido.iniciativa ? 'foi ideia sua, e não pedido dele'
+  const motivo = pedido.iniciativa ? (falaDoIphone(pedido) ? 'foi dito no iPhone, e ali não dá para saber quem falou' : 'foi ideia sua, e não pedido dele')
     : depende ? 'depende de outra ação da lista'
       // Nao deu para conferir: pede o "sim".
       : await conferir().catch(e => { console.error('[autonomia]', e?.message); return 'não consegui conferir as condições'; });

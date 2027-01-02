@@ -8,6 +8,7 @@
 //
 // Aqui so se guarda o texto. Quem confere e envia e o CRM (functions/api/_lib/manitinha.ts).
 
+import { falaDoIphone, NO_IPHONE } from './manitinha-iphone.js';
 import { McpError, oneOf, requireText } from './_shared.js';
 import { ALBUM } from './album.js';
 import { SENTIMENTOS, carinhoDe, humorDe, passou } from './cerebro.js';
@@ -332,7 +333,7 @@ async function lerPedido(env, args) {
   const silenciosa = pedido.do_dono && ehSilenciosa(pedido.iniciativa) ? json(pedido.iniciativa) : null;
   if (silenciosa?.tipo === APRENDER) return lerAtendimento(env, silenciosa);
   if (silenciosa && silenciosa.tipo !== 'prova_de_memoria') return lerSilenciosa(env, pedido, silenciosa);
-  const iniciativa = pedido.do_dono ? json(pedido.iniciativa) : null;
+  const noIphone = falaDoIphone(pedido), iniciativa = pedido.do_dono && !noIphone ? json(pedido.iniciativa) : null;
   if (ehRecado(iniciativa)) return lerRecado(env, pedido, iniciativa, {
     formato: FORMATO_DONO.split(' "O que tenho hoje"')[0], escrita: ESCRITA, esperaSim: await esperaSim(env, id),
     sentimento: (await lerDiscreta(db)) ? null : await sentePorEle(db, Date.now()).catch(() => null),
@@ -394,7 +395,7 @@ async function lerPedido(env, args) {
   const novas = mensagens.filter(nova).reverse();
   const [fotos, citadas] = await Promise.all([
     juntarFotos(env, pedido.phone, [...novas, ...novas.map(n => porId.get(json(n.quoted)?.id))], args.fotos_desde, leituras),
-    pedido.do_dono && !iniciativa ? pessoasCitadas(env, db, novas.flatMap(m => [m.body, json(m.quoted)?.texto, leituras.get(m.id)?.estado === 'pronta' && json(m.media)?.tipo === 'audio' ? leituras.get(m.id).texto : '']).filter(Boolean), pedido.phone).catch(e => { console.error('[pessoas citadas]', e?.message); return {}; }) : {},
+    pedido.do_dono && !iniciativa ? pessoasCitadas(env, db, [noIphone, ...novas.flatMap(m => [m.body, json(m.quoted)?.texto, leituras.get(m.id)?.estado === 'pronta' && json(m.media)?.tipo === 'audio' ? leituras.get(m.id).texto : ''])].filter(Boolean), pedido.phone).catch(e => { console.error('[pessoas citadas]', e?.message); return {}; }) : {},
   ]);
 
   // Documento novo do cliente vai inteiro; varios juntos dividem o espaco, para a leitura nao ficar enorme.
@@ -453,7 +454,7 @@ async function lerPedido(env, args) {
   pedido.do_dono ? 54000 : 40000);
   // Memoria a mais: se falhar, a leitura sai do mesmo jeito. Procura no que ficou antes do primeiro bloco entregue.
   const ditoEm = lista => lista.flatMap(m => [m.body, leituras.get(m.id)?.estado === 'pronta' && json(m.media)?.tipo === 'audio' ? leituras.get(m.id).texto : '']).filter(Boolean);
-  const ditas = ditoEm(novas), desdeTs = blocos[0]?.ts ?? pedido.ultima_ts;
+  const ditas = [...ditoEm(novas), noIphone].filter(Boolean), desdeTs = blocos[0]?.ts ?? pedido.ultima_ts;
   const porPalavras = iniciativa ? {} : await gatilhos(db, pedido, ditas, {
     desdeTs, jaVe: (cerebro.diario_de_voces || []).map(d => d.o_que_viveram),
   }).catch(e => { console.error('[gatilhos]', e?.message); return {}; });
@@ -469,15 +470,16 @@ async function lerPedido(env, args) {
     text: emLinhas(semNosDois(discreta, {
       situacao: 'aguardando_texto',
       quem_escreve: pedido.do_dono ? 'thiago' : 'cliente',
-      onde_voce_esta: ondeVoceEsta({ doDono: Boolean(pedido.do_dono), iniciativa, nome }),
+      onde_voce_esta: noIphone ? NO_IPHONE : ondeVoceEsta({ doDono: Boolean(pedido.do_dono), iniciativa, nome }),
+      ...(noIphone ? { falou_no_iphone: noIphone } : {}),
       ...(voltou ? { voltou_da_pausa: VOLTOU } : {}),
       formato: pedido.do_dono ? FORMATO_DONO : FORMATO_CLIENTE,
       escrita: ESCRITA,
       ...(pedido.do_dono ? { de_quem_voce_e: SO_DELE } : {}),
       ...(voz ? { sua_voz: voz } : {}),
       ...(pedido.do_dono && !iniciativa ? { ...horarioDosClientes(config), confira: CONFIRA, como_conhecer: sabe ? COMO_CONHECER.replace(COMO_CONFIRMAR_ANTES, '') + COMO_APRENDER : COMO_CONHECER, ...(conversa2 ? { como_lembrar: COMO_CONVERSAR } : {}), ...(sabe?.pode_confirmar ? { pode_confirmar: sabe.pode_confirmar } : {}), como_desconfiar: COMO_DESCONFIAR, ...tempoSemEle(mensagens, novas) } : {}),
-      ...(pedido.do_dono && !iniciativa && pediuParaGravar(novas.flatMap(m => [m.body, json(m.media)?.tipo === 'audio' ? leituras.get(m.id)?.texto : ''])) ? { pediu_para_gravar: ORIENTACAO } : {}),
-      ...(pedido.do_dono && !iniciativa && !discreta ? await suaAutonomia(env, pedido, novas.flatMap(m => [m.body, json(m.media)?.tipo === 'audio' && leituras.get(m.id)?.estado === 'pronta' ? leituras.get(m.id).texto : '']).filter(Boolean)).catch(e => { console.error('[autonomia]', e?.message); return {}; }) : {}),
+      ...(pedido.do_dono && !iniciativa && pediuParaGravar([noIphone, ...novas.flatMap(m => [m.body, json(m.media)?.tipo === 'audio' ? leituras.get(m.id)?.texto : ''])]) ? { pediu_para_gravar: ORIENTACAO } : {}),
+      ...(pedido.do_dono && !iniciativa && !discreta && !noIphone ? await suaAutonomia(env, pedido, novas.flatMap(m => [m.body, json(m.media)?.tipo === 'audio' && leituras.get(m.id)?.estado === 'pronta' ? leituras.get(m.id).texto : '']).filter(Boolean)).catch(e => { console.error('[autonomia]', e?.message); return {}; }) : {}),
       ...citadas,
       ...(iniciativa ? { iniciativa } : {}),
       ...(despertar ? aoAcordar(despertar) : {}),
@@ -578,7 +580,7 @@ async function responder(env, args) {
     await avisarCrm(env, id);
     return { text: `Guardado.${licoes?.fora.length ? ` Ficaram de fora ${licoes.fora.length}: ${[...new Set(licoes.fora)].join(' ')}` : ''} Encerre.` };
   }
-  if (doDono && (pessoal || (calada && !pedido.iniciativa))) throw new McpError('Campo inválido: quem escreveu foi o Thiago, responda a ele', 'campo_invalido');
+  if (doDono && (pessoal || (calada && (!pedido.iniciativa || falaDoIphone(pedido))))) throw new McpError('Campo inválido: quem escreveu foi o Thiago, responda a ele', 'campo_invalido');
   const doInstagram = [...new Set((Array.isArray(args.fotos_do_instagram) ? args.fotos_do_instagram : []).map(String))].slice(0, 3);
   if (doInstagram.length && !doDono) throw new McpError('Campo inválido: fotos_do_instagram só vale quando quem escreveu foi o Thiago', 'campo_invalido');
   if (doInstagram.some(f => !/^\d{5,40}$/.test(f))) throw new McpError('Campo inválido: fotos_do_instagram deve ter ids de instagram_fotos', 'campo_invalido');
@@ -610,7 +612,7 @@ async function responder(env, args) {
     doDono, preparou: Boolean(previa) || (doDono && (await jaPreparou(env, id))),
     espera: !doDono && jaAvisado(await db.prepare('SELECT esperando_dono, motivo FROM manitinha_conversas WHERE phone = ?').bind(pedido.phone).first()),
   });
-  const gravada = doDono && !calada ? await lerGravar(db, args, { pediu: !pedido.iniciativa && pediuParaGravar(await falasNovas(db, pedido)), preparou: Boolean(previa) }) : null;
+  const gravada = doDono && !calada ? await lerGravar(db, args, { pediu: falaDoIphone(pedido) ? pediuParaGravar([falaDoIphone(pedido)]) : !pedido.iniciativa && pediuParaGravar(await falasNovas(db, pedido)), preparou: Boolean(previa) }) : null;
   const doDespertar = await lerDespertar(db, pedido, args, { calada });
   const memoria = calada ? null : await lerMemoria(env, args, doDono);
   const daNoite = doDono && !calada ? await lerDoDono(db, args) : null;

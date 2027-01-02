@@ -36,6 +36,36 @@ const chamar = async (env, name, args) => {
 const preparar = (env, id, acao, dados) => chamar(env, 'manitinha_preparar', { id, acao, dados });
 const acoesDe = env => env.DB.banco.prepare('SELECT * FROM mcp_actions ORDER BY rowid').all();
 
+test('iPhone: a leitura traz a fala, a ação espera o sim na conversa e nada se confirma por voz', async () => {
+  const { env, b } = ambiente({ acoes: { categoria: true, mudar_etapa: true } });
+  const cria = (nome, sql) => b.exec(`CREATE TABLE IF NOT EXISTS ${nome} (${sql})`); // o que a leitura inteira consulta
+  cria('manitinha_aprendizados', 'id TEXT PRIMARY KEY, pergunta TEXT, resposta TEXT, situacao TEXT, criado_em TEXT, atualizado_em TEXT');
+  cria('manitinha_avisos', 'chave TEXT PRIMARY KEY, phone TEXT, texto TEXT, criado_em TEXT, visto_em TEXT');
+  cria('manitinha_regras', 'id TEXT PRIMARY KEY, regra TEXT, ligada INTEGER DEFAULT 1, criado_em TEXT, atualizado_em TEXT');
+  cria('reunioes', "id TEXT PRIMARY KEY, titulo TEXT, inicio TEXT, fim TEXT, phone TEXT, nome TEXT, item_id TEXT, novo_inicio TEXT, novo_fim TEXT, situacao TEXT DEFAULT 'a_marcar', criado_em TEXT");
+  cria('manitinha_conversas', 'phone TEXT PRIMARY KEY, ligada INTEGER, ligada_em TEXT, esperando_dono INTEGER NOT NULL DEFAULT 0, motivo TEXT, passou_em TEXT, reativada_em TEXT');
+  cria('secretaria_conversas', 'phone TEXT, resumo TEXT, atualizado_em TEXT');
+  cria('manitinha_diario', 'id TEXT, tipo TEXT, texto TEXT, criado_em TEXT');
+  cria('manitinha_sobre_ele', 'id TEXT PRIMARY KEY, tipo TEXT, texto TEXT, como TEXT, corrigida INTEGER DEFAULT 0, atualizado_em TEXT');
+  cria('manitinha_memorias', "id TEXT, phone TEXT, texto TEXT, criado_em TEXT, tipo TEXT DEFAULT 'fato', quem TEXT DEFAULT 'cliente', mensagem_id TEXT, mensagem_em TEXT, trocada_em TEXT, trocada_por TEXT");
+  cria('manitinha_emocoes', 'phone TEXT, sentimento TEXT, intensidade INTEGER, motivo TEXT, em TEXT');
+  cria('secretaria_itens', 'id TEXT, titulo TEXT, detalhe TEXT, quando TEXT, nome TEXT, situacao TEXT, phone TEXT, depende_de TEXT, prazo TEXT, criado_em TEXT');
+  cria('manitinha_resumos', 'phone TEXT, tipo TEXT, dia TEXT, texto TEXT, anterior TEXT, perguntas TEXT, criado_em TEXT, atualizado_em TEXT, PRIMARY KEY (phone, tipo, dia)');
+  cria('manitinha_periodos', "phone TEXT, tipo TEXT, dia TEXT, texto TEXT, momentos TEXT DEFAULT '[]', fontes TEXT DEFAULT '[]', anterior TEXT, criado_em TEXT, atualizado_em TEXT, PRIMARY KEY (phone, tipo, dia)");
+  cria('manitinha_assuntos', "id TEXT PRIMARY KEY, titulo TEXT, situacao TEXT DEFAULT 'aberto', dados TEXT DEFAULT '{}', falta TEXT DEFAULT '', mudou TEXT DEFAULT '[]', criado_em TEXT, atualizado_em TEXT");
+  cria('manitinha_evolucao', "id TEXT PRIMARY KEY, tipo TEXT, titulo TEXT, detalhe TEXT, chave TEXT, situacao TEXT DEFAULT 'aberto', ultima_em TEXT, vezes INTEGER DEFAULT 1, licao TEXT DEFAULT ''");
+  cria('manitinha_posts', "id TEXT PRIMARY KEY, perfil TEXT, formato TEXT, descricao TEXT DEFAULT '', dados TEXT, quando TEXT, situacao TEXT DEFAULT 'agendado', resultado TEXT, criado_em TEXT, enviando_em TEXT");
+  cria('cobranca_pausas', 'transaction_id TEXT, pedido_id TEXT, criado_em TEXT, encerrada_em TEXT');
+  const id = pedido(b, [], { iniciativa: { tipo: 'voz_iphone', fala: 'cria uma categoria chamada Estúdio' } });
+  const l = JSON.parse((await chamar(env, 'manitinha_ler_pedido', { id })).texto);
+  assert.equal(l.quem_escreve, 'thiago'); assert.equal(l.falou_no_iphone, 'cria uma categoria chamada Estúdio'); assert.match(l.onde_voce_esta.quem_fala_agora, /iPhone/); assert.ok(!('iniciativa' in l)); assert.ok(!/Infinity/.test(JSON.stringify(l)));
+  const p = await preparar(env, id, 'categoria', { tipo: 'despesa', nome: 'Estúdio' });
+  assert.ok(!p.erro, p.texto); assert.equal(acoesDe(env)[0].status, 'pending', 'a mesma ação sairia sozinha se ele tivesse escrito');
+  const s = await chamar(env, 'manitinha_decidir', { id, decisao: 'confirmar' }); assert.ok(s.erro); assert.match(s.texto, /iPhone/); assert.equal(acoesDe(env)[0].status, 'pending');
+  const t = await preparar(env, id, 'travar_conversa', { telefone: ANA }); assert.ok(t.erro); assert.match(t.texto, /não dá para saber quem falou/);
+  const q = await chamar(env, 'manitinha_responder', { id, acao: 'ficar_quieta', texto: '', motivo: 'nada' }); assert.ok(q.erro, 'ele está esperando resposta');
+});
+
 test('"para tudo" só como ordem inteira', () => {
   for (const t of ['para tudo', 'Para tudo!', 'Manitinha, para tudo agora.', 'pode parar tudo', 'Amor, para com tudo']) assert.ok(mandouParar([t]), t);
   for (const t of ['quero o cartão para tudo dar certo', 'para tudo ficar pronto', 'serve para tudo?  sim', 'não para', 'para a campanha']) assert.ok(!mandouParar([t]), t);
