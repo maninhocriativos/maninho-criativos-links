@@ -3,6 +3,7 @@
 
 import { guardarRegra } from './manitinha-regras.js';
 import { mudarVigia } from './manitinha-vigias.js';
+import { tocarMusica } from './manitinha-musica.js';
 import { criarCampanha, criarPublico, editarAnuncio, mudarAnuncio, mudarLimites } from './manitinha-anuncios.js';
 import { audit, centsToBRL, McpError, permissoesDesligadas, TELA_APROVACOES } from './_shared.js';
 import { mudarAutomaticaCrm } from './crm-cobranca.js';
@@ -73,6 +74,7 @@ export const ACOES = [
   { tool: 'crm.anuncios.publico', rotulo: 'Criar público de quem interagiu com o perfil', area: 'Manitinha' },
   { tool: 'crm.anuncios.limites', rotulo: 'Mudar o limite de gasto e quando ela avisa e pausa os anúncios', area: 'Manitinha' },
   { tool: 'crm.manitinha.vigia', rotulo: 'Ligar e encerrar vigias (avisos só para você)', area: 'Manitinha' },
+  { tool: 'crm.musica.tocar', rotulo: 'Tocar música no seu iPhone, pelo Apple Music', area: 'Manitinha' },
   { tool: 'crm.sistema.ajustar', rotulo: 'Mudar configurações do sistema', area: 'Manitinha' },
   { tool: 'crm.sistema.permissao', rotulo: 'Ligar ou desligar outras permissões', area: 'Manitinha' },
   { tool: 'crm.erro.resolver', rotulo: 'Marcar falha do sistema como resolvida', area: 'Manitinha' },
@@ -474,6 +476,7 @@ export const EXECUTORS = {
   'crm.anuncios.editar': editarAnuncio,
   'crm.anuncios.publico': criarPublico,
   'crm.manitinha.vigia': mudarVigia,
+  'crm.musica.tocar': tocarMusica,
   'crm.sistema.ajustar': mudarAjuste,
   'crm.sistema.permissao': mudarPermissao,
   'crm.erro.resolver': resolverErro,

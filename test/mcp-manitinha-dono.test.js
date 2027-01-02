@@ -702,6 +702,30 @@ test('vigias: valem na hora, sem repetir, listam, encerram, e só para o dono', 
   assert.equal((await faz('criar_vigia', { vigiar: 'resposta', telefone: LEO })).erro, true);
 });
 
+test('música: vale na hora, só para o dono e nunca pelo iPhone, e não diz que já está tocando', async () => {
+  const c = comMemoria(); c.pedido(1, T0); c.env.CRM_URL = 'https://crm.exemplo';
+  c.b.exec('CREATE UNIQUE INDEX IF NOT EXISTS us ON settings (key)'); // como no banco de verdade
+  const antes = globalThis.fetch, idas = []; let campos = { musica: 'Evidências', artista: 'Chitãozinho & Xororó', link: 'https://music.apple.com/x' }, status = 200;
+  globalThis.fetch = async (u, i) => {
+    const { id } = JSON.parse(i.body); idas.push([String(u), Object.keys(JSON.parse(i.body))]);
+    c.b.prepare("UPDATE settings SET value = json_patch(value, ?) WHERE key = 'celular_musica' AND value ->> '$.id' = ?").run(JSON.stringify(campos), id);
+    return new Response('{}', { status });
+  };
+  try {
+    const toca = (dados = { musica: 'evidencias' }, n = 1) => c.usar('preparar', n, { acao: 'tocar_musica', dados });
+    const r = await toca(); assert.match(r.texto, /Feito: pedido enviado ao iPhone: Evidências, de Chitãozinho & Xororó/); assert.match(r.texto, /nunca que já está tocando/);
+    assert.deepEqual(idas, [['https://crm.exemplo/api/manitinha/musica', ['id']]]);
+    assert.equal((await toca({})).erro, true);
+    campos = { falha: 'o Resend não aceitou o envio' }; const f = await toca(); assert.equal(f.erro, true); assert.match(f.texto, /Resend/);
+    campos = {}; status = 500; assert.equal((await toca()).erro, true);
+    const n = idas.length;
+    c.daAna(5); assert.equal((await toca(undefined, 5)).erro, true);
+    c.b.prepare('UPDATE manitinha_pedidos SET iniciativa = ? WHERE do_dono = 1').run(JSON.stringify({ tipo: 'voz_iphone', fala: 'toca uma música' }));
+    assert.match((await toca()).texto, /iPhone não dá para saber/);
+    assert.equal(idas.length, n);
+  } finally { globalThis.fetch = antes; }
+});
+
 // ── varias acoes numa lista so ──
 const despesa = (descricao, valor, extra = {}) => ({ acao: 'lancar', dados: { tipo: 'despesa', descricao, valor, vencimento: '2027-01-10' }, recomecar: false, ...extra });
 const temNoCrm = c => c.b.prepare("SELECT description FROM transactions WHERE description IN ('Um', 'Dois', 'Três') ORDER BY description").all().map(t => t.description);
